@@ -102,8 +102,8 @@ function headAt(rings: Ring[], a: number, y: number, look: Look): V3 {
   return [x, y, dz + c * rz * back + (c > 0 ? relief(x, y, look) * Math.min(1, c * 2) : 0)];
 }
 function headGeo(rings: Ring[], look: Look): BufferGeometry {
-  const cols = 64;
-  const rows = 60;
+  const cols = 46;
+  const rows = 44;
   const pos: number[] = [];
   const idx: number[] = [];
   const y0 = rings[0][0];
@@ -266,8 +266,11 @@ function faceMesh(rig: Rig, look: Look, rings: Ring[]): Mesh {
     fragmentShader: `uniform sampler2D map; uniform vec3 uKey,uFlashColor; uniform float uBlink,uFlash,uDissolve,uDim; varying vec2 vUv; varying vec3 vN;
       void main(){ if(uDissolve>.12||vUv.x<0.||vUv.x>1.||vUv.y<0.||vUv.y>1.) discard;
         vec4 t=texture2D(map,vec2(vUv.x*.496+.002+uBlink*.5,vUv.y)); if(t.a<.01) discard;
+        // The drawn shadow of the cheek goes away when the light is on that side.
+        float k=dot(vN,normalize(uKey));
+        if(vUv.y<.62) t.a*=1.-smoothstep(.62,.72,k)*(1.-smoothstep(.62,.7,t.a));
         // Saturated ink is the iris: push it over the bloom threshold.
-        float sat=max(t.r,max(t.g,t.b))-min(t.r,min(t.g,t.b)); t.rgb*=1.+1.5*smoothstep(.42,.7,sat);
+        float sat=max(t.r,max(t.g,t.b))-min(t.r,min(t.g,t.b)); t.rgb*=1.+.55*smoothstep(.42,.7,sat);
         float l=smoothstep(-.15,.15,dot(vN,normalize(uKey)));
         gl_FragColor=vec4(mix(t.rgb*mix(vec3(.78,.7,.82),vec3(1.),l)*uDim,uFlashColor,uFlash),t.a);
         #include <colorspace_fragment>
@@ -279,7 +282,7 @@ function faceMesh(rig: Rig, look: Look, rings: Ring[]): Mesh {
   return m;
 }
 
-export function buildHead(rig: Rig, hero: Hero, helmet: boolean) {
+export function buildHead(rig: Rig, hero: Hero) {
   const look = hero.look;
   const girl = look.body === 'b';
   const rings = skull(girl);
@@ -324,5 +327,5 @@ export function buildHead(rig: Rig, hero: Hero, helmet: boolean) {
     ear,
   );
   rig.bones['head'].add(faceMesh(rig, look, rings));
-  buildHair(rig, hero, helmet, (x, y) => frontZ(rings, x, y));
+  buildHair(rig, hero, (x, y) => frontZ(rings, x, y));
 }

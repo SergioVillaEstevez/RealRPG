@@ -1,7 +1,8 @@
 import { ELEMENTS, ElementId, elementOf } from '../core/elements';
 import { BoxGeometry, OctahedronGeometry, SphereGeometry, TorusGeometry } from 'three';
 import { ClassId, Item, Slot } from '../core/models';
-import { bust, facet, loft, lock, Paint, Rig, sculpt, sheet, spike, V3 } from './kit';
+import { alpha, blot, cel, dusk, mix, pen, steel } from './ink';
+import { facet, loft, lock, Paint, panel, Rig, spike, tube, V3 } from './kit';
 
 export interface Palette {
   plate: string;
@@ -28,699 +29,40 @@ export const paletteOf = (item: Item): Palette => {
   return item.rank === 5 ? { ...p, glow: ['#ff2f55', '#7d5bff', '#2fd6ff'][item.variant % 3] } : p;
 };
 
-/* ---------- armour ---------- */
-export function addArmor(rig: Rig, item: Item, slim = false) {
-  const c = paletteOf(item);
-  const r = item.rank;
-  const v = item.variant % 3;
-  switch (item.slot) {
-    case 'pecho': {
-      rig.add(
-        'torso',
-        slim
-          ? facet(
-              sculpt(
-                loft(
-                  [
-                    [0.0, 0.126, 0.1],
-                    [0.1, 0.104, 0.088],
-                    [0.2, 0.122, 0.1, 0.004],
-                    [0.31, 0.158, 0.116, 0.006],
-                    [0.42, 0.168, 0.104],
-                    [0.5, 0.104, 0.08],
-                  ],
-                  22,
-                  3,
-                ),
-                bust(0.084),
-              ),
-            )
-          : facet(
-              loft(
-                [
-                  [0.02, 0.138, 0.104],
-                  [0.14, 0.142, 0.112],
-                  [0.3, 0.182, 0.138, 0.008],
-                  [0.42, 0.19, 0.12],
-                  [0.5, 0.12, 0.088],
-                ],
-                10,
-                1,
-                0.12,
-              ),
-            ),
-        M(c.plate, r ? 1 : 0.3),
-      );
-      // Breast plates and sternum line.
-      if (slim) {
-        // Trim following the lower edge of each cup.
-        rig.pair(
-          'torso',
-          lock(
-            [
-              [0.0, 0.246, 0.118],
-              [0.066, 0.232, 0.146],
-              [0.14, 0.262, 0.066],
-            ],
-            0.009,
-            0.007,
-            8,
-            4,
-            0.6,
-          ),
-          r >= 2 ? M(c.trim) : M(c.dark, 0.6),
-        );
-      } else
-        rig.pair(
-          'torso',
-          facet(
-            loft(
-              [
-                [0.19, 0.03, 0.014],
-                [0.25, 0.08, 0.045],
-                [0.36, 0.088, 0.05],
-                [0.44, 0.05, 0.02],
-              ],
-              6,
-              1,
-              0.1,
-            ),
-          ),
-          M(c.plate, r ? 1 : 0.4),
-          { p: [0.084, 0, 0.112], r: [-0.06, 0.22, 0.06] },
-        );
-      if (r >= 1)
-        rig.add(
-          'torso',
-          facet(
-            loft(
-              [
-                [0.06, 0.012, 0.01],
-                [0.3, 0.026, 0.018],
-                [0.46, 0.01, 0.01],
-              ],
-              4,
-              1,
-            ),
-          ),
-          M(c.trim),
-          slim ? { p: [0, 0, 0.108], s: [0.7, 1, 1] } : { p: [0, 0, 0.142] },
-        );
-      if (r >= 2) {
-        rig.add('torso', facet(new OctahedronGeometry(0.03)), G(c.glow), {
-          p: slim ? [0, 0.375, 0.128] : [0, 0.33, 0.168],
-          s: [0.8, 1.4, 0.5],
-        });
-        rig.pair(
-          'torso',
-          lock(
-            slim
-              ? [
-                  [0.012, 0.21, 0.108],
-                  [0.055, 0.16, 0.1],
-                  [0.1, 0.07, 0.062],
-                ]
-              : [
-                  [0.02, 0.3, 0.17],
-                  [0.09, 0.25, 0.165],
-                  [0.15, 0.12, 0.1],
-                ],
-            0.007,
-            0.006,
-          ),
-          G(c.glow),
-        );
-      }
-      // Abs plates.
-      for (let i = 0; i < 3; i++)
-        rig.add(
-          'torso',
-          facet(
-            loft(
-              [
-                [-0.03, 0.1 - i * 0.004, 0.03],
-                [0.03, 0.112, 0.035],
-              ],
-              8,
-              1,
-              0.3,
-            ),
-          ),
-          M(i % 2 ? c.plate : c.dark, r ? 0.9 : 0.2),
-          slim
-            ? { p: [0, 0.17 - i * 0.062, 0.07 + i * 0.006], s: [0.72, 1, 0.9] }
-            : { p: [0, 0.18 - i * 0.065, 0.088] },
-        );
-      // Pauldrons: more layers and more spikes with rank.
-      for (const side of [1, -1]) {
-        const bone = side > 0 ? 'armL' : 'armR';
-        const layers = 1 + Math.min(3, Math.ceil(r / 1.5));
-        for (let i = 0; i < layers; i++)
-          rig.add(
-            bone,
-            facet(
-              loft(
-                [
-                  [0.075, 0.03, 0.04],
-                  [0.045, 0.085, 0.092],
-                  [-0.035, 0.1, 0.1],
-                  [-0.05, 0.085, 0.088],
-                ],
-                8,
-                1,
-                0.15,
-              ),
-            ),
-            M(i % 2 ? c.dark : c.plate, r ? 1 : 0.3),
-            {
-              p: [0.028, 0.045 - i * 0.055, 0],
-              r: [0, 0, -0.35 + i * 0.12],
-              s: (1 - i * 0.12) * (1 + r * 0.045) * (slim ? 0.8 : 1),
-            },
-            side < 0,
-          );
-        if (r >= 1)
-          rig.add(
-            bone,
-            new TorusGeometry(0.088, 0.008, 4, 10, Math.PI * 1.1),
-            M(c.trim),
-            { p: [0.035, 0.015, 0], r: [Math.PI / 2, 0.4, -0.9], s: 1 + r * 0.04 },
-            side < 0,
-          );
-        const spikes = [0, 0, 1, 2, 2, 3][r];
-        for (let i = 0; i < spikes; i++)
-          rig.add(
-            bone,
-            spike(0.13 + r * 0.022 - i * 0.03, 0.026, v === 1 ? 0.06 : -0.03),
-            r === 5 && i === 0 ? G(c.glow) : M(v === 2 ? c.plate : c.trim),
-            { p: [0.05 + i * 0.03, 0.09 - i * 0.045, -0.02], r: [-0.2, 0, -0.45 - i * 0.42] },
-            side < 0,
-          );
-        if (r >= 3)
-          rig.add(
-            bone,
-            facet(new OctahedronGeometry(0.022)),
-            G(c.glow),
-            { p: [0.11, 0.03, 0.055] },
-            side < 0,
-          );
-      }
-      // Faulds.
-      for (let i = 0; i < 5; i++) {
-        const a = (i - 2) * 0.62;
-        const len = 0.13 + (r >= 3 ? 0.06 : 0) + (Math.abs(i - 2) === 1 ? 0.03 : 0);
-        rig.add(
-          'hips',
-          facet(
-            loft(
-              [
-                [0.06, 0.05, 0.014],
-                [-len * 0.4, 0.056, 0.016, 0.012],
-                [-len, r >= 2 ? 0.012 : 0.044, 0.008, 0.02],
-              ],
-              6,
-              1,
-              0.3,
-            ),
-          ),
-          M(i % 2 ? c.dark : c.plate, r ? 1 : 0.2),
-          {
-            p: [Math.sin(a) * (slim ? 0.166 : 0.148), 0.02, Math.cos(a) * 0.115],
-            r: slim ? [-0.12 * Math.cos(a), a, 0.2 * Math.sin(a)] : [0, a, 0],
-          },
-        );
-      }
-      rig.add(
-        'torso',
-        facet(
-          loft(
-            [
-              [0.47, 0.115, 0.095],
-              [0.52, 0.084, 0.08],
-              [0.548, 0.092, 0.086],
-            ],
-            10,
-            1,
-          ),
-        ),
-        M(c.dark, 0.6),
-      );
-      break;
-    }
-    case 'casco': {
-      // Open-faced so the character stays recognisable; crowns, horns and visors come with rank.
-      rig.add(
-        'head',
-        loft(
-          [
-            [0.1, 0.112, 0.118, -0.012],
-            [0.17, 0.123, 0.134, -0.01],
-            [0.235, 0.105, 0.118, -0.01],
-            [0.285, 0.04, 0.05, -0.01],
-            [0.295, 0.004, 0.004, -0.01],
-          ],
-          14,
-          3,
-        ),
-        M(c.plate, r ? 1 : 0.4),
-      );
-      rig.pair(
-        'head',
-        facet(
-          loft(
-            [
-              [-0.02, 0.012, 0.03, 0.03],
-              [0.06, 0.016, 0.055, 0.012],
-              [0.15, 0.014, 0.06, 0],
-            ],
-            6,
-            1,
-          ),
-        ),
-        M(c.plate, r ? 1 : 0.4),
-        { p: [0.108, 0.02, 0.01], r: [0, 0.1, 0.06] },
-      );
-      rig.add(
-        'head',
-        facet(
-          loft(
-            [
-              [-0.018, 0.1, 0.02],
-              [0.02, 0.112, 0.024],
-              [0.045, 0.02, 0.012, 0.004],
-            ],
-            8,
-            1,
-            0.1,
-          ),
-        ),
-        M(c.trim),
-        { p: [0, 0.165, 0.112], r: [-0.12, 0, 0] },
-      );
-      if (r >= 1)
-        rig.add(
-          'head',
-          lock(
-            [
-              [0, 0.2, 0.13],
-              [0, 0.3, 0.06],
-              [0, 0.3, -0.08],
-              [0, 0.2, -0.17],
-            ],
-            0.014,
-            0.03,
-          ),
-          M(c.trim),
-        );
-      if (r >= 2)
-        rig.add('head', facet(new OctahedronGeometry(0.02)), G(c.glow), {
-          p: [0, 0.195, 0.14],
-          s: [0.8, 1.5, 0.6],
-        });
-      if (r >= 2) {
-        const n = r >= 4 ? 2 : 1;
-        for (let i = 0; i < n; i++) {
-          const L = 0.13 + r * 0.03 - i * 0.07;
-          const path: V3[] =
-            v === 0
-              ? [
-                  [0.1, 0.2, 0],
-                  [0.18, 0.24 - i * 0.05, -0.02],
-                  [0.2, 0.24 + L, -0.02],
-                ]
-              : v === 1
-                ? [
-                    [0.09, 0.22, 0],
-                    [0.15, 0.27, -0.08],
-                    [0.13 + i * 0.05, 0.25 + L * 0.5, -0.12 - L],
-                  ]
-                : [
-                    [0.06 + i * 0.045, 0.24, 0.03],
-                    [0.07 + i * 0.06, 0.26 + L * 0.5, 0.01],
-                    [0.075 + i * 0.075, 0.24 + L, -0.01],
-                  ];
-          rig.pair(
-            'head',
-            lock(path, 0.024, 0.02, 8, 5),
-            r === 5 && i === 1 ? G(c.glow) : M(r === 5 ? c.dark : c.trim),
-          );
-        }
-      }
-      if (r >= 3)
-        rig.pair(
-          'head',
-          lock(
-            [
-              [0.02, 0.155, 0.137],
-              [0.07, 0.165, 0.125],
-              [0.118, 0.19, 0.06],
-            ],
-            0.006,
-            0.006,
-          ),
-          G(c.glow),
-        );
-      break;
-    }
-    case 'guantes':
-      for (const side of [1, -1]) {
-        const m = side < 0;
-        const bone = m ? 'foreR' : 'foreL';
-        rig.add(
-          bone,
-          facet(
-            loft(
-              [
-                [-0.02, 0.05, 0.052],
-                [-0.09, 0.056, 0.058],
-                [-0.2, 0.042, 0.044],
-                [-0.225, 0.048, 0.05],
-              ],
-              8,
-              1,
-              0.1,
-            ),
-          ),
-          M(c.plate, r ? 1 : 0.3),
-          {},
-          m,
-        );
-        rig.add(
-          bone,
-          facet(
-            loft(
-              [
-                [-0.215, 0.034, 0.042],
-                [-0.27, 0.04, 0.05],
-                [-0.33, 0.028, 0.036],
-              ],
-              7,
-              1,
-            ),
-          ),
-          M(c.dark, 0.7),
-          {},
-          m,
-        );
-        if (r >= 1)
-          rig.add(
-            bone,
-            facet(
-              loft(
-                [
-                  [-0.03, 0.006, 0.02],
-                  [-0.1, 0.02, 0.03],
-                  [-0.2, 0.004, 0.01],
-                ],
-                4,
-                1,
-              ),
-            ),
-            M(c.trim),
-            { p: [0.05, 0, 0] },
-            m,
-          );
-        if (r >= 2)
-          rig.add(
-            bone,
-            lock(
-              [
-                [0.058, -0.04, 0.02],
-                [0.066, -0.11, 0.02],
-                [0.05, -0.2, 0.02],
-              ],
-              0.006,
-              0.006,
-            ),
-            G(c.glow),
-            {},
-            m,
-          );
-        for (let i = 0; i < [0, 0, 1, 2, 2, 3][r]; i++)
-          rig.add(
-            bone,
-            spike(0.1 + r * 0.01, 0.02, 0.02),
-            M(c.trim),
-            { p: [0.045, -0.06 - i * 0.05, -0.02], r: [0.3, 0, -0.75] },
-            m,
-          );
-        if (r >= 4)
-          for (let i = 0; i < 3; i++)
-            rig.add(
-              bone,
-              spike(0.06, 0.009),
-              M(c.trim),
-              { p: [0.012, -0.32, -0.02 + i * 0.022], r: [Math.PI, 0, 0.1] },
-              m,
-            );
-      }
-      break;
-    case 'botas':
-      for (const side of [1, -1]) {
-        const m = side < 0;
-        const shin = m ? 'shinR' : 'shinL';
-        rig.add(
-          shin,
-          facet(
-            loft(
-              [
-                [-0.02, 0.062, 0.068, 0.004],
-                [-0.13, 0.068, 0.072, -0.004],
-                [-0.3, 0.046, 0.05],
-                [-0.38, 0.052, 0.058],
-              ],
-              8,
-              1,
-              0.1,
-            ),
-          ),
-          M(c.plate, r ? 1 : 0.2),
-          {},
-          m,
-        );
-        rig.add(
-          shin,
-          facet(
-            loft(
-              [
-                [-0.375, 0.05, 0.06, 0],
-                [-0.415, 0.052, 0.1, 0.04],
-                [-0.445, 0.054, 0.12, 0.052],
-              ],
-              8,
-              1,
-              0.2,
-            ),
-          ),
-          M(c.dark, r ? 0.8 : 0.2),
-          {},
-          m,
-        );
-        rig.add(
-          shin,
-          facet(
-            loft(
-              [
-                [-0.41, 0.038, 0.04],
-                [-0.445, 0.048, 0.05],
-              ],
-              6,
-              1,
-            ),
-          ),
-          M(c.trim, r ? 1 : 0.2),
-          { p: [0, 0, 0.13] },
-          m,
-        );
-        rig.add(
-          shin,
-          facet(
-            loft(
-              [
-                [-0.05, 0.02, 0.012],
-                [0.02, 0.056, 0.034],
-                [0.075, 0.022, 0.012],
-              ],
-              6,
-              1,
-            ),
-          ),
-          M(c.trim, r ? 1 : 0.2),
-          { p: [0, 0, 0.055] },
-          m,
-        );
-        if (r >= 2)
-          rig.add(
-            shin,
-            lock(
-              [
-                [0.02, -0.06, 0.082],
-                [0.03, -0.2, 0.066],
-                [0, -0.33, 0.06],
-              ],
-              0.006,
-              0.006,
-            ),
-            G(c.glow),
-            {},
-            m,
-          );
-        if (r >= 3)
-          rig.add(
-            shin,
-            spike(0.12 + r * 0.015, 0.022, -0.03),
-            M(c.trim),
-            { p: [0.05, -0.06, -0.02], r: [-0.3, 0, -0.5] },
-            m,
-          );
-        if (r >= 3)
-          rig.add(
-            m ? 'thighR' : 'thighL',
-            facet(
-              loft(
-                [
-                  [-0.06, 0.05, 0.02],
-                  [-0.16, 0.07, 0.03],
-                  [-0.3, 0.036, 0.018],
-                ],
-                6,
-                1,
-              ),
-            ),
-            M(c.plate),
-            { p: [0.028, 0, 0.062], r: [0, 0.4, 0] },
-            m,
-          );
-      }
-      break;
-    case 'capa': {
-      const long = 0.72 + r * 0.075;
-      const wide = 0.24 + r * 0.03;
-      const hem = (u: number) => {
-        const t = Math.abs(u * 2 - 1);
-        // Plain hem, swallowtail or shredded.
-        const cut = v === 0 ? 0 : v === 1 ? (1 - t) * 0.2 : 0;
-        const rag = r >= 2 ? Math.abs(((u * (v === 2 ? 5 : 7)) % 1) - 0.5) * (0.1 + r * 0.035) : 0;
-        return long - cut - rag;
-      };
-      const point =
-        (lift: number) =>
-        (u: number, t: number): V3 => {
-          const x = u * 2 - 1;
-          const fold = Math.cos(u * Math.PI * 8) * 0.022 * (0.3 + t);
-          const w = 0.155 + (wide - 0.155) * Math.pow(t, 0.8);
-          const back = -0.115 - 0.09 * Math.sin(Math.min(1, t * 1.5) * Math.PI * 0.5) - t * 0.09;
-          return [x * w, 0.51 - t * hem(u), back + x * x * 0.075 * (1 - t * 0.6) + fold - lift];
-        };
-      const body = point(0);
-      rig.add('torso', sheet(body, 24, 10), { color: c.cloth, sway: 0.8 });
-      // Lining, seen from the front.
-      rig.add(
-        'torso',
-        sheet(
-          (u, t) => {
-            const p = body(u, t);
-            return [p[0] * 0.98, p[1] + 0.004, p[2] + 0.012];
-          },
-          24,
-          10,
-          0.004,
-        ),
-        { color: c.dark, sway: 0.8 },
-      );
-      if (r >= 2) {
-        const skin = point(0.008);
-        const line = (u: number, from: number, to: number, w: number) =>
-          rig.add(
-            'torso',
-            lock(
-              Array.from({ length: 6 }, (_, i) => skin(u, from + ((to - from) * i) / 5)),
-              w,
-              0.004,
-              10,
-              4,
-              0.5,
-            ),
-            {
-              color: r >= 3 ? c.glow : c.trim,
-              glow: r >= 3 ? 1 : 0,
-              metal: 1,
-              sway: 0.8 * to * to,
-            },
-          );
-        line(0.03, 0.05, 1, 0.007);
-        line(0.97, 0.05, 1, 0.007);
-        // Crest on the back.
-        if (r >= 3)
-          for (const s of [-1, 1])
-            for (let i = 0; i < 3; i++) {
-              const p = (k: number): V3 =>
-                skin(
-                  0.5 + s * (0.03 + k * (0.13 - i * 0.02)),
-                  0.24 + i * 0.075 + (1 - k) * 0.12 - k * 0.05,
-                );
-              rig.add('torso', lock([p(0), p(0.5), p(1)], 0.017 - i * 0.003, 0.004, 6), {
-                color: c.glow,
-                glow: 1,
-                sway: 0.1,
-              });
-            }
-      }
-      rig.add(
-        'torso',
-        loft(
-          [
-            [0.45, 0.165, 0.115, -0.02],
-            [0.52, 0.125, 0.105, -0.015],
-            [0.56, 0.105, 0.1, -0.012],
-          ],
-          12,
-          2,
-        ),
-        { color: c.cloth },
-      );
-      if (r >= 4)
-        for (let i = 0; i < 9; i++) {
-          const a = Math.PI * 0.5 + (i / 8) * Math.PI;
-          rig.add(
-            'torso',
-            lock(
-              [
-                [Math.cos(a) * -0.14, 0.47, Math.sin(a) * -0.02 - 0.07],
-                [Math.sin((i / 8 - 0.5) * Math.PI) * 0.21, 0.54, -0.13],
-                [Math.sin((i / 8 - 0.5) * Math.PI) * 0.26, 0.5, -0.2],
-              ],
-              0.04,
-              0.03,
-            ),
-            { color: r === 5 ? '#0e0d16' : '#e8dcc6' },
-          );
-        }
-      break;
-    }
-    case 'reliquia': {
-      const geo = facet(
-        v === 1 ? new SphereGeometry(0.05, 8, 6) : new OctahedronGeometry(0.055, v === 2 ? 1 : 0),
-      );
-      rig.add('relic', geo, G(c.glow), { s: v === 0 ? [0.8, 1.5, 0.8] : 1 });
-      for (let i = 0; i <= Math.min(2, r >> 1); i++)
-        rig.add('relic', new TorusGeometry(0.085 + i * 0.026, 0.006, 4, 20), M(c.trim), {
-          r: [i * 1.1 + 0.5, i * 0.8, 0],
-        });
-      if (r >= 3)
-        for (let i = 0; i < 5; i++) {
-          const a = (i / 5) * Math.PI * 2;
-          rig.add('relic', facet(new OctahedronGeometry(0.014)), G(c.glow), {
-            p: [Math.cos(a) * 0.15, Math.sin(a) * 0.15, 0],
-            s: [1, 2, 1],
-          });
-        }
-      break;
-    }
-  }
-}
+/** Slender blade of metal along a curve. */
+export const fin = (pts: V3[], w: number, t = w * 0.3) => lock(pts, w, t, 8, 6, 0.01);
 
 /* ---------- weapons: grip at the origin, business end along +Y ---------- */
+/** Half widths along the blade: straight, broad towards the end, waisted. */
+const PROFILE: [number, number][][] = [
+  [
+    [0, 0.8],
+    [0.05, 1.12],
+    [0.1, 0.94],
+    [0.5, 0.88],
+    [0.8, 0.84],
+    [0.9, 0.56],
+    [1, 0],
+  ],
+  [
+    [0, 0.7],
+    [0.08, 0.86],
+    [0.4, 0.92],
+    [0.7, 1.2],
+    [0.82, 1.16],
+    [0.92, 0.66],
+    [1, 0],
+  ],
+  [
+    [0, 0.9],
+    [0.06, 1.2],
+    [0.14, 0.76],
+    [0.45, 0.72],
+    [0.68, 1.08],
+    [0.85, 0.72],
+    [1, 0],
+  ],
+];
 function blade(
   rig: Rig,
   bone: string,
@@ -731,90 +73,127 @@ function blade(
   r: number,
   v: number,
   lit = false,
-  x = 0,
 ) {
-  const e = v === 1 ? 1.25 : 1;
+  const base = r === 5 ? '#23212e' : r === 4 ? '#efe3c6' : r ? '#c3cee0' : '#b4bccb';
+  const lamp = r >= 2 || lit;
+  const map = rig.cloth(160, 420, (g, W, H) => {
+    // v runs from the guard to the point; each face is half the width of the picture.
+    g.fillStyle = base;
+    g.fillRect(-4, -4, W + 8, H + 8);
+    for (const o of [0, W / 2, W]) {
+      // Fuller: a darker channel down the middle, lit inside when the weapon has power.
+      const d = `M${o - 13} -6 L${o + 13} -6 L${o + 11} ${H * 0.62} L${o} ${H * 0.86} L${o - 11} ${H * 0.62}Z`;
+      cel(g, d, dusk(base, 0.55), undefined, 4);
+      if (lamp) pen(g, [o, 0], [o, H * 0.4], [o, H * 0.82], 11, c.glow, 0.5);
+      // Both slopes of the edge.
+      blot(
+        g,
+        `M${o + 15} -6 L${o + 24} -6 L${o + 22} ${H * 0.7} L${o + 3} ${H * 0.9} L${o + 13} ${H * 0.62}Z`,
+        mix(base, '#ffffff', 0.55),
+      );
+      blot(
+        g,
+        `M${o - 15} -6 L${o - 27} -6 L${o - 24} ${H * 0.7} L${o - 3} ${H * 0.9} L${o - 13} ${H * 0.62}Z`,
+        dusk(base, 0.24),
+      );
+      for (const y of [0.16, 0.44, 0.7])
+        blot(
+          g,
+          `M${o - 34} ${H * y} l68 -44 l0 13 l-68 44Z`,
+          alpha(mix(base, '#ffffff', 0.7), 0.4),
+        );
+    }
+  });
+  const y0 = 0.03;
   rig.add(
     bone,
-    facet(
-      loft(
-        [
-          [0.05, w * 0.8, 0.012],
-          [len * 0.12, w * e, 0.015, 0, curve * 0.02],
-          [len * 0.55, w * (v === 2 ? 1.25 : 0.86), 0.013, 0, curve * 0.3],
-          [len * 0.85, w * 0.8, 0.01, 0, curve * 0.75],
-          [len, 0.001, 0.001, 0, curve],
-        ],
-        4,
-        2,
-      ),
+    tube(
+      PROFILE[v].map(([t, k]) => [
+        y0 + (len - y0) * t,
+        Math.max(0.0008, w * k),
+        0.013 * (1 - t * 0.65),
+        0,
+        curve * t * t,
+      ]),
+      12,
+      3,
     ),
-    { color: r === 5 ? '#17161f' : r === 4 ? '#e8d9b8' : '#c4cedd', metal: 1 },
-    { p: [x, 0, 0] },
+    { color: '#ffffff', map, metal: 0.5 },
   );
-  if (r >= 2 || lit)
-    rig.add(
-      bone,
-      facet(
-        loft(
+  if (r >= 3)
+    for (let i = 0; i < r - 2; i++)
+      rig.add(
+        bone,
+        fin(
           [
-            [0.08, w * 0.2, 0.018],
-            [len * 0.55, w * 0.16, 0.018, 0, curve * 0.3],
-            [len * 0.9, 0.001, 0.008, 0, curve * 0.82],
+            [-w * 0.6, len * (0.07 + i * 0.1), 0],
+            [-w * 1.5, len * (0.12 + i * 0.1), 0],
+            [-w * 1.75, len * (0.24 + i * 0.1), 0],
           ],
-          4,
-          2,
+          w * 0.26,
+          0.006,
         ),
-      ),
-      G(c.glow),
-      { p: [x, 0, 0] },
-    );
-  if (r >= 4)
-    for (let i = 0; i < 3; i++)
-      rig.add(bone, spike(0.09, 0.02), i === 0 && r === 5 ? G(c.glow) : M(c.trim), {
-        p: [x - w * 0.7, len * (0.16 + i * 0.16), 0],
-        r: [0, 0, 0.75],
-      });
+        i === 0 && r === 5 ? G(c.glow) : M(c.trim),
+      );
 }
-function guard(rig: Rig, bone: string, span: number, grip: number, c: Palette, r: number, x = 0) {
+function guard(rig: Rig, bone: string, span: number, grip: number, c: Palette, r: number) {
   rig.add(
     bone,
     loft(
       [
-        [-grip, 0.014, 0.014],
-        [0.02, 0.016, 0.016],
+        [-grip, 0.013, 0.013],
+        [-grip * 0.5, 0.0155, 0.0155],
+        [0.02, 0.014, 0.014],
       ],
-      7,
-      1,
+      12,
+      2,
     ),
-    { color: c.dark },
-    { p: [x, 0, 0] },
+    { color: mix(c.dark, '#1b1822', 0.5) },
   );
-  rig.add(bone, facet(new OctahedronGeometry(0.026)), r >= 2 ? G(c.glow) : M(c.trim), {
-    p: [x, -grip - 0.015, 0],
+  const rings = Math.max(2, Math.round(grip / 0.05));
+  for (let i = 0; i < rings; i++)
+    rig.add(bone, new TorusGeometry(0.0148, 0.0028, 4, 9), M(c.trim), {
+      p: [0, -grip + 0.02 + (i / rings) * grip, 0],
+      r: [Math.PI / 2 + 0.3, 0, 0],
+    });
+  rig.add(bone, new SphereGeometry(0.02, 14, 10), r >= 2 ? G(c.glow) : M(c.trim), {
+    p: [0, -grip - 0.014, 0],
+    s: [1, 1.3, 1],
   });
-  for (const s of [1, -1])
+  const rise = r >= 2 ? 0.075 : r ? 0.035 : 0.005;
+  for (const s of [1, -1]) {
     rig.add(
       bone,
-      facet(
-        lock(
-          [
-            [0, 0.03, 0],
-            [s * span * 0.6, 0.035, 0],
-            [s * span, r >= 2 ? 0.1 : 0.02, 0],
-          ],
-          0.022,
-          0.02,
-          5,
-          4,
-          0.3,
-        ),
+      fin(
+        [
+          [-s * 0.012, 0.022, 0],
+          [s * span * 0.6, 0.026, 0],
+          [s * span, 0.03 + rise, 0],
+        ],
+        0.02,
+        0.013,
       ),
       M(c.trim),
-      { p: [x, 0, 0] },
     );
-  if (r >= 3)
-    rig.add(bone, facet(new OctahedronGeometry(0.028)), G(c.glow), { p: [x, 0.04, 0.012] });
+    if (r >= 2)
+      rig.add(
+        bone,
+        fin(
+          [
+            [0, 0.02, 0],
+            [s * span * 0.45, 0, 0],
+            [s * span * 0.75, -0.05, 0],
+          ],
+          0.012,
+          0.009,
+        ),
+        M(c.plate),
+      );
+  }
+  rig.add(bone, facet(new OctahedronGeometry(0.021)), r ? G(c.glow) : M(c.plate), {
+    p: [0, 0.03, 0.012],
+    s: [1, 1.4, 0.7],
+  });
 }
 
 /** The element growing on the weapon: `y0..y1` is the stretch it covers, `w` how wide it is there. */
@@ -928,79 +307,107 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
   switch (cls) {
     case 'guerrero':
       guard(rig, right, 0.13 * big, 0.26, c, r);
-      blade(rig, right, 1.02 * big, 0.062 * big, v === 0 ? 0 : 0.05, c, r, v, !!e);
+      blade(rig, right, 1.05 * big, 0.052 * big, v === 0 ? 0 : 0.05, c, r, v, !!e);
       if (e) elemental(rig, right, e, 0.14, 0.92 * big, 0.05 * big);
       break;
     case 'asesino':
       for (const b of [right, left]) {
         guard(rig, b, 0.05, 0.1, c, r);
-        blade(rig, b, 0.42 * big, 0.034, v === 2 ? 0.13 : 0.06, c, r, v, !!e);
+        blade(rig, b, 0.42 * big, 0.027, v === 2 ? 0.13 : 0.06, c, r, v, !!e);
         if (e) elemental(rig, b, e, 0.07, 0.36 * big, 0.026);
       }
       break;
     case 'tanque': {
       guard(rig, right, 0.09, 0.12, c, r);
-      blade(rig, right, 0.72 * big, 0.042, 0, c, r, v, !!e);
+      blade(rig, right, 0.74 * big, 0.034, 0, c, r, v, !!e);
       if (e) elemental(rig, right, e, 0.12, 0.62 * big, 0.034);
-      const s = 0.92 + r * 0.05;
-      const plate = facet(
-        loft(
-          [
-            [-0.38, 0.01, 0.01],
-            [-0.18, 0.16, 0.035],
-            [0.14, 0.21, 0.045],
-            [0.27, v === 1 ? 0.1 : 0.19, 0.03],
-          ],
-          8,
-          2,
-          0.25,
-        ),
-      );
-      rig.add('shield', plate, M(c.trim), { s: s * 1.06, p: [0, 0, -0.008] });
-      rig.add('shield', plate, M(c.plate), { s: [s * 0.95, s * 0.95, s * 1.15] });
+      const s = 0.95 + r * 0.05;
+      const face = rig.cloth(300, 440, (g, W, H) => {
+        const o = W / 2;
+        // Three outlines, one inside the other: rim, plate and crest.
+        const shape = (k: number) => {
+          const p = (x: number, y: number) => `${o + x * k * o} ${H * 0.45 + y * k * H * 0.45}`;
+          const top =
+            v === 1
+              ? `M${p(0, -0.98)} L${p(0.42, -0.72)} L${p(0.94, -0.86)}`
+              : v === 2
+                ? `M${p(0, -0.7)} L${p(0.62, -0.98)} L${p(0.94, -0.6)}`
+                : `M${p(0, -0.98)} C${p(0.4, -0.94)} ${p(0.7, -0.84)} ${p(0.94, -0.7)}`;
+          const back =
+            v === 1
+              ? `L${p(-0.94, -0.86)} L${p(-0.42, -0.72)}Z`
+              : v === 2
+                ? `L${p(-0.94, -0.6)} L${p(-0.62, -0.98)}Z`
+                : `L${p(-0.94, -0.7)} C${p(-0.7, -0.84)} ${p(-0.4, -0.94)} ${p(0, -0.98)}Z`;
+          return `${top} C${p(0.92, 0.1)} ${p(0.62, 0.72)} ${p(0, 1.18)} C${p(-0.62, 0.72)} ${p(-0.92, 0.1)} ${v === 0 ? p(-0.94, -0.7) : v === 1 ? p(-0.94, -0.86) : p(-0.94, -0.6)} ${back}`;
+        };
+        cel(g, shape(0.98), steel(g, 0, 0, W, H, c.trim), undefined, 7);
+        cel(
+          g,
+          shape(0.82),
+          steel(g, W * 0.2, 0, W * 0.8, H, c.plate),
+          () => {
+            blot(
+              g,
+              `M${o} -10 L${W} -10 L${W} ${H * 0.3} L${o} ${H * 0.62}Z`,
+              'rgba(255,255,255,.16)',
+            );
+            blot(g, `M${o - 90} ${H * 0.3} l60 -70 l16 0 l-76 96Z`, 'rgba(255,255,255,.3)');
+          },
+          6,
+        );
+        for (const k of [1, -1]) {
+          cel(
+            g,
+            `M${o + k * 5} ${H * 0.2} L${o + k * 34} ${H * 0.34} L${o + k * 92} ${H * 0.24} L${o + k * 46} ${H * 0.5} L${o + k * 5} ${H * 0.82}Z`,
+            c.trim,
+            undefined,
+            5,
+          );
+          if (r >= 3)
+            pen(
+              g,
+              [o + k * 104, H * 0.2],
+              [o + k * 96, H * 0.5],
+              [o + k * 20, H * 0.84],
+              7,
+              c.glow,
+            );
+        }
+      });
       rig.add(
         'shield',
-        facet(
-          loft(
-            [
-              [-0.32, 0.008, 0.01],
-              [0.02, 0.03, 0.02],
-              [0.24, 0.012, 0.01],
-            ],
-            4,
-            1,
-          ),
+        panel(
+          (u, t) => {
+            const x = (u - 0.5) * 2;
+            const y = (t - 0.45) * 2;
+            return [x * 0.215, 0.05 - y * 0.36, 0.055 - x * x * 0.06 - y * y * 0.03];
+          },
+          14,
+          14,
         ),
-        M(c.trim),
-        { p: [0, 0, 0.045], s },
+        { color: '#ffffff', map: face, metal: 1, ink: false },
+        { s },
       );
-      rig.add('shield', facet(new OctahedronGeometry(0.05)), r >= 2 ? G(c.glow) : M(c.trim), {
-        p: [0, 0.06, 0.06],
-        s: [0.9, 1.3, 0.5],
+      rig.add('shield', facet(new OctahedronGeometry(0.045)), r >= 2 ? G(c.glow) : M(c.trim), {
+        p: [0, 0.07, 0.062],
+        s: [0.85, 1.4, 0.45],
       });
-      if (r >= 3)
-        rig.pair(
-          'shield',
-          lock(
-            [
-              [0.03, 0.1, 0.06],
-              [0.12, 0.12, 0.055],
-              [0.15, 0, 0.045],
-              [0.05, -0.22, 0.045],
-            ],
-            0.008,
-            0.006,
-            10,
-          ),
-          G(c.glow),
-          { s },
-        );
       if (r >= 4)
         for (let i = 0; i < 3; i++)
-          rig.pair('shield', spike(0.13, 0.026), M(c.trim), {
-            p: [0.18, 0.16 - i * 0.12, 0],
-            r: [0, 0, -1 - i * 0.3],
-          });
+          rig.pair(
+            'shield',
+            fin(
+              [
+                [0.17, 0.2 - i * 0.12, 0.01],
+                [0.27, 0.24 - i * 0.12, 0],
+                [0.33, 0.33 - i * 0.12, -0.02],
+              ],
+              0.02,
+              0.007,
+            ),
+            M(c.trim),
+          );
       break;
     }
     case 'arquero': {
@@ -1008,20 +415,18 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
       for (const s of [1, -1]) {
         rig.add(
           left,
-          facet(
-            lock(
-              [
-                [0, 0, 0.03],
-                [0, s * L * 0.45, 0.1],
-                [0, s * L * 0.85, 0.02],
-                [0, s * L, -0.1],
-              ],
-              0.03,
-              0.022,
-              9,
-              4,
-              0.25,
-            ),
+          lock(
+            [
+              [0, 0, 0.03],
+              [0, s * L * 0.45, 0.1],
+              [0, s * L * 0.85, 0.02],
+              [0, s * L, -0.1],
+            ],
+            0.024,
+            0.017,
+            18,
+            10,
+            0.12,
           ),
           M(r >= 4 ? c.plate : r ? c.trim : '#6b4a2e', r ? 1 : 0.1),
         );
@@ -1079,7 +484,7 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
             [-0.3, 0.015, 0.015],
             [L * 0.8, 0.018, 0.018],
           ],
-          7,
+          14,
           2,
         ),
         M(r >= 2 ? c.dark : '#5a4030', r >= 2 ? 0.8 : 0.1),
@@ -1097,7 +502,7 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
       );
       if (e) elemental(rig, right, e, y - 0.1, y + 0.22, 0.06);
       if (cls === 'sanador') {
-        rig.add(right, new TorusGeometry(0.13 + r * 0.006, 0.011, 5, 24), M(c.trim), {
+        rig.add(right, new TorusGeometry(0.13 + r * 0.006, 0.009, 6, 32), M(c.trim), {
           p: [0, y, 0],
         });
         for (let i = 0; i < 4 + r; i++) {
@@ -1111,19 +516,17 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         for (const s of [1, -1]) {
           rig.add(
             right,
-            facet(
-              lock(
-                [
-                  [0, L * 0.72, 0],
-                  [s * 0.12, y - 0.06, 0],
-                  [s * 0.11, y + 0.09, 0],
-                  [s * 0.02, y + 0.2 + r * 0.02, 0],
-                ],
-                0.022,
-                0.02,
-                9,
-                4,
-              ),
+            lock(
+              [
+                [0, L * 0.72, 0],
+                [s * 0.12, y - 0.06, 0],
+                [s * 0.11, y + 0.09, 0],
+                [s * 0.02, y + 0.2 + r * 0.02, 0],
+              ],
+              0.021,
+              0.014,
+              18,
+              10,
             ),
             M(r >= 1 ? c.trim : '#5a4030', r ? 1 : 0.1),
           );

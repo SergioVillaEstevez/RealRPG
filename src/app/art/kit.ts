@@ -4,6 +4,8 @@ import {
   BufferGeometry,
   CatmullRomCurve3,
   Color,
+  CanvasTexture,
+  DataTexture,
   DoubleSide,
   Euler,
   Group,
@@ -11,6 +13,9 @@ import {
   Mesh,
   Quaternion,
   ShaderMaterial,
+  SRGBColorSpace,
+  Texture,
+  Vector2,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -36,8 +41,17 @@ export interface Paint {
   ink?: boolean;
   /** Softer, warmer shading for skin and hair. */
   kind?: 'skin' | 'hair';
+  /** Painting that covers the piece, from `Rig.cloth`. Transparent parts are cut out. */
+  map?: Patch;
   /** Hair only: colour the lock fades to. */
   tip?: string;
+}
+/** A place in the texture shared by all the garments of one actor. */
+export interface Patch {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 export interface Place {
   p?: V3;
@@ -196,6 +210,102 @@ export function sheet(
   return g;
 }
 
+/** Smooth rows between the given cross sections. */
+function rowsOf(rings: Ring[], sub: number) {
+  const at = (i: number, k: number) => rings[Math.max(0, Math.min(rings.length - 1, i))][k] ?? 0;
+  const rows: number[][] = [];
+  const n = (rings.length - 1) * sub;
+  for (let j = 0; j <= n; j++) {
+    const i = Math.min(rings.length - 2, Math.floor(j / sub));
+    const t = j / sub - i;
+    rows.push(
+      [0, 1, 2, 3, 4].map((k) => {
+        const [a, b, c, d] = [at(i - 1, k), at(i, k), at(i + 1, k), at(i + 2, k)];
+        return (
+          0.5 *
+          (2 * b +
+            (c - a) * t +
+            (2 * a - 5 * b + 4 * c - d) * t * t +
+            (3 * b - a - 3 * c + d) * t ** 3)
+        );
+      }),
+    );
+  }
+  return rows;
+}
+/** Grid of points with uv, as one smooth surface. `closed` joins the first and last columns. */
+function grid(f: (u: number, v: number) => V3, cols: number, rows: number, closed: boolean) {
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let r = 0; r <= rows; r++)
+    for (let c = 0; c <= cols; c++) {
+      pos.push(...f(c / cols, r / rows));
+      uv.push(c / cols, r / rows);
+    }
+  const w = cols + 1;
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const a = r * w + c;
+      idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
+    }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  if (closed) {
+    const n = g.attributes['normal'];
+    for (let r = 0; r <= rows; r++) {
+      const [a, b] = [r * w, r * w + cols];
+      const v = new Vector3(n.getX(a) + n.getX(b), n.getY(a) + n.getY(b), n.getZ(a) + n.getZ(b));
+      v.normalize();
+      n.setXYZ(a, v.x, v.y, v.z);
+      n.setXYZ(b, v.x, v.y, v.z);
+    }
+  }
+  return g;
+}
+/**
+ * Garment around a limb or the torso, ready to be painted: u goes round from the back
+ * (0.5 is the front, 0.25 the character's right) and v from the first ring to the last.
+ * Rings go from top to bottom.
+ */
+export function tube(
+  rings: Ring[],
+  seg = 24,
+  sub = 5,
+  shape?: (x: number, y: number, z: number) => V3,
+): BufferGeometry {
+  const rows = rowsOf(rings, sub);
+  const top = rows[0][0];
+  const span = rows[rows.length - 1][0] - top;
+  const g = grid(
+    (u, v) => {
+      const [y, rx, rz, dz, dx] = rows[Math.round(v * (rows.length - 1))];
+      const a = -Math.PI + u * Math.PI * 2;
+      const p: V3 = [
+        dx + Math.sin(a) * Math.max(0.0005, rx),
+        y,
+        dz + Math.cos(a) * Math.max(0.0005, rz),
+      ];
+      return shape ? shape(...p) : p;
+    },
+    seg,
+    rows.length - 1,
+    true,
+  );
+  // The painting follows the real height, however the rings are spaced.
+  const uv = g.attributes['uv'];
+  if (Math.abs(span) > 0.001)
+    for (let r = 0; r < rows.length; r++)
+      for (let c = 0; c <= seg; c++) uv.setY(r * (seg + 1) + c, (rows[r][0] - top) / span);
+  return g;
+}
+/** Open cloth or plate, one layer thick; its cut-outs and edges are painted. */
+export const panel = (f: (u: number, v: number) => V3, cols = 16, rows = 12) =>
+  grid(f, cols, rows, false);
+
 /** Moves every vertex through `f`: sculpts volumes into a plain loft. */
 export function sculpt(g: BufferGeometry, f: (x: number, y: number, z: number) => V3) {
   const p = g.attributes['position'];
@@ -240,17 +350,24 @@ attribute vec3 onorm;
 attribute vec3 tint;
 attribute vec3 fx;
 attribute vec3 strand;
+attribute vec2 puv;
 uniform float uTime, uOutline, uWind;
 varying vec3 vN, vW, vC, vP, vS;
-varying vec2 vFx;
+varying vec2 vFx, vM;
 void main() {
   vP = position;
   vS = strand;
-  vec3 p = position + onorm * uOutline;
+  vM = puv;
   float s = fx.z;
+  vec3 p = position;
   p.z -= s * (.5 + .5 * sin(uTime * 2.1 + p.y * 5. + p.x * 3.)) * (.10 + uWind * .5);
   p.x += s * sin(uTime * 1.6 + p.y * 6.) * .05;
   vec4 w = modelMatrix * vec4(p, 1.);
+  if (uOutline > 0.) {
+    // Line of constant weight on screen; pieces without a line are thrown away.
+    if (dot(onorm, onorm) < 1e-9) { gl_Position = vec4(0., 0., 2., 1.); return; }
+    w.xyz += mat3(modelMatrix) * onorm * uOutline * clamp(length(cameraPosition - w.xyz) * .27, .3, 2.2);
+  }
   vW = w.xyz;
   vN = normalize(mat3(modelMatrix) * normal);
   vC = tint;
@@ -258,19 +375,13 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FRAG = /* glsl */ `
-uniform vec3 uKey, uRimA, uRimB, uShade, uInk, uFlashColor;
+uniform vec3 uKey, uRimA, uRimB, uFlashColor;
 uniform float uTime, uOutline, uFlash, uDissolve, uDim;
+uniform sampler2D uMap;
+uniform vec2 uMapSize;
 varying vec3 vN, vW, vC, vP, vS;
-varying vec2 vFx;
+varying vec2 vFx, vM;
 float h1(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
-float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-float noise(vec3 p) {
-  vec3 i = floor(p), f = fract(p);
-  f = f * f * (3. - 2. * f);
-  return mix(
-    mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
 float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 void main() {
   if (uDissolve > 0.) {
@@ -278,62 +389,74 @@ void main() {
     if (n < uDissolve) discard;
     if (n < uDissolve + .09) { gl_FragColor = vec4(uRimA * 3., 1.); return; }
   }
+  vec4 tex = texture2D(uMap, vM / uMapSize);
+  vec3 base = vC;
+  bool painted = vM.x > 0.;
+  if (painted) { if (tex.a < .5) discard; base *= tex.rgb / max(tex.a, .5); }
   if (uOutline > 0.) {
-    gl_FragColor = vec4(mix(uInk, vC * 1.4, vFx.x * .6), 1.);
+    // Ink takes the colour of what it surrounds.
+    vec3 line = vFx.y < -1.5 ? vC * .16 : vFx.y < -.5 ? vC * vec3(.2, .09, .1) : vC * .1;
+    gl_FragColor = vec4(mix(line + vec3(.004, .003, .01), vC * 1.2, vFx.x * .6), 1.);
     #include <colorspace_fragment>
     return;
   }
   vec3 v = normalize(cameraPosition - vW);
   vec3 n = normalize(vN);
-  if (dot(n, v) < 0. && !gl_FrontFacing) n = -n;
-  float d = dot(n, normalize(uKey));
-  float lit = smoothstep(-.08, .1, d) * .55 + smoothstep(.45, .62, d) * .3;
-  vec3 dark = vFx.y < -1.5 ? vec3(.5, .46, .66) : vFx.y < -.5 ? vec3(.6, .5, .66) : uShade;
-  if (vFx.y < -.5) lit = smoothstep(-.03, .03, d) * .85 + smoothstep(.45, .5, d) * .15;
+  bool inside = dot(n, v) < 0.;
+  if (inside) n = -n;
+  vec3 key = normalize(uKey);
+  float d = dot(n, key);
+  float nv = max(dot(n, v), 0.);
   float metal = max(vFx.y, 0.);
-  vec3 c = vC * mix(dark, vec3(vFx.y < -.5 && vFx.y > -1.5 ? .98 : 1.08), lit);
-  float lum = dot(vC, vec3(.3, .59, .11));
-  if (vFx.y < -1.5) {
-    // Flat locks: a few inked strands that open towards the tip, and short painted glints.
-    float x = vS.x * 2.6 + vS.z * 40.;
+  bool hair = vFx.y < -1.5, skin = !hair && vFx.y < -.5;
+  // Two flat tones with a clean edge; the dark one keeps its colour instead of going grey.
+  float lit = smoothstep(-.02, .05, d + .04);
+  vec3 dark = skin ? vec3(.80, .53, .53) : hair ? vec3(.42, .38, .6) : vec3(.40, .36, .58);
+  vec3 c = base * mix(dark, vec3(1.), lit);
+  // Coloured seam where light turns into shadow.
+  float edge = smoothstep(.09, .0, abs(d + .02));
+  c += base * edge * (skin ? vec3(.10, -.02, -.03) : vec3(.05, .0, .03));
+  // Second, deeper tone underneath everything.
+  c *= mix(.80, 1., smoothstep(-.75, -.45, d));
+  if (hair) {
+    float x = vS.x * 2.2 + vS.z * 40.;
     float id = floor(x), e = abs(fract(x) - .5);
-    float rnd = h1(id);
-    float len = smoothstep(.62 - rnd * .5, .1, vS.y) + smoothstep(.45 + rnd * .4, 1., vS.y);
-    float inkw = (.02 + .07 * rnd) * clamp(len, 0., 1.);
-    c *= 1. - .5 * smoothstep(.5 - inkw, .5, e) * step(.001, inkw);
-    c *= .97 + .06 * h1(id + 7.);
-    c *= mix(.84, 1.04, smoothstep(0., .4, vS.y));
-    float jag = (h1(id + 3.) - .5) * .014 + (.5 - e) * .016 + (vS.z - .5) * .022;
-    float ring = 1. - smoothstep(.005, .0085, abs(vP.y + jag - .186 + abs(vP.x) * .3));
-    // Broken into patches, and never on the bare cap under the locks.
-    ring *= smoothstep(.56, .6, noise(vec3(vP.x * 22., vS.z * 9., vP.z * 22.))) * step(.001, vS.z);
-    float low = 1. - smoothstep(.004, .006, abs(vP.y + jag * 1.6 + .13));
-    c += (ring * (.25 + .5 * lit) + low * .25 * lit * step(.001, vS.z)) * mix(vec3(.2, .22, .34), vC * .55 + .22, smoothstep(.0, .25, lum));
-  } else if (vFx.y < -.5) {
-    // Warm line where light turns into shadow, and a light grain.
-    c = mix(c, vC * vec3(.98, .6, .56), .55 * smoothstep(.075, .0, abs(d - .02)));
-    c *= .975 + .05 * noise(vP * 260.);
-  } else {
-    // Worn metal: brushed grain, stains and nicks. Cloth and leather: weave.
-    float stain = noise(vP * 21.) * .65 + noise(vP * 58.) * .35;
-    float grain = noise(vP * vec3(210., 14., 210.));
-    c *= mix(.86 + .28 * noise(vP * vec3(230., 230., 230.)), .74 + .34 * stain + .18 * grain, step(.3, vFx.y));
-    float nick = smoothstep(.84, .9, noise(vP * vec3(150., 22., 150.) + 9.)) * step(.3, vFx.y);
-    c += nick * lit * (vC * .28 + .04);
+    c *= mix(.72, 1.06, smoothstep(.0, .5, vS.y));
+    float w = (.02 + .05 * h1(id)) * smoothstep(.25, 1., vS.y);
+    c *= 1. - .4 * smoothstep(.5 - w, .5, e) * step(.001, w);
+    // Halo: a soft band broken in points, following the view.
+    vec3 hv = normalize(v + key);
+    float band = dot(normalize(vec3(n.x * .35, n.y, n.z)), hv);
+    float jag = (.5 - e) * .10 + h1(id + 3.) * .05;
+    float halo = smoothstep(.80, .84, band - jag * .6) * (1. - smoothstep(.90, .93, band + jag * .5));
+    c += halo * lit * step(.001, vS.z) * (base * .55 + .07);
+  } else if (!skin) {
+    // Polished plate: a hard window of light and a thin second one.
+    vec3 r = reflect(-v, n);
+    float s1 = smoothstep(.80, .83, dot(r, key));
+    float s2 = smoothstep(.1, .14, r.y) * (1. - smoothstep(.24, .28, r.y));
+    c += metal * (s1 * (base * .95 + .09) + s2 * lit * (base * .28 + .03));
+    c += metal * (1. - lit) * smoothstep(.2, .9, -r.y) * uRimA * .10;
   }
-  vec3 r = reflect(-v, n);
-  float sky = smoothstep(-.1, .9, r.y) * .5 + smoothstep(.05, .1, abs(fract(r.y * 1.4 + r.x * .5) - .5) - .38) * .0;
-  float spec = smoothstep(.72, .8, dot(r, normalize(uKey)));
-  c += metal * (sky * .35 * (vC + .12) + spec * (vC * .9 + .38));
-  float f = pow(1. - max(dot(n, v), 0.), 2.4) * (vFx.y < -.5 ? .55 : 1.);
-  c += f * smoothstep(-.1, .7, dot(n, normalize(vec3(-1., .35, -.55)))) * uRimA * 1.5;
-  c += f * smoothstep(-.1, .7, dot(n, normalize(vec3(1., .2, -.55)))) * uRimB * 1.25;
-  c = min(c, vec3(vFx.y < -1.5 ? .8 : vFx.y < -.5 ? .87 : .86)) * uDim;
-  c = mix(c, vC * (1.35 + .35 * sin(uTime * 2.6)) + .04, vFx.x);
+  if (inside && painted) c *= .62;
+  // Rim: a crisp strip of light on the sides, wider away from the key.
+  float f = 1. - nv;
+  float rim = smoothstep(.0, .05, f + .08 * (1. - lit) - (skin || hair ? .66 : .78));
+  float side = n.x;
+  vec3 rc = mix(uRimA, uRimB, smoothstep(-.3, .3, side));
+  vec3 glint = hair ? base * .7 + rc * .16 : skin ? rc * .1 + base * .2 : rc * .5 + base * .35 + .04;
+  c += rim * smoothstep(.1, .45, abs(side)) * glint * (hair ? .55 * smoothstep(-.2, .2, n.y) : .8);
+  c *= uDim * min(1., .87 / max(c.r, max(c.g, c.b)));
+  // Pure colours in the painting are light.
+  float hot = painted ? smoothstep(.8, .88, max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b))) : 0.;
+  c = mix(c, base * (1.35 + .35 * sin(uTime * 2.6)) + .04, max(vFx.x, hot));
   c = mix(c, uFlashColor, uFlash);
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
 }`;
+
+const BLANK = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+BLANK.needsUpdate = true;
 
 /** One pair of materials per actor, so each can flash, dissolve and carry its own aura light. */
 export class Skin {
@@ -344,11 +467,11 @@ export class Skin {
     uDissolve: { value: 0 },
     uBlink: { value: 0 },
     uDim: { value: 1 },
-    uKey: { value: new Vector3(0.35, 0.75, 0.85) },
+    uKey: { value: new Vector3(0.5, 0.62, 0.85) },
     uRimA: { value: new Color('#7a5cff') },
     uRimB: { value: new Color('#3fa8ff') },
-    uShade: { value: new Color('#3a3566') },
-    uInk: { value: new Color('#05040c') },
+    uMap: { value: BLANK as Texture },
+    uMapSize: { value: new Vector2(1, 1) },
     uFlashColor: { value: new Color('#ffffff') },
   };
   readonly fill = new ShaderMaterial({
@@ -360,12 +483,16 @@ export class Skin {
   readonly ink: ShaderMaterial;
   /** Materials and textures owned by one-off meshes such as the face. */
   readonly extra: { dispose(): void }[] = [];
-  constructor(aura = '#7a5cff', outline = 0.0055) {
+  constructor(aura = '#7a5cff', outline = 0.0036) {
     this.u.uRimA.value.set(aura);
     this.ink = new ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
       side: BackSide,
+      // Behind its own surface, or neighbouring locks would be peppered with ink.
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 4,
       uniforms: { ...this.u, uOutline: { value: outline } },
     });
   }
@@ -377,6 +504,7 @@ export class Skin {
 }
 
 /* ---------- rig ---------- */
+const SHEET = 1024;
 /** Bones are plain groups; parts are painted into vertex attributes and merged so a full knight is a few draw calls. */
 export class Rig {
   readonly root = new Group();
@@ -384,7 +512,46 @@ export class Rig {
   readonly rest: Record<string, V3> = {};
   private readonly parts = new Map<Group, BufferGeometry[]>();
 
+  /** Paintings waiting for `bake`, packed in rows on a sheet 1024 px wide. */
+  private readonly cloths: { at: Patch; draw: (g: CanvasRenderingContext2D) => void }[] = [];
+  private row = { x: 0, y: 0, h: 0 };
+
   constructor(readonly skin: Skin) {}
+
+  /** Reserves a piece of cloth of w x h px and remembers how to paint it. */
+  cloth(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
+    if (this.row.x + w + 8 > SHEET) this.row = { x: 0, y: this.row.y + this.row.h, h: 0 };
+    const at: Patch = { x: this.row.x + 4, y: this.row.y + 4, w, h };
+    this.row.x += w + 8;
+    this.row.h = Math.max(this.row.h, h + 8);
+    this.cloths.push({ at, draw: (g) => draw(g, w, h) });
+    return at;
+  }
+  private paint() {
+    if (!this.cloths.length) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = SHEET;
+    canvas.height = this.row.y + this.row.h;
+    const g = canvas.getContext('2d')!;
+    for (const { at, draw } of this.cloths) {
+      g.save();
+      g.translate(at.x, at.y);
+      g.beginPath();
+      g.rect(-3, -3, at.w + 6, at.h + 6);
+      g.clip();
+      g.lineCap = 'round';
+      draw(g);
+      g.restore();
+    }
+    const t = new CanvasTexture(canvas);
+    t.colorSpace = SRGBColorSpace;
+    t.flipY = false;
+    t.anisotropy = 4;
+    this.skin.u.uMap.value = t;
+    this.skin.u.uMapSize.value.set(canvas.width, canvas.height);
+    this.skin.extra.push(t);
+    this.cloths.length = 0;
+  }
 
   bone(name: string, parent: string | null, p: V3, r: V3 = [0, 0, 0]): Group {
     const g = new Group();
@@ -400,6 +567,14 @@ export class Rig {
     if (!g.attributes['normal']) g.computeVertexNormals();
     // Hair uses its own strand coordinates; everything else is textured by position.
     const uv = paint.kind === 'hair' ? g.attributes['uv'] : undefined;
+    const m2 = g.attributes['uv'];
+    const n0 = g.attributes['position'].count;
+    const puv = new Float32Array(n0 * 2);
+    const at2 = paint.map;
+    if (at2 && m2)
+      for (let i = 0; i < n0; i++)
+        puv.set([at2.x + m2.getX(i) * at2.w, at2.y + m2.getY(i) * at2.h], i * 2);
+    g.setAttribute('puv', new BufferAttribute(puv, 2));
     g.deleteAttribute('uv');
     const seed = Math.random();
     const strand = new Float32Array(g.attributes['position'].count * 3);
@@ -438,11 +613,23 @@ export class Rig {
       paint.ink === false ? new BufferAttribute(new Float32Array(n * 3), 3) : smoothNormals(g),
     );
     if (paint.kind === 'hair') {
+      // Lit as one volume: normals lean towards a ball around the head.
+      const q = g.attributes['position'];
+      const m = g.attributes['normal'];
+      const v = new Vector3();
+      const w = new Vector3();
+      for (let i = 0; i < n; i++) {
+        v.set(q.getX(i), Math.max(-0.35, (q.getY(i) - 0.12) * 0.8), q.getZ(i) + 0.016).normalize();
+        w.set(m.getX(i), m.getY(i), m.getZ(i));
+        if (w.dot(v) < 0) w.negate();
+        v.multiplyScalar(0.7).addScaledVector(w, 0.3).normalize();
+        m.setXYZ(i, v.x, v.y, v.z);
+      }
       // Fine line that fades out at the tip, or every lock ends in a black dot.
       const o = g.attributes['onorm'];
       for (let i = 0; i < n; i++) {
         const t = uv ? uv.getY(i) : 0;
-        const k = 0.7 * (1 - t * t);
+        const k = 0.7 * (1.02 - t * t);
         o.setXYZ(i, o.getX(i) * k, o.getY(i) * k, o.getZ(i) * k);
       }
     }
@@ -457,6 +644,7 @@ export class Rig {
   }
 
   bake(): this {
+    this.paint();
     for (const [bone, list] of this.parts) {
       const g = mergeGeometries(list);
       for (const mat of [this.skin.ink, this.skin.fill]) {

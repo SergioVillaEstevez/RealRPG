@@ -1,8 +1,9 @@
 import { Box3, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { ClassId, Item, MonsterId } from '../core/models';
 import { elementOf } from '../core/elements';
-import { addArmor, addWeapon, paletteOf } from './gear';
+import { addWeapon, paletteOf } from './gear';
 import { humanBones } from './hunter';
+import { addArmor } from './tailor';
 import { Rig, Skin, V3 } from './kit';
 import { buildMonster } from './monsters';
 
@@ -77,8 +78,8 @@ export function itemImage(item: Item, cls: ClassId): string {
     if (item.slot === 'guantes') {
       rig.bones['armL'].rotation.set(-0.3, 0, 0.35);
       rig.bones['armR'].rotation.set(-0.3, 0, -0.35);
-      rig.bones['armL'].position.x = 0.11;
-      rig.bones['armR'].position.x = -0.11;
+      rig.bones['armL'].position.x = 0.03;
+      rig.bones['armR'].position.x = -0.03;
     }
     if (item.slot === 'capa') turn = [0.05, Math.PI - 0.4, 0];
     addArmor(rig, item);

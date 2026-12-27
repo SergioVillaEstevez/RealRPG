@@ -1,9 +1,10 @@
 import { IcosahedronGeometry, OctahedronGeometry, SphereGeometry } from 'three';
 import { Item, MonsterId, Rank } from '../core/models';
 import { Actor, Clip, Pose } from './actor';
-import { addArmor, addWeapon } from './gear';
+import { addWeapon } from './gear';
 import { HUMAN_CLIPS, humanBody, humanBones, humanMotion } from './hunter';
 import { facet, loft, lock, Paint, Rig, Skin, spike, V3 } from './kit';
+import { addArmor } from './tailor';
 
 const M = (color: string, metal = 0.4): Paint => ({ color, metal });
 const G = (color: string): Paint => ({ color, glow: 1 });
@@ -36,7 +37,7 @@ function brute(skin: string, eye: string, boss: boolean, kind: 'goblin' | 'orco'
   const rig = new Rig(new Skin(eye));
   const orc = kind === 'orco';
   humanBones(rig, orc ? 1.35 : 1.05);
-  humanBody(rig, false, M(skin, 0.2), M(skin, 0.2), '#3a2a1e', orc ? 1.4 : 1.02);
+  humanBody(rig, M(skin, 0.2), M(skin, 0.2), '#3a2a1e', orc ? 1.4 : 1.02);
   rig.add(
     'head',
     loft(
@@ -212,7 +213,7 @@ function knight(boss: boolean): Actor {
   const eye = boss ? '#ff3355' : '#5ec8ff';
   const rig = new Rig(new Skin(eye));
   humanBones(rig, 1.12);
-  humanBody(rig, false, { color: '#0c0b13', metal: 0.4 }, { color: '#0c0b13' }, '#15131d', 1.12);
+  humanBody(rig, { color: '#0c0b13', metal: 0.4 }, { color: '#0c0b13' }, '#15131d', 1.12);
   const r = boss ? 5 : 2;
   const v = boss ? 0 : 0;
   for (const s of ['pecho', 'guantes', 'botas', 'capa'] as const) addArmor(rig, gear(s, r, v));

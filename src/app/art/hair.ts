@@ -63,8 +63,8 @@ export const CUTS: Cut[] = [
     flow: 'back',
     fringe: 0,
     hem: [0, 0, 0.0],
-    vol: 0.022,
-    flick: 0.012,
+    vol: 0.02,
+    flick: 0.03,
     mess: 0.8,
   },
   {
@@ -232,8 +232,8 @@ interface Clump {
   rows?: number;
 }
 function clump(f: Surface, c: Clump): BufferGeometry {
-  const rows = c.rows ?? 18;
-  const M = 6;
+  const rows = c.rows ?? 13;
+  const M = 4;
   const sides = M + 3;
   const mid = (c.from + c.to) / 2;
   const half = (c.to - c.from) / 2;
@@ -244,7 +244,7 @@ function clump(f: Surface, c: Clump): BufferGeometry {
     const t = i / rows;
     const s = c.s0 + (c.end - c.s0) * t;
     const q = c.notch < c.end ? Math.max(0, (s - c.notch) / (c.end - c.notch)) : 0;
-    const w = q >= 1 ? 0.01 : Math.pow(1 - q, 0.72);
+    const w = q >= 1 ? 0.01 : Math.pow(1 - q, 0.95);
     const at = mid + (c.drift ?? 0) * q * q;
     const b = c.base(s, q);
     const thick = c.bulge * (0.35 + 0.65 * w) * (c.root ? ss(0, c.root, s - c.s0) : 1);
@@ -281,12 +281,7 @@ function clump(f: Surface, c: Clump): BufferGeometry {
 export const hairBase = (h: string) =>
   light(h) < 0.16 ? mix(h, '#3c3b4c', 0.62) : mix(h, '#8a7f8c', light(h) > 0.72 ? 0.06 : 0.12);
 
-export function buildHair(
-  rig: Rig,
-  hero: Hero,
-  helmet: boolean,
-  face: (x: number, y: number) => number,
-) {
+export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => number) {
   const look = hero.look;
   const cut = CUTS[look.hair] ?? CUTS[0];
   const fr = FRINGE_CUTS[look.fringe ?? cut.fringe] ?? FRINGE_CUTS[cut.fringe];
@@ -299,7 +294,7 @@ export function buildHair(
   let n = 0;
   const add = (f: Surface, c: Clump, sway = 0) =>
     rig.add('head', clump(f, c), { ...tones[n++ % 3], sway });
-  const vol = helmet ? 0 : cut.vol;
+  const vol = cut.vol;
 
   // Scalp: what shows between clumps, and the shaved sides of the cuts combed back.
   const scalp = (u: number) => {
@@ -332,8 +327,8 @@ export function buildHair(
         const z = C.z + d.z * (R[2] + 0.0065) * hug - (0.15 - y) * 0.1;
         return [d.x * (R[0] + 0.004) * hug, y, z];
       },
-      48,
-      16,
+      30,
+      10,
       0.002,
     ),
     { color: shade(base, cut.flow === 'back' ? 0.78 : 0.66), kind: 'hair' },
@@ -395,12 +390,12 @@ export function buildHair(
         from: fr.edge[i],
         to: fr.edge[i + 1],
         s0,
-        notch: end - fr.tooth,
+        notch: end - fr.tooth * 1.45,
         end,
-        bulge: 0.0105,
+        bulge: 0.0135,
         drift: (i % 2 ? 0.05 : -0.04) * (fr.tooth / 0.06),
         base: (_, q) => 0.0085 - 0.003 * q + cut.flick * 0.35 * q * q * (i % 2),
-        rows: 20,
+        rows: 15,
       });
     }
   };
@@ -428,12 +423,17 @@ export function buildHair(
           from: m - half,
           to: m + half,
           s0,
-          notch: e - tooth * (0.8 + rnd(i + count) * 0.5),
+          notch: Math.max(
+            // Short points over the ears, or the scalp would show between them.
+            e - tooth * (Math.abs(m) < 1.7 ? 0.5 : 1) * (0.8 + rnd(i + count) * 0.5),
+            // Long hair stays closed until it is past the ear.
+            long ? Math.min(e - 0.08, 0.35 + rnd(i) * 0.05) : 0,
+          ),
           end: e,
-          bulge: 0.0125,
-          drift: (rnd(i * 3) - 0.5) * 0.24 * cut.mess,
+          bulge: 0.017,
+          drift: (rnd(i * 3) - 0.5) * 0.3 * cut.mess,
           base,
-          rows: long ? 26 : 18,
+          rows: long ? 20 : 14,
         },
         long ? 0.18 : 0,
       );
@@ -446,24 +446,23 @@ export function buildHair(
       a < 1.4 ? side + (ear - side) * ss(1.1, 1.4, a) : ear + (nape - ear) * ss(1.55, 2.3, a);
     const out = (_: number, q: number) => 0.0075 + cut.flick * q * q;
     around(
-      19,
+      14,
       1,
-      helmet ? 0.1 : 0.05,
+      0.05,
       (a, i) => S(hem(a) + (rnd(i) - 0.5) * 0.034 * cut.mess),
-      nape < -0.2 ? 0.12 : 0.045 + 0.035 * cut.mess,
+      nape < -0.2 ? 0.24 : 0.07 + 0.045 * cut.mess,
       out,
     );
-    fringe(helmet ? 0.1 : 0.004);
+    fringe(0.004);
     // Shorter layer of the crown. Its points sink into the clumps below.
-    if (!helmet)
-      around(
-        15,
-        2,
-        0.004,
-        (a, i) => (nape < -0.2 ? 0.26 : 0.215) + (rnd(i + 40) - 0.5) * 0.1 * cut.mess,
-        0.075,
-        (_, q) => 0.0145 - 0.009 * q * (1 - cut.mess * 0.55) + cut.flick * 0.8 * q * q,
-      );
+    around(
+      9,
+      2,
+      0.004,
+      (a, i) => (nape < -0.2 ? 0.26 : 0.215) + (rnd(i + 40) - 0.5) * 0.1 * cut.mess,
+      0.11,
+      (_, q) => 0.0145 - 0.009 * q * (1 - cut.mess * 0.55) + cut.flick * 0.8 * q * q,
+    );
   } else if (cut.flow === 'back') {
     // Combed over the top: clumps run side by side from the forehead to the nape.
     const top = 1.33;
@@ -485,26 +484,43 @@ export function buildHair(
       return pt;
     };
     const rows = (count: number, s0: number, end: number, base: Clump['base'], seed: number) => {
-      const span = 1.12;
+      const span = 1.3;
       const edge = split(-span, span * 2, count, cut.mess, seed);
       for (let i = 0; i < count; i++) {
-        const e = end + (rnd(i + seed) - 0.5) * 0.07 - Math.abs(i - (count - 1) / 2) * 0.012;
+        const e = end + (rnd(i + seed) - 0.5) * 0.1 - Math.abs(i - (count - 1) / 2) * 0.02;
         add(back, {
           from: edge[i],
           to: edge[i + 1],
           s0,
-          notch: e - 0.085,
+          notch: e - 0.16,
           end: e,
-          bulge: 0.0125,
-          drift: (rnd(i + seed * 2) - 0.5) * 0.16,
+          bulge: s0 ? 0.017 : 0.0135,
+          drift: (rnd(i + seed * 2) - 0.5) * 0.3,
           base,
           root: s0 ? 0 : 0.16,
-          rows: 22,
+          rows: 16,
         });
       }
     };
-    if (!helmet) rows(8, 0, 0.29, (_, q) => 0.009 + cut.flick * 1.3 * q * q, 5);
-    rows(11, helmet ? 0.18 : 0.12, 0.4, (_, q) => 0.0075 + cut.flick * q * q, 9);
+    rows(7, 0, 0.27, (_, q) => 0.012 + cut.flick * q * q, 5);
+    rows(8, 0.1, 0.41, (_, q) => 0.0075 + cut.flick * 0.6 * q * q, 9);
+    // Loose strands that did not stay back.
+    for (const [a, w, tip] of [
+      [0.2, 0.09, 0.105],
+      [0.36, 0.06, 0.135],
+      [-0.3, 0.05, 0.14],
+    ])
+      add(fall, {
+        from: a - w,
+        to: a + w,
+        s0: 0.07,
+        notch: 0.1,
+        end: S(tip),
+        bulge: 0.008,
+        drift: a > 0 ? 0.14 : -0.1,
+        base: (s) => 0.008 + 0.014 * ss(0.07, 0.12, s) * (1 - ss(0.12, 0.2, s)),
+        root: 0.03,
+      });
   } else {
     // Gathered: every clump goes from the hairline to the tie.
     const tie = cut.bun ? new Vector3(0, -0.12, -1) : new Vector3(0, 0.62, -0.8);
@@ -524,12 +540,12 @@ export function buildHair(
         notch: 2,
         end: 0.97,
         bulge: 0.007,
-        base: (s) => (helmet ? 0.001 : 0.007) + 0.002 * ss(0, 0.2, s),
+        base: (s) => 0.007 + 0.002 * ss(0, 0.2, s),
         root: 0.25,
-        rows: 14,
+        rows: 11,
       });
     }
-    fringe(helmet ? 0.1 : 0.02);
+    fringe(0.02);
     // One long lock beside each cheek.
     for (const k of [1, -1])
       add(
@@ -590,7 +606,7 @@ export function buildHair(
           end,
           bulge: 0.009,
           base: () => 0.002,
-          rows: cut.bun ? 12 : 24,
+          rows: cut.bun ? 10 : 18,
         },
         cut.bun ? 0 : 0.28,
       );
