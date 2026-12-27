@@ -27,6 +27,7 @@ import { chestLoot, fieldEncounter, raidEncounter, rivalEncounter, ZONES } from 
 import { randomSeed } from '../core/rng';
 import { RAID_REACH, REACH, shopsAround, spotsAround, zoneAt } from '../core/world';
 import { iconSvg, Icon } from '../ui/icon';
+import { PortraitView } from '../ui/portrait-view';
 import { LootList } from '../ui/loot-list';
 import { MAP_STYLE } from './map-style';
 
@@ -49,7 +50,7 @@ let ambushAfter = rollAmbush();
 
 @Component({
   selector: 'app-map',
-  imports: [Icon, LootList],
+  imports: [Icon, LootList, PortraitView],
   template: `
     <div class="screen">
       <div
@@ -65,6 +66,9 @@ let ambushAfter = rollAmbush();
       @if (geo.mode() !== 'off') {
         <header>
           <div class="row between">
+            <span class="face" [style.--c]="game.save()!.hero.look.aura"
+              ><app-portrait [hero]="game.save()!.hero" [equip]="game.save()!.equip" frame="face"
+            /></span>
             <div class="grow">
               <p class="impact zone" [style.color]="zone().color">{{ zone().name }}</p>
               <p class="small">{{ zone().text }}</p>
@@ -135,7 +139,11 @@ let ambushAfter = rollAmbush();
         <div class="sheet-bg" (click)="close()">
           <div class="sheet win stack" role="dialog" (click)="$event.stopPropagation()">
             <div class="row">
-              @if (preview(); as img) {
+              @if (rival(); as r) {
+                <span class="face big" [style.--c]="r.hero.look.aura"
+                  ><app-portrait [hero]="r.hero" [equip]="r.equip" frame="bust"
+                /></span>
+              } @else if (preview(); as img) {
                 <img class="mob" [src]="img" alt="" />
               } @else {
                 <span class="glyph" [style.color]="tint(s)"
@@ -293,6 +301,7 @@ export class WorldMap implements AfterViewInit, OnDestroy {
     if (s?.kind === 'rival') return rivalEncounter(s.seed, level);
     return s?.kind === 'incursion' ? raidEncounter(s, level) : null;
   });
+  protected readonly rival = computed(() => this.encounter()?.foes[0].hunter);
   protected readonly preview = computed(() => {
     const f = this.encounter()?.foes.at(-1);
     return f?.monster ? monsterImage(f.monster, f.boss) : null;

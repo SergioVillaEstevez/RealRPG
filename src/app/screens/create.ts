@@ -8,6 +8,7 @@ import { ClassId, Hero, Look } from '../core/models';
 import { AURAS, EYES, HAIR_COLORS, HAIR_FOR, SKINS, starterGear } from '../core/rules';
 import { TREES } from '../core/skills';
 import { HunterView } from '../ui/hunter-view';
+import { flat, Splash, toggleFlat } from '../ui/portrait-view';
 
 type RowKey =
   | 'eyeShape'
@@ -45,22 +46,35 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
 
 @Component({
   selector: 'app-create',
-  imports: [HunterView],
+  imports: [HunterView, Splash],
   template: `
     <div class="screen">
-      <app-hunter-view
-        [hero]="hero()"
-        [equip]="gear()"
-        [distance]="step() === 1 ? (tab() === 'cara' ? 2.9 : 3.3) : 7.6"
-        [aim]="step() === 1 ? (tab() === 'cara' ? 1.3 : 1.27) : 0.35"
-      />
+      @if (flat()) {
+        <app-splash [hero]="hero()" [equip]="gear()" [near]="step() === 1" />
+      } @else {
+        <app-hunter-view
+          [hero]="hero()"
+          [equip]="gear()"
+          [distance]="step() === 1 ? (tab() === 'cara' ? 2.9 : 3.3) : 7.6"
+          [aim]="step() === 1 ? (tab() === 'cara' ? 1.3 : 1.27) : 0.35"
+        />
+      }
+      <button
+        class="swap"
+        (click)="toggle()"
+        [attr.aria-label]="flat() ? 'Ver en 3D' : 'Ver ilustración'"
+      >
+        {{ flat() ? '3D' : '2D' }}
+      </button>
       <header>
         @if (step() === 0) {
           <h1>Has despertado</h1>
           <p>Elige tu rol. Define cómo luchas y tu arma.</p>
         } @else if (step() === 1) {
           <h1>Tu aspecto</h1>
-          <p>Gira al personaje con el dedo.</p>
+          <p>
+            {{ flat() ? 'Así te verán los demás cazadores.' : 'Gira al personaje con el dedo.' }}
+          </p>
         } @else {
           <h1>Tu nombre</h1>
           <p>Así te conocerán los demás cazadores.</p>
@@ -209,6 +223,18 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
     </div>
   `,
   styles: `
+    .swap {
+      position: absolute;
+      right: 14px;
+      top: calc(92px + env(safe-area-inset-top));
+      z-index: 5;
+      width: 52px;
+      height: 44px;
+      font: 400 1.125rem/1 var(--impact);
+      color: #fff;
+      background: linear-gradient(180deg, #3b4fb8, #1b2350);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+    }
     header {
       position: absolute;
       inset: calc(22px + env(safe-area-inset-top)) 20px auto;
@@ -323,6 +349,8 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
   `,
 })
 export class Create {
+  protected readonly flat = flat;
+  protected readonly toggle = toggleFlat;
   private readonly game = inject(GameService);
   protected readonly router = inject(Router);
   protected readonly classes = CLASS_LIST;

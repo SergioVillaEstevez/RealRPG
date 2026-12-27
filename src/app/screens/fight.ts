@@ -20,14 +20,17 @@ import { AFFINITY, ELEMENTS } from '../core/elements';
 import { kitOf } from '../core/skills';
 import { GameService } from '../core/game.service';
 import { GeoService } from '../core/geo.service';
-import { Loot } from '../core/models';
+import { Encounter, Loot } from '../core/models';
 import { derive, rewards } from '../core/rules';
 import { randomSeed } from '../core/rng';
 import { zoneAt } from '../core/world';
 import { Icon } from '../ui/icon';
+import { PortraitView } from '../ui/portrait-view';
 import { LootList } from '../ui/loot-list';
 
 const FOE = new Vector3(0.4, 0, -2.3);
+/** Length of the ultimate's close-up, in seconds. */
+const CUT = 0.85;
 const SEATS = [
   new Vector3(-0.5, 0, 1.2),
   new Vector3(1.6, 0, -0.5),
@@ -37,7 +40,7 @@ const SEATS = [
 
 @Component({
   selector: 'app-fight',
-  imports: [Icon, LootList],
+  imports: [Icon, LootList, PortraitView],
   template: `
     <div class="screen">
       <div class="scene"><canvas #c></canvas></div>
@@ -82,6 +85,30 @@ const SEATS = [
       }
       @if (banner(); as b) {
         <p class="banner impact" [style.--c]="b.color">{{ b.text }}</p>
+      }
+
+      <!-- Always there, so the drawing is ready when the ultimate is used. -->
+      <div class="cutin" [class.on]="cut()" [style.--c]="cut()?.color" aria-hidden="true">
+        <div class="band">
+          <i class="speed"></i>
+          <app-portrait [hero]="me.hero" [equip]="me.equip" frame="eyes" />
+        </div>
+        <p class="impact">{{ cut()?.text }}</p>
+      </div>
+      @if (versus(); as r) {
+        <div class="vs" (click)="versus.set(undefined)">
+          <div class="half foe" [style.--c]="r.hero.look.aura">
+            <i class="speed"></i>
+            <app-portrait [hero]="r.hero" [equip]="r.equip" frame="bust" />
+            <p class="impact">{{ r.hero.name }}</p>
+          </div>
+          <div class="half mine" [style.--c]="me.hero.look.aura">
+            <i class="speed"></i>
+            <app-portrait [hero]="me.hero" [equip]="me.equip" frame="bust" />
+            <p class="impact">{{ me.hero.name }}</p>
+          </div>
+          <b class="impact">VS</b>
+        </div>
       }
 
       @if (allies.length) {
@@ -341,6 +368,150 @@ const SEATS = [
         opacity: 0;
       }
     }
+    .speed {
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        2deg,
+        transparent 0 9px,
+        rgba(255, 255, 255, 0.28) 10px 11px,
+        transparent 13px 22px,
+        rgba(255, 255, 255, 0.14) 23px 27px
+      );
+      background-size: 100% 200%;
+    }
+    .cutin {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      visibility: hidden;
+      pointer-events: none;
+      background: rgba(5, 5, 14, 0.62);
+    }
+    .cutin.on {
+      visibility: visible;
+    }
+    .band {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 27%;
+      height: min(46vw, 240px);
+      overflow: hidden;
+      background: linear-gradient(90deg, #07070f, var(--c) 45%, #07070f);
+      clip-path: polygon(0 16%, 100% 0, 100% 84%, 0 100%);
+    }
+    .band app-portrait {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(116%, 580px);
+      max-width: 640px;
+      translate: -50% -50%;
+    }
+    .cutin.on .band {
+      animation: cut-open 0.16s ease-out;
+    }
+    .cutin.on app-portrait {
+      animation: rush-in 0.9s cubic-bezier(0.1, 0.9, 0.3, 1);
+    }
+    .cutin p {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(27% + min(46vw, 240px) - 26px);
+      padding: 0 16px;
+      text-align: center;
+      font-size: 2rem;
+      line-height: 1.1;
+      color: #fff;
+      -webkit-text-stroke: 7px #07070f;
+      paint-order: stroke fill;
+      transform: rotate(-4deg);
+    }
+    .cutin.on p {
+      animation: slam 0.25s;
+    }
+    @keyframes cut-open {
+      from {
+        transform: scaleY(0);
+      }
+    }
+    @keyframes rush-in {
+      from {
+        transform: translateX(60%);
+      }
+    }
+    .vs {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: #07070f;
+      overflow: hidden;
+    }
+    .half {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 50%, var(--c), #0b0a1a 78%);
+    }
+    .half.foe {
+      clip-path: polygon(0 0, 100% 0, 100% 43%, 0 56%);
+      animation: from-right 0.3s ease-out;
+    }
+    .half.mine {
+      clip-path: polygon(0 57%, 100% 44%, 100% 100%, 0 100%);
+      animation: from-left 0.3s ease-out;
+    }
+    .half app-portrait {
+      position: absolute;
+      width: min(112%, 58dvh);
+    }
+    .half.foe app-portrait {
+      right: -8%;
+      top: 6%;
+    }
+    .half.mine app-portrait {
+      left: -8%;
+      top: 48%;
+    }
+    .half p {
+      position: absolute;
+      font-size: 1.75rem;
+      -webkit-text-stroke: 7px #07070f;
+      paint-order: stroke fill;
+    }
+    .half.foe p {
+      left: 18px;
+      top: 40%;
+    }
+    .half.mine p {
+      right: 18px;
+      bottom: calc(26px + env(safe-area-inset-bottom));
+    }
+    .vs b {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      translate: -50% -50%;
+      font-size: 5rem;
+      line-height: 1;
+      color: var(--gold);
+      -webkit-text-stroke: 12px #07070f;
+      paint-order: stroke fill;
+      transform: rotate(-7deg);
+      animation: slam 0.3s 0.15s backwards;
+    }
+    @keyframes from-right {
+      from {
+        transform: translateX(100%);
+      }
+    }
+    @keyframes from-left {
+      from {
+        transform: translateX(-100%);
+      }
+    }
     .party {
       list-style: none;
       position: absolute;
@@ -527,6 +698,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     : this.save.hero.look.aura;
   protected readonly level = this.save.level;
   protected readonly total = this.enc.foes.length;
+  protected readonly me = this.save;
   protected readonly allies = this.enc.allies.map((a) => ({ name: a.hero.name }));
   protected readonly label = {
     monstruo: 'Combate',
@@ -584,6 +756,10 @@ export class Fight implements AfterViewInit, OnDestroy {
   protected readonly result = signal<{ win: boolean; loot?: Loot; overflow?: number } | null>(null);
   protected readonly banner = signal<{ text: string; color: string } | null>(null);
   protected readonly pain = signal(false);
+  /** Close-up of the player while the ultimate starts. */
+  protected readonly cut = signal<{ text: string; color: string } | null>(null);
+  /** Presentation of a rival before the fight. */
+  protected readonly versus = signal<Encounter['foes'][number]['hunter']>(undefined);
   protected holding = false;
 
   private stage!: Stage;
@@ -592,6 +768,9 @@ export class Fight implements AfterViewInit, OnDestroy {
   private corpses: Actor[] = [];
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private slow = 0;
+  /** Seconds the fight stands still during the close-up. */
+  private freeze = 0;
+  private readonly pending: CombatEvent[] = [];
   private hudClock = 0;
 
   ngAfterViewInit() {
@@ -607,8 +786,11 @@ export class Fight implements AfterViewInit, OnDestroy {
     });
     this.nextFoe();
     s.onFrame = (dt) => this.update(dt);
-    if (this.enc.kind !== 'monstruo')
-      this.say(this.enc.kind === 'incursion' ? 'Empieza la incursión' : this.enc.title, this.color);
+    if (this.enc.kind === 'incursion') this.say('Empieza la incursión', this.color);
+    if (this.enc.kind === 'rival') {
+      this.versus.set(this.enc.foes[0].hunter);
+      this.later(2200, () => this.versus.set(undefined));
+    }
   }
 
   private nextFoe() {
@@ -632,8 +814,13 @@ export class Fight implements AfterViewInit, OnDestroy {
     const s = this.stage;
     this.slow = Math.max(0, this.slow - dt);
     const g = this.slow > 0 ? dt * 0.3 : dt;
-    if (this.holding) this.fight.attack();
-    for (const e of this.fight.tick(g)) this.show(e);
+    if (this.freeze > 0) this.freeze -= dt;
+    else if (!this.versus()) {
+      if (this.holding) this.fight.attack();
+      this.pending.push(...this.fight.tick(g));
+      // The ultimate stops the queue, so its damage lands after the close-up.
+      while (this.pending.length && this.freeze <= 0) this.show(this.pending.shift()!);
+    }
 
     // Portrait phones need more distance; large bosses push the camera back.
     const tall = Math.max(this.foe.height, 1.9);
@@ -679,14 +866,17 @@ export class Fight implements AfterViewInit, OnDestroy {
         me.play(k.anim === 'slash' ? 'attack' : k.anim);
         s.flash(this.chest(me), k.color, e.ultimate ? 4 : 2);
         if (e.ultimate) {
-          this.say(k.name, k.color);
-          this.slow = 0.45;
+          const c = { text: k.name, color: k.color };
+          this.cut.set(c);
+          this.later(CUT * 1000, () => this.cut() === c && this.cut.set(null));
+          this.freeze = CUT;
+          this.slow = CUT + 0.45;
           s.shockwave(me.root.position, k.color, 2);
         }
         if (k.heal || k.shield)
           this.team.forEach((a) => !a.dead && s.pillar(a.root.position, k.color, 0.8));
         for (let i = 0; i < k.hits; i++)
-          this.later(170 + i * 90, () => {
+          this.later((e.ultimate ? CUT * 1000 : 170) + i * 90, () => {
             if (k.anim === 'shoot')
               s.bolt(
                 k.hits > 3
@@ -702,7 +892,7 @@ export class Fight implements AfterViewInit, OnDestroy {
                 : s.burst(foeAt, k.color, 14, 1.3);
             else s.slash(foeAt, k.color, (e.ultimate ? 1.7 : 1.15) * (this.foe.height / 1.9));
           });
-        if (e.ultimate) this.later(400, () => (s.shake = 1.2));
+        if (e.ultimate) this.later(CUT * 1000 + 100, () => (s.shake = 1.2));
         break;
       }
       case 'damage':

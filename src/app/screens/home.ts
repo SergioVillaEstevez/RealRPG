@@ -4,17 +4,29 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { className, RANK_COLORS, RANKS, STATS } from '../core/data';
 import { GameService } from '../core/game.service';
 import { HunterView } from '../ui/hunter-view';
+import { flat, Splash, toggleFlat } from '../ui/portrait-view';
 import { Icon } from '../ui/icon';
 
 type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
 
 @Component({
   selector: 'app-home',
-  imports: [HunterView, Icon, RouterLink],
+  imports: [HunterView, Splash, Icon, RouterLink],
   template: `
     @if (game.save(); as s) {
       <div class="screen">
-        <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6.7" [aim]="0.72" />
+        @if (flat()) {
+          <app-splash [hero]="s.hero" [equip]="s.equip" />
+        } @else {
+          <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6.7" [aim]="0.72" />
+        }
+        <button
+          class="swap"
+          (click)="toggle()"
+          [attr.aria-label]="flat() ? 'Ver en 3D' : 'Ver ilustración'"
+        >
+          {{ flat() ? '3D' : '2D' }}
+        </button>
 
         <span class="kanji side" aria-hidden="true">狩人</span>
         <header>
@@ -208,6 +220,18 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
     }
   `,
   styles: `
+    .swap {
+      position: absolute;
+      right: 14px;
+      top: calc(168px + env(safe-area-inset-top));
+      z-index: 5;
+      width: 52px;
+      height: 44px;
+      font: 400 1.125rem/1 var(--impact);
+      color: #fff;
+      background: linear-gradient(180deg, #3b4fb8, #1b2350);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+    }
     .side {
       z-index: 0;
       right: 6px;
@@ -349,6 +373,8 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
   `,
 })
 export class Home {
+  protected readonly flat = flat;
+  protected readonly toggle = toggleFlat;
   protected readonly game = inject(GameService);
   private readonly router = inject(Router);
   private readonly query = toSignal(inject(ActivatedRoute).queryParamMap);

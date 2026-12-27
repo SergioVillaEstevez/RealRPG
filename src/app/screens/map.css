@@ -302,3 +302,17 @@ header::after {
 .ambush .win {
   --edge: linear-gradient(135deg, #ffd0d8, var(--blood) 20%, #6d1026 55%, var(--blood));
 }
+
+.face {
+  flex: none;
+  width: 58px;
+  height: 58px;
+  overflow: hidden;
+  background: linear-gradient(200deg, var(--c), #14122c 85%);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+}
+.face.big {
+  width: 124px;
+  height: 124px;
+  clip-path: polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
+}
