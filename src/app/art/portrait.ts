@@ -1,10 +1,12 @@
 import { elementOf } from '../core/elements';
 import { ClassId, Hero, Item, Slot } from '../core/models';
 import { alpha, G, mix } from './ink';
+import { faceOf } from './face-shapes';
 import * as body from './portrait-body';
-import { Dress, dress, GRIP, GRIP_LOW, Sheet } from './portrait-body';
+import { dress, Sheet } from './portrait-body';
 import * as draw from './portrait-gear';
 import { drawBack, drawHead } from './portrait-head';
+import { POSES, step } from './portrait-pose';
 
 /** Size of the half-length drawing; the head stands on x = 500. */
 export const ART_W = 1000;
@@ -14,91 +16,115 @@ type Gear = Partial<Record<Slot, Item>>;
 export interface Mood {
   closed?: boolean;
   fierce?: boolean;
+  /** Head to toe, fitted to the sheet; otherwise the head stays at its place. */
+  full?: boolean;
 }
+/** The sheet for the whole body. */
+export const FULL = { x: -480, y: 10, w: 1960, h: 3010 };
 
-/** Turn of the weapon in the hand; past half a turn the blade points to the ground. */
-const HOLD: Record<ClassId, number> = {
-  guerrero: Math.PI + 0.16,
-  tanque: Math.PI + 0.2,
-  asesino: Math.PI - 0.28,
-  mago: -0.05,
-  sanador: -0.05,
-  arquero: 0.12,
-};
-function weapon(g: G, cls: ClassId, item: Item) {
-  if (cls === 'arquero') draw.bow(g, item);
+function weapon(g: G, cls: ClassId, item: Item, pull: number) {
+  if (cls === 'arquero') draw.bow(g, item, pull);
   else if (cls === 'mago' || cls === 'sanador') draw.staff(g, cls, item);
-  else draw.sword(g, cls, item);
+  else {
+    // The greatsword earns its name.
+    if (cls === 'guerrero') g.scale(1.26, 1.02);
+    draw.sword(g, cls, item);
+  }
 }
-/** Coat with whatever is worn under it; the arms go between its layers. */
-function coat(s: Sheet, d: Dress, arm: () => void) {
-  body.coatRight(s, d);
-  arm();
-  body.sleeveRight(s, d);
-  body.hood(s, d);
-  body.shoulder(s, d);
-  body.coatLeft(s, d);
-}
+const RAD = Math.PI / 180;
 
 export function drawPortrait(g: G, hero: Hero, gear: Gear, mood: Mood = {}) {
-  const { look, cls } = hero;
+  const { cls } = hero;
+  const look = faceOf(hero);
   const { skin, aura } = look;
   const girl = look.body === 'b';
-  const s = new Sheet(g, girl);
+  const pose = POSES[cls];
+  const s = new Sheet(g, girl, pose.lean);
+  const b = body.bones(s, pose);
   const d = dress(cls, gear.pecho);
   const gloves = gear.guantes;
   const arms = gear.arma;
   const scarf = mix(aura, '#1a1230', 0.25);
-  /** The second dagger and the shield need the other arm; the rest keep it in the pocket. */
-  const busy = cls === 'asesino' || cls === 'tanque';
+  const [nx, ny] = s.at(320, 134);
+  const [ux, uy] = new Sheet(g, girl).at(320, 134);
   const head = (fn: () => void) => {
     g.save();
-    g.translate(girl ? 0 : 6, girl ? 402 : 376);
-    g.rotate(girl ? -0.045 : 0.06);
+    // The neck is the hinge; without lean the head stands over x = 0.
+    g.translate(nx, ny);
+    g.rotate(pose.lean * 0.5 + pose.tilt);
+    g.translate((girl ? 0 : 6) - ux, (girl ? 402 : 376) - uy);
     g.scale(0.94, 0.94);
     fn();
     g.restore();
   };
-  const hold = ([x, y]: [number, number], turn: number, fn: () => void) => {
-    g.save();
-    g.translate(...s.at(x, y));
-    g.rotate(turn);
-    fn();
-    g.restore();
+  const arm = (i: 0 | 1) => {
+    const a = pose.arms[i];
+    const bone = b.arms[i];
+    const [x, y] = body.gripAt(s, bone, a);
+    body.forearm(s, skin, bone, gloves);
+    if (arms && a.hold !== undefined) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(a.hold * RAD);
+      const [rx, ry] = body.gripAt(s, b.arms[1], pose.arms[1]);
+      weapon(g, cls, arms, cls === 'arquero' ? Math.hypot(rx - x, ry - y) - 92 : 0);
+      g.restore();
+    }
+    if (a.hand === 'open') {
+      const [ox, oy] = step(bone[2], cls === 'mago' ? 172 : 176, cls === 'mago' ? 96 : 62);
+      const [px, py] = [(ox - 318) * 2.9 + (cls === 'mago' ? 0 : 90), oy * 2.9 + 155];
+      draw.spell(g, px, py, aura, cls === 'sanador');
+    }
+    body.hand(s, skin, bone, a, gloves);
+    body.sleeve(s, d, bone);
+    if (i) body.shoulder(s, d, bone[0], a.upper);
+    if (i && arms && cls === 'tanque') {
+      g.save();
+      g.translate(x - 20, y - 60);
+      g.rotate(0.05);
+      g.scale(1.12, 1.12);
+      draw.shield(g, arms);
+      g.restore();
+    }
   };
+
   g.save();
-  g.translate(ART_W / 2, 0);
+  if (mood.full) {
+    const [x, y, w, h] = pose.box;
+    const k = Math.min(FULL.w / (w * 2.9), FULL.h / (h * 2.9));
+    g.translate(FULL.x + FULL.w / 2, FULL.y + FULL.h);
+    g.scale(k, k);
+    g.translate(-(x - 318) * 2.9, -((y + h) * 2.9 + 155));
+  } else {
+    g.translate(ART_W / 2 - (nx - ux), -(ny - uy));
+  }
   g.lineCap = 'round';
-  if (gear.reliquia) draw.relic(g, gear.reliquia, -440, 420);
-  if (gear.capa) body.cape(s, gear.capa);
+  g.save();
+  g.translate(nx - ux, ny - uy);
+  if (gear.reliquia) draw.relic(g, gear.reliquia, cls === 'arquero' ? 420 : -400, 330);
+  g.restore();
+  if (gear.capa) body.cape(s, gear.capa, pose.cape);
   if (cls === 'arquero') body.quiver(s, aura, d.trim);
   if (cls === 'asesino') body.scarf(s, scarf, true);
   head(() => drawBack(g, look));
-  body.coatBack(s, d);
-  body.legs(s, d);
-  body.shoes(s, gear.botas);
+  body.coatBack(s, d, pose.back);
+  body.legs(s, d, pose, b, gear.botas);
   body.neck(s, skin);
   body.shirt(s, d);
   body.belt(s, d);
   if (cls === 'arquero') body.strap(s, d.trim);
   if (cls === 'mago' || cls === 'sanador') body.regalia(s, cls, aura, d.trim);
-  coat(s, d, () => {
-    if (!busy) return body.pocket(s, skin, d, gloves);
-    body.armLow(s, skin, gloves);
-    if (arms && cls === 'asesino') hold(GRIP_LOW, Math.PI - 0.34, () => draw.sword(g, cls, arms));
-    body.fistLow(s, skin, gloves);
-  });
+  body.coatRight(s, d, pose.tails[1]);
+  body.coatLeft(s, d, pose.tails[0]);
+  body.hood(s, d);
   if (gear.capa) body.fur(s, gear.capa);
   if (cls === 'asesino') body.scarf(s, scarf, false);
-  body.forearm(s, skin, gloves);
-  if (arms) hold(GRIP, HOLD[cls], () => weapon(g, cls, arms));
-  body.fist(s, skin, gloves);
-  body.sleeveLeft(s, d);
-  if (arms && cls === 'tanque') hold([462, 420], -0.06, () => draw.shield(g, arms));
+  arm(1);
   head(() => {
     drawHead(g, look, mood.closed ?? false, mood.fierce || arms?.rank === 5);
     if (gear.casco) draw.crown(g, gear.casco);
   });
+  arm(0);
   g.restore();
   // One light for the whole figure: warm from the upper left, sinking into the aura below.
   g.save();
@@ -139,21 +165,36 @@ export function itemArt(item: Item, own: ClassId): string {
         g.beginPath();
         g.rect(-1200, 0, 2400, 1560);
         g.clip();
-        body.coatBack(s, d);
+        const rest = [0, 1].map((k) => {
+          const from: [number, number] = k ? [427, 198] : [262, 200];
+          const elbow = step(from, k ? 14 : -14, 130);
+          return [from, elbow, step(elbow, k ? 5 : -5, 100)] as [number, number][];
+        });
+        const { tails, back } = POSES.sanador;
+        body.coatBack(s, d, back);
         body.shirt(s, d);
         body.belt(s, d);
-        coat(s, d, () => undefined);
-        return body.sleeveLeft(s, d);
+        body.coatRight(s, d, tails[1]);
+        body.coatLeft(s, d, tails[0]);
+        body.hood(s, d);
+        rest.forEach((r) => body.sleeve(s, d, r));
+        return body.shoulder(s, d, rest[1][0], 14);
       }
       case 'casco':
         return draw.crown(g, item);
-      case 'guantes':
-        body.forearm(s, '', item);
-        return body.fist(s, '', item);
+      case 'guantes': {
+        const bone: [number, number][] = [
+          [0, 0],
+          [250, 300],
+          [150, 350],
+        ];
+        body.forearm(s, '', bone, item);
+        return body.hand(s, '', bone, { upper: 0, fore: 0, hand: 'fist' }, item);
+      }
       case 'botas':
         return body.shoes(s, item);
       case 'capa':
-        body.cape(s, item);
+        body.cape(s, item, { wind: 0, long: 0.9 });
         return body.fur(s, item);
       case 'reliquia':
         return draw.relic(g, item, 0, 0);

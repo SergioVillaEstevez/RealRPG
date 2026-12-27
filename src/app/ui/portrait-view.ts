@@ -1,5 +1,5 @@
 import { Component, effect, ElementRef, input, OnDestroy, signal, viewChild } from '@angular/core';
-import { ART_H, ART_W, drawPortrait } from '../art/portrait';
+import { ART_H, ART_W, drawPortrait, FULL } from '../art/portrait';
 import { Hero, Item, Slot } from '../core/models';
 
 const KEY = 'realrpg.view';
@@ -23,7 +23,7 @@ export function toggleFlat() {
 
 /** Part of the drawing each frame shows: x, y, width, height, and pixels across. */
 const FRAMES = {
-  body: [-380, 10, 1960, 3010, 1200],
+  body: [FULL.x, FULL.y, FULL.w, FULL.h, 1200],
   full: [0, 0, ART_W, ART_H, 1000],
   bust: [130, 40, 740, 740, 560],
   face: [270, 125, 460, 460, 180],
@@ -103,6 +103,7 @@ export class PortraitView implements OnDestroy {
     drawPortrait(g, this.hero(), this.equip(), {
       closed,
       fierce: this.frame() === 'eyes',
+      full: this.frame() === 'body',
     });
   }
   ngOnDestroy() {

@@ -194,7 +194,9 @@ export function randomHunter(rng: Rng, level: number, cls?: ClassId) {
       eyes: rng.pick(EYES),
       eyeShape: rng.int(0, 5),
       nose: rng.int(0, 4),
-      mouth: rng.int(0, 5),
+      mouth: rng.int(0, 7),
+      mood: rng.int(0, 5),
+      mark: rng.next() < 0.5 ? rng.int(1, 7) : 0,
     },
   };
   const equip: Partial<Record<Slot, Item>> = {};

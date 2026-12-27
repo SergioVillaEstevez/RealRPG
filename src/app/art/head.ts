@@ -9,7 +9,7 @@ import {
 } from 'three';
 import { Hero, Look } from '../core/models';
 import { buildHair, CUTS, FRINGE_CUTS } from './hair';
-import { NOSE_SHAPES } from './face-shapes';
+import { faceOf, NOSE_SHAPES } from './face-shapes';
 import { alpha, mix } from './ink';
 import { loft, lock, Paint, Rig, shade, V3 } from './kit';
 import { paintFeatures } from './portrait-head';
@@ -283,7 +283,7 @@ function faceMesh(rig: Rig, look: Look, rings: Ring[]): Mesh {
 }
 
 export function buildHead(rig: Rig, hero: Hero) {
-  const look = hero.look;
+  const look = faceOf(hero);
   const girl = look.body === 'b';
   const rings = skull(girl);
   rig.add('head', headGeo(rings, look), { color: look.skin, kind: 'skin' });

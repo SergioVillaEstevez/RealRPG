@@ -24,6 +24,9 @@ export interface Look {
   eyeShape?: number;
   nose?: number;
   mouth?: number;
+  /** Expression and mark of the face. */
+  mood?: number;
+  mark?: number;
 }
 
 export interface Item {

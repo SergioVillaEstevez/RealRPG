@@ -1,3 +1,5 @@
+import { ClassId, Hero, Look } from '../core/models';
+
 /** Face pieces the player can choose, shared by the illustration and the 3D head. */
 interface EyeShape {
   name: string;
@@ -32,4 +34,52 @@ export const NOSE_SHAPES: NoseShape[] = [
   { name: 'Aguileña', len: 1.1, out: 1.2, wide: 0.95, hump: 0.005 },
   { name: 'Ancha', len: 1, out: 0.95, wide: 1.6, hump: 0 },
 ];
-export const MOUTH_SHAPES = ['Seria', 'Sonrisa', 'Media sonrisa', 'Pequeña', 'Carnosa', 'Colmillo'];
+export const MOUTH_SHAPES = [
+  'Seria',
+  'Sonrisa',
+  'Media sonrisa',
+  'Pequeña',
+  'Carnosa',
+  'Colmillo',
+  'Riendo',
+  'Desafiante',
+];
+interface Mood {
+  name: string;
+  /** Shift of the inner and outer ends of the brow; `one` raises only one of them. */
+  inner: number;
+  outer: number;
+  one: number;
+  /** How open each lid is, and how much the outer corner moves. */
+  lid: number;
+  low: number;
+  slant: number;
+}
+export const MOODS: Mood[] = [
+  { name: 'Frío', inner: 5, outer: 1, one: 0, lid: 0.84, low: 1, slant: -1 },
+  { name: 'Confiado', inner: 4, outer: 0, one: 13, lid: 0.92, low: 0.9, slant: -2 },
+  { name: 'Feroz', inner: 13, outer: -7, one: 0, lid: 0.94, low: 0.82, slant: -5 },
+  { name: 'Alegre', inner: -7, outer: -6, one: 0, lid: 1.14, low: 0.92, slant: 0 },
+  { name: 'Sereno', inner: -2, outer: 2, one: 0, lid: 0.7, low: 1, slant: 2 },
+  { name: 'Triste', inner: -9, outer: 5, one: 0, lid: 0.96, low: 1.05, slant: 5 },
+];
+export const MARKS = [
+  'Ninguno',
+  'Cicatriz en el ojo',
+  'Corte',
+  'Lunar',
+  'Pecas',
+  'Tirita',
+  'Marcas de aura',
+  'Pintura de guerra',
+];
+/** Hunters from before expressions existed get the one of their class. */
+const BY_CLASS: Record<ClassId, number> = {
+  guerrero: 1,
+  asesino: 0,
+  mago: 1,
+  sanador: 4,
+  tanque: 2,
+  arquero: 3,
+};
+export const faceOf = (h: Hero): Look => ({ ...h.look, mood: h.look.mood ?? BY_CLASS[h.cls] });

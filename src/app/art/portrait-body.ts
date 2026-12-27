@@ -3,9 +3,10 @@ import { paletteOf } from './gear';
 import { cel, dusk, edging, G, glow, INK, mix, P, pen, rnd, steel } from './ink';
 import { shade } from './kit';
 import { gem, horn } from './portrait-gear';
+import { along, angleOf, between, curve, Pose, step, tube } from './portrait-pose';
 
 /*
- * Body and clothes of the illustrated hunter: slim, walking, coat open in the wind.
+ * Body and clothes of the illustrated hunter: slim, coat open in the wind, any stance.
  * Everything is drawn on a sheet of 740 x 980 whose axis is x = 318; `Sheet` takes it to
  * the units of the figure and, for women, narrows shoulders and waist on the way.
  */
@@ -23,8 +24,38 @@ export class Sheet {
   constructor(
     readonly g: G,
     readonly girl: boolean,
+    /** Lean of the trunk: everything above the hips turns with it. */
+    readonly lean = 0,
   ) {}
+  /** Limbs already know where they are: neither narrowed nor leaned. */
+  private plain = false;
+  loose(f: () => void) {
+    const was = this.plain;
+    this.plain = true;
+    f();
+    this.plain = was;
+  }
+  /** Where a point of the trunk ends up on the sheet. */
+  put(x: number, y: number): P {
+    const [a, b] = this.at(x, y);
+    return [a / 2.9 + 318, (b - 155) / 2.9];
+  }
+  /** Draws something made around `from` at another place, turned and maybe mirrored. */
+  place(to: P, turn: number, from: P, f: () => void, sx = 1, sy = 1) {
+    const { g } = this;
+    this.loose(() => {
+      g.save();
+      g.translate(...this.at(...to));
+      g.rotate(turn);
+      g.scale(sx, sy);
+      const [x, y] = this.at(...from);
+      g.translate(-x, -y);
+      f();
+      g.restore();
+    });
+  }
   at(x: number, y: number): P {
+    if (this.plain) return [(x - 318) * 2.9, y * 2.9 + 155];
     let k = 1;
     if (this.girl) {
       let i = 1;
@@ -33,7 +64,13 @@ export class Sheet {
       const t = Math.min(1, Math.max(0, (y - a) / (b - a)));
       k = u + (v - u) * t * t * (3 - 2 * t);
     }
-    return [(x - 318) * 2.9 * k, y * 2.9 + 155];
+    const u = Math.min(1, Math.max(0, (480 - y) / 150));
+    const w = this.lean * u * u * (3 - 2 * u);
+    const [dx, dy] = [(x - 318) * k, y - 440];
+    return [
+      (dx * Math.cos(w) - dy * Math.sin(w)) * 2.9,
+      (440 + dx * Math.sin(w) + dy * Math.cos(w)) * 2.9 + 155,
+    ];
   }
   path(d: string) {
     return d.replace(/(-?[\d.]+)[ ,]+(-?[\d.]+)/g, (_, x, y) =>
@@ -197,41 +234,75 @@ export function belt(s: Sheet, d: Dress) {
   if (d.item && d.item.rank >= 1)
     s.cloth('M254 412 C290 438 330 446 372 440 L374 450 C330 458 286 450 252 424Z', '#5b4436');
 }
-export function legs(s: Sheet, d: Dress) {
+export interface Bones {
+  arms: [P, P, P][];
+  legs: [P, P, P][];
+}
+export function bones(s: Sheet, pose: Pose): Bones {
+  const k = s.girl ? 0.93 : 1;
+  return {
+    arms: pose.arms.map((a, i) => {
+      const from = s.put(i ? 427 : 262, i ? 198 : 200);
+      const elbow = step(from, a.upper, (a.long?.[0] ?? 132) * k);
+      return [from, elbow, step(elbow, a.fore, (a.long?.[1] ?? 108) * k)] as [P, P, P];
+    }),
+    legs: pose.legs.map((l, i) => {
+      const from: P = [i ? 363 : 291, 452];
+      const knee = step(from, l.thigh, l.long?.[0] ?? 200);
+      return [from, knee, step(knee, l.shin, l.long?.[1] ?? 206)] as [P, P, P];
+    }),
+  };
+}
+export function legs(s: Sheet, d: Dress, pose: Pose, b: Bones, item?: Item) {
+  const w = s.girl ? 0.95 : 1;
   const c = d.pants;
-  // Far leg first: it steps behind.
-  s.cloth(
-    'M318 404 C330 450 340 490 346 530 C356 580 370 620 366 652 C360 700 358 745 360 794 C374 802 394 800 406 790 C404 740 420 690 421 640 C420 560 414 480 398 394Z',
-    c,
-    [
-      'M318 400 C340 470 352 540 362 590 C376 640 372 720 372 800 L350 800 L340 560Z',
-      'M362 660 C380 672 400 668 422 646 L420 700 C408 740 408 770 408 800 L394 800 C396 740 392 700 362 690Z',
-    ],
-    [
-      [420, 610, 394, 634, 366, 634, 5],
-      [420, 632, 396, 654, 368, 664, 6],
-      [406, 764, 384, 778, 360, 772, 4],
-      [398, 440, 388, 520, 402, 600, 3],
-    ],
-  );
-  s.cloth(
-    'M254 420 C254 480 268 560 274 640 C278 720 288 790 300 862 C316 870 334 868 347 860 C346 780 334 700 331 640 C336 570 334 500 332 448 L352 398Z',
-    c,
-    [
-      'M330 440 C318 520 318 590 314 640 C318 720 334 790 334 870 L352 870 L336 640 L338 440Z',
-      'M272 640 C290 656 312 654 332 634 L334 668 C316 676 296 676 278 668Z',
-    ],
-    [
-      [256, 434, 290, 446, 326, 428, 6],
-      [262, 470, 294, 460, 330, 436, 5],
-      [274, 616, 296, 632, 330, 612, 4],
-      [288, 790, 312, 806, 342, 788, 5],
-      [294, 826, 316, 838, 345, 822, 5],
-      [298, 850, 318, 858, 346, 846, 4],
-    ],
-  );
-  s.line([326, 412], [336, 430], [332, 456], 1.2);
-  s.line([266, 430], [276, 446], [262, 462], 1);
+  s.loose(() => {
+    for (const i of [1 - pose.near, pose.near]) {
+      const [hip, knee, ankle] = b.legs[i];
+      const far = i !== pose.near;
+      const t = tube(hip, knee, ankle, 42 * w, 31 * w, 21 * w);
+      const [, , k, , end] = t.hollow;
+      const o = t.bump;
+      const f = (p: P, q: P, bow: number, size: number): Fold => [
+        ...p,
+        (p[0] + q[0]) / 2,
+        (p[1] + q[1]) / 2 + bow,
+        ...q,
+        size,
+      ];
+      shoeAt(s, ankle, pose.legs[i], far, item);
+      s.cloth(
+        t.outline,
+        far ? dusk(c, 0.14) : c,
+        [t.dark],
+        [
+          // Behind the knee, over the shoe and from the groin.
+          f(k, between(knee, o[1], 0.5), -6, 5),
+          f(k, between(knee, o[2], 0.7), 4, 6),
+          f(k, between(knee, o[3], 0.5), 8, 5),
+          f(between(ankle, t.l[3], 0.5), between(ankle, t.r[4], 0.8), 8, 5),
+          f(end, between(o[4], knee, 0.1), 8, 4),
+          f(between(hip, t.l[1], 0.6), between(t.r[1], knee, 0.3), 6, 4),
+        ],
+      );
+      if (item?.rank) greave(s, item, b.legs[i], far);
+    }
+    // Hips over both legs, without a line across the thighs.
+    const [l, r] = b.legs;
+    const pelvis = `M252 408 C292 398 350 392 399 392 C408 420 409 436 ${r[0][0] + 41} 458 L331 490 L${l[0][0] - 42} 462 C246 440 248 424 252 408Z`;
+    s.cloth(
+      pelvis,
+      c,
+      ['M310 396 L331 394 L331 494 L306 480Z', 'M380 388 L414 388 L414 470 L378 480Z'],
+      [
+        [256, 446, 284, 456, 318, 446, 4],
+        [400, 436, 376, 448, 346, 446, 4],
+      ],
+      0,
+    );
+    s.line([330, 412], [340, 440], [331, 482], 1.3);
+    s.line([331, 478], [331, 490], [330, 512], 1.6);
+  });
 }
 /** High sneaker seen from the front; (x, y) is where the leg enters. */
 function shoe(s: Sheet, x: number, y: number, k: number, c: string, toe: string, trim: string) {
@@ -275,108 +346,206 @@ function shoe(s: Sheet, x: number, y: number, k: number, c: string, toe: string,
   );
   s.trim(d('M303 853 C316 861 338 859 350 851'), 5, trim);
 }
-export function shoes(s: Sheet, item?: Item) {
+/** The same sneaker from the side, looking left. */
+function shoeSide(s: Sheet, c: string, toe: string, trim: string) {
+  s.cloth(
+    'M303 848 C302 880 300 894 286 906 C262 918 236 926 228 944 C224 956 228 964 240 966 L346 966 C356 940 356 900 351 846 C338 856 316 858 303 848Z',
+    c,
+    ['M334 850 C344 890 340 930 300 970 L360 970 L362 846Z'],
+  );
+  s.cloth(
+    'M303 850 C302 880 300 894 286 906 L300 916 C314 902 320 880 320 854Z',
+    mix(toe, c, 0.35),
+  );
+  for (let i = 0; i < 5; i++) {
+    const [x, y] = [301 - i * i * 1.1, 864 + i * 10];
+    s.line([x, y], [x + 12, y + 1], [x + 24, y + 9], 2.6, '#eef0f6');
+  }
+  s.cloth(
+    'M286 906 C262 918 236 926 228 944 C224 956 228 964 240 966 L262 966 C268 948 276 930 286 906Z',
+    toe,
+    ['M226 956 C250 950 262 946 276 936 L270 972 L224 972Z'],
+  );
+  s.cloth(
+    'M226 950 C222 972 232 981 250 982 L348 982 C356 978 356 966 353 954 C320 964 262 966 226 950Z',
+    '#e9ebf0',
+  );
+  s.trim('M303 849 C316 858 338 857 351 847', 5, trim);
+}
+const shoeTones = (item?: Item) => {
   const p = item && paletteOf(item);
   const r = item?.rank ?? 0;
-  const c = p ? mix(p.plate, p.dark, r ? 0.35 : 0.1) : '#39466e';
-  const toe = p ? (r ? mix(p.trim, '#ffffff', 0.15) : '#cfc6b8') : '#e8ebf2';
-  const trim = p ? p.trim : '#5a688f';
-  shoe(s, 383, 788, 0.86, dusk(c, 0.12), dusk(toe, 0.12), trim);
-  shoe(s, 325, 856, 1, c, toe, trim);
-  if (!p || !r) return;
-  // Light greaves strapped over the trousers.
-  s.metal(
-    'M364 700 L390 684 L416 696 L408 776 L384 792 L364 776Z',
-    dusk(p.plate, 0.12),
-    360,
-    690,
-    414,
-    790,
+  return {
+    c: p ? mix(p.plate, p.dark, r ? 0.35 : 0.1) : '#39466e',
+    toe: p ? (r ? mix(p.trim, '#ffffff', 0.15) : '#cfc6b8') : '#e8ebf2',
+    trim: p ? p.trim : '#5a688f',
+  };
+};
+function shoeAt(s: Sheet, ankle: P, l: Pose['legs'][number], far: boolean, item?: Item) {
+  const t = shoeTones(item);
+  const [c, toe] = far ? [dusk(t.c, 0.12), dusk(t.toe, 0.12)] : [t.c, t.toe];
+  const k = s.girl ? 0.86 : 0.94;
+  s.place(
+    ankle,
+    (l.foot * Math.PI) / 180,
+    [327, 862],
+    () => (l.shoe === 'front' ? shoe(s, 328, 856, 1, c, toe, t.trim) : shoeSide(s, c, toe, t.trim)),
+    l.flip ? -k : k,
+    k,
   );
-  s.trim('M364 700 L390 684 L416 696', 6, p.trim);
-  s.trim('M364 776 L384 792 L408 776', 5, p.trim);
-  s.metal('M278 706 L306 686 L336 702 L346 826 L324 852 L298 832Z', p.plate, 276, 700, 346, 840);
-  s.trim('M278 706 L306 686 L336 702', 7, p.trim);
-  s.trim('M298 832 L324 852 L346 826', 6, p.trim);
-  if (r >= 2) {
-    glow(s.g, p.glow, 18, () => {
-      s.line([308, 712], [314, 770], [323, 834], 2.8, p.glow);
-      s.line([390, 706], [390, 740], [385, 776], 2.4, p.glow);
-    });
-    s.metal('M304 630 L328 654 L308 692 L280 660Z', p.plate, 280, 630, 328, 690);
-    s.trim('M304 630 L328 654 L308 692 L280 660Z', 5, p.trim);
-  }
-  if (r >= 3) {
-    horn(s.g, s.at(284, 716), s.at(258, 700), s.at(246, 650 - r * 4), 26, p.trim);
-    horn(s.g, s.at(412, 706), s.at(434, 690), s.at(442, 650 - r * 4), 24, p.trim);
+}
+/** Light plates strapped over the trousers: shin, knee and fins. */
+function greave(s: Sheet, item: Item, [, knee, ankle]: P[], far: boolean) {
+  const p = paletteOf(item);
+  const r = item.rank;
+  const plate = far ? dusk(p.plate, 0.12) : p.plate;
+  const long = Math.hypot(ankle[0] - knee[0], ankle[1] - knee[1]) / 206;
+  s.place(
+    knee,
+    (-angleOf(knee, ankle) * Math.PI) / 180,
+    [306, 650],
+    () => {
+      if (r >= 3)
+        for (const k of [-1, 1])
+          horn(
+            s.g,
+            s.at(306 + k * 27, 712),
+            s.at(306 + k * 54, 694),
+            s.at(306 + k * 58, 646 - r * 4),
+            24,
+            p.trim,
+          );
+      s.metal('M274 700 L306 680 L338 700 L332 816 L306 844 L280 816Z', plate, 272, 690, 342, 836);
+      s.trim('M274 700 L306 680 L338 700', 7, p.trim);
+      s.trim('M280 816 L306 844 L332 816', 6, p.trim);
+      if (r < 2) return;
+      glow(s.g, p.glow, 18, () => s.line([306, 706], [306, 760], [306, 826], 2.8, p.glow));
+      s.metal('M306 616 L332 646 L306 686 L280 646Z', plate, 282, 620, 330, 684);
+      s.trim('M306 616 L332 646 L306 686 L280 646Z', 5, p.trim);
+    },
+    s.girl ? 0.88 : 0.95,
+    long,
+  );
+}
+/** The pair by itself, for the bag. */
+export function shoes(s: Sheet, item: Item) {
+  const l = { thigh: 0, shin: 0, shoe: 'side', foot: 0 } as const;
+  for (const x of [400, 300]) {
+    shoeAt(s, [x, 856], l, x > 300, item);
+    if (item.rank)
+      greave(
+        s,
+        item,
+        [
+          [x, 460],
+          [x - 2, 650],
+          [x, 856],
+        ],
+        x > 300,
+      );
   }
 }
 
 /* ---------- coat ---------- */
-const HEM_L =
-  'M298 150 C284 166 276 184 275 206 C272 280 268 340 257 420 C244 500 212 600 208 660 C206 720 226 770 258 808';
-const HEM_R =
-  'M352 146 C354 172 354 196 358 220 C366 290 376 340 392 400 C398 450 404 490 418 518 C470 545 520 568 552 590 C600 625 640 680 650 740 C654 780 640 800 612 808';
+type Tail = Pose['tails'][number];
+const UP_L = 'M298 150 C284 166 276 184 275 206 C272 280 268 340 257 420';
+const UP_R = 'M352 146 C354 172 354 196 358 220 C366 290 376 340 392 400';
 const linesOf = (r: number) => (r >= 3 ? 9 : 7);
 /** Lining, behind the legs. */
-export function coatBack(s: Sheet, d: Dress) {
-  const c = dusk(d.coat, 0.36);
+export function coatBack(s: Sheet, d: Dress, back: P[]) {
+  const hem = [[262, 380] as P, ...back, [424, 386] as P];
   s.cloth(
-    'M262 380 C240 500 215 590 208 656 C262 640 320 664 372 700 C426 724 490 702 512 672 C520 622 524 600 536 580 L420 390Z',
-    c,
-    ['M262 400 C250 520 246 600 250 660 L330 690 L340 420Z'],
-    [
-      [420, 500, 450, 600, 430, 712, 8],
-      [440, 500, 490, 590, 486, 690, 7],
-      [380, 520, 396, 610, 384, 700, 6],
-      [250, 480, 232, 580, 230, 660, 5],
-    ],
+    along(hem) + 'Z',
+    dusk(d.coat, 0.36),
+    [],
+    back.map(([x, y], i): Fold => {
+      const q = back[i + 1] ?? back[i];
+      const [u, v] = between([x, y], q, 0.5);
+      const from = 268 + (i / back.length) * 150;
+      return [from, 400, (from + u) / 2 + (u - 340) * 0.12, (400 + v) / 2, u, v, 7];
+    }),
   );
-  if (d.item?.rank) s.trim('M210 650 C262 634 320 658 372 694 C426 718 488 698 510 668', 5, d.trim);
+  if (d.item?.rank) s.trim(along(back), 5, d.trim);
 }
-export function coatRight(s: Sheet, d: Dress) {
+/** Folds run from the waist to the tip between both edges of the tail. */
+function sway(t: Tail): Fold[] {
+  return [0.3, 0.66].map((k): Fold => {
+    const at = (i: number) => between(t.in[i], t.out[i], k);
+    const last = t.in.length - 2;
+    const [a, m, b] = [at(0), at(2), at(last)];
+    return [...a, m[0] * 1.5 - (a[0] + b[0]) / 4, m[1] * 1.5 - (a[1] + b[1]) / 4, ...b, 8];
+  });
+}
+/** The underside shows where the tail turns over. */
+const under = (t: Tail) => {
+  const m = t.in.map((p, i) => between(p, t.out[i], 0.24));
+  return along(t.in) + curve([...m].reverse()) + 'Z';
+};
+export function coatRight(s: Sheet, d: Dress, t: Tail) {
   const r = d.item?.rank ?? 0;
   s.cloth(
-    HEM_R +
-      ' C650 812 670 780 664 716 C682 650 672 570 620 525 C570 490 500 490 466 462 C450 440 442 420 440 400 L450 200 C440 180 420 166 400 160 C380 154 366 148 352 146Z',
+    UP_R +
+      curve(t.in) +
+      curve([...t.out].reverse()) +
+      ' C442 412 440 406 440 398 L450 200 C440 180 420 166 400 160 C380 154 366 148 352 146Z',
     d.coat,
-    [
-      'M400 200 C404 290 412 340 428 400 C440 440 450 470 470 480 C440 480 420 450 408 410 C398 360 392 290 388 200Z',
-      'M468 462 C540 520 610 560 648 700 C640 650 610 610 552 584 C510 566 470 548 420 518 C450 520 470 510 468 462Z',
-    ],
-    [
-      [470, 474, 560, 500, 636, 620, 8],
-      [440, 440, 450, 500, 520, 556, 7],
-      [364, 210, 384, 300, 404, 390, 3],
-      [660, 600, 676, 680, 652, 790, 7],
-      [380, 170, 396, 230, 392, 320, 4],
-    ],
+    ['M400 200 C404 290 412 340 424 400 L446 420 L440 200Z', under(t)],
+    [[364, 210, 384, 300, 404, 390, 3], [380, 170, 396, 230, 392, 320, 4], ...sway(t)],
   );
-  if (r) {
-    s.trim(HEM_R, linesOf(r), d.trim);
-    if (r >= 3) {
-      const p = paletteOf(d.item!);
-      s.trim('M664 716 C682 650 672 572 620 528 C586 502 540 496 500 484', 5, p.glow, true);
+  if (!r) return;
+  s.trim(UP_R + curve(t.in), linesOf(r), d.trim);
+  if (r >= 3) s.trim(along(t.out.slice(1)), 5, paletteOf(d.item!).glow, true);
+}
+export function coatLeft(s: Sheet, d: Dress, t: Tail) {
+  const r = d.item?.rank ?? 0;
+  s.cloth(
+    UP_L +
+      curve(t.in) +
+      curve([...t.out].reverse()) +
+      ' C246 350 244 300 244 250 C246 215 250 190 262 170 C274 158 286 152 298 150Z',
+    d.coat,
+    [under(t)],
+    [[266, 240, 254, 330, 250, 410, 4], [286, 170, 268, 220, 264, 300, 4], ...sway(t)],
+  );
+  if (r) s.trim(UP_L + curve(t.in), linesOf(r), d.trim);
+}
+/** Coat sleeve pushed up to the middle of the forearm. */
+export function sleeve(s: Sheet, d: Dress, [a, b, c]: P[]) {
+  const end = between(b, c, 0.34);
+  const k = s.girl ? 0.86 : 1;
+  const t = tube(a, b, end, 31 * k, 27 * k, 30 * k);
+  const fold = (p: P, q: P, w: number): Fold => [
+    ...p,
+    ...between(p, between(b, q, 0.6), 0.7),
+    ...q,
+    w,
+  ];
+  s.loose(() => {
+    s.cloth(
+      t.outline,
+      d.coat,
+      [t.dark],
+      [
+        fold(t.hollow[2], between(b, t.bump[1], 0.55), 6),
+        fold(t.hollow[2], between(b, t.bump[2], 0.7), 6),
+        fold(t.hollow[3], between(end, t.bump[3], 0.6), 5),
+        fold(t.bump[3], between(end, t.hollow[4], 0.4), 4),
+        fold(t.hollow[1], between(a, t.bump[1], 0.4), 5),
+        fold(t.bump[0], between(a, t.hollow[1], 0.7), 4),
+      ],
+    );
+    // The sleeve grows out of the coat: no line across the shoulder on the inner side.
+    const inward = a[0] < 345 ? 1 : -1;
+    const seam = t.round.filter(([x]) => (x - a[0]) * inward > 4);
+    if (seam.length > 1) {
+      s.g.strokeStyle = mix(d.coat, '#ffffff', 0.05);
+      s.g.lineWidth = 8;
+      s.g.lineCap = 'butt';
+      s.g.stroke(new Path2D(s.path(along(seam))));
+      s.g.lineCap = 'round';
     }
-  }
-}
-export function coatLeft(s: Sheet, d: Dress) {
-  const r = d.item?.rank ?? 0;
-  s.cloth(
-    HEM_L +
-      ' C220 800 186 760 178 700 C180 620 208 520 238 410 C246 350 244 300 244 250 C246 215 250 190 262 170 C274 158 286 152 298 150Z',
-    d.coat,
-    [
-      'M244 330 C256 380 250 430 232 500 C214 570 200 640 206 720 C190 680 200 560 226 470 C240 420 240 380 244 330Z',
-    ],
-    [
-      [266, 240, 254, 330, 246, 420, 4],
-      [262, 400, 232, 500, 210, 610, 5],
-      [180, 690, 196, 750, 244, 800, 5],
-      [286, 170, 268, 220, 264, 300, 4],
-    ],
-  );
-  if (r) s.trim(HEM_L, linesOf(r), d.trim);
+    if (d.item?.rank) s.trim(`M${t.l[4][0]} ${t.l[4][1]} L${t.r[4][0]} ${t.r[4][1]}`, 8, d.trim);
+  });
 }
 export function hood(s: Sheet, d: Dress) {
   const c = d.coat;
@@ -414,40 +583,14 @@ export function hood(s: Sheet, d: Dress) {
     s.trim('M275 220 C268 200 258 190 250 184 C250 160 258 140 270 127', 5, d.trim);
   }
 }
-export function sleeveLeft(s: Sheet, d: Dress) {
-  s.cloth(
-    'M264 168 C246 182 242 210 234 236 C224 262 210 280 203 298 C200 312 206 324 214 334 C222 348 234 350 246 342 C260 330 268 312 272 292 C277 250 280 210 278 182Z',
-    d.coat,
-    ['M276 200 C262 250 262 290 240 316 C230 326 220 326 212 330 L240 356 L290 300Z'],
-    [
-      [238, 226, 250, 250, 268, 256, 5],
-      [226, 256, 246, 278, 268, 276, 5],
-      [206, 300, 224, 304, 248, 296, 5],
-      [206, 314, 226, 320, 254, 310, 4],
-    ],
-  );
-  cuff(s, d, 'M203 300 C202 314 208 326 216 336 C222 346 230 348 240 345');
-}
-export function sleeveRight(s: Sheet, d: Dress) {
-  s.cloth(
-    'M404 162 C434 170 448 186 452 208 C458 242 472 272 480 302 C482 326 480 342 470 356 C456 362 436 358 422 348 C416 320 408 290 404 262 C398 226 394 196 404 162Z',
-    d.coat,
-    ['M400 180 C412 240 424 290 440 330 C450 344 462 350 474 350 L466 370 L410 360 L390 240Z'],
-    [
-      [452, 226, 436, 250, 410, 254, 5],
-      [462, 256, 444, 280, 414, 282, 5],
-      [480, 306, 460, 320, 424, 316, 6],
-      [480, 326, 460, 340, 424, 332, 5],
-      [440, 180, 424, 200, 420, 230, 4],
-    ],
-  );
-  cuff(s, d, 'M422 344 C436 354 456 358 470 353');
-}
-const cuff = (s: Sheet, d: Dress, path: string) => {
-  if (d.item?.rank) s.trim(path, 7, d.trim);
-};
 /** One armoured shoulder over the coat. */
-export function shoulder(s: Sheet, d: Dress) {
+/** `from` is the joint and `arm` the angle of the upper arm. */
+export function shoulder(s: Sheet, d: Dress, from: P, arm: number) {
+  const k = s.girl ? 0.84 : 1;
+  const turn = (-Math.max(-10, Math.min(74, arm - 14)) * Math.PI) / 180;
+  s.place(from, turn * 0.8, [424, 200], () => pad(s, d), k, k);
+}
+function pad(s: Sheet, d: Dress) {
   const it = d.item;
   const r = it?.rank ?? 0;
   if (!it || r < 2) return;
@@ -483,22 +626,98 @@ export function shoulder(s: Sheet, d: Dress) {
 /* ---------- arms ---------- */
 const armColour = (skin: string, gloves?: Item) =>
   gloves ? mix(paletteOf(gloves).dark, '#34303f', 0.45) : skin;
-/** Where each hand holds. */
-export const GRIP: P = [106, 352];
-export const GRIP_LOW: P = [452, 476];
-
-export function forearm(s: Sheet, skin: string, gloves?: Item) {
-  s.cloth(
-    'M208 306 C186 322 160 336 138 344 L146 374 C176 368 206 356 226 342Z',
-    armColour(skin, gloves),
-    [],
-    [],
-  );
-  const c = armColour(skin, gloves);
-  s.line([222, 338], [190, 358], [150, 368], 4, gloves ? shadow(c) : flesh(c));
+/** Bare or gloved forearm, down to the wrist. */
+export function forearm(s: Sheet, skin: string, [, b, c]: P[], gloves?: Item) {
+  const color = armColour(skin, gloves);
+  const k = s.girl ? 0.82 : 1;
+  const m = between(b, c, 0.5);
+  const t = tube(between(b, c, 0.05), m, c, 21 * k, 18 * k, 13 * k);
+  s.loose(() => {
+    s.cloth(t.outline, color, [], [], 3.2);
+    const far = t.dark;
+    s.g.save();
+    s.g.clip(new Path2D(s.path(t.outline)));
+    s.g.fillStyle = gloves ? shadow(color) : flesh(color);
+    s.g.fill(new Path2D(s.path(far)));
+    s.g.restore();
+  });
+  if (gloves) bracer(s, gloves, b, c, k);
 }
-export function fist(s: Sheet, skin: string, gloves?: Item) {
-  const c = armColour(skin, gloves);
+type Hold = Pose['arms'][number];
+/** The hand at the end of the arm. */
+export function hand(s: Sheet, skin: string, [, b, c]: P[], a: Hold, gloves?: Item) {
+  const color = armColour(skin, gloves);
+  const q = wristTurn(a, angleOf(b, c));
+  const k = s.girl ? 0.84 : 0.96;
+  s.place(
+    c,
+    q.turn,
+    [148, 358],
+    () => {
+      if (a.hand === 'fist' || a.hand === 'hip') fist(s, color, !!gloves);
+      else fingers(s, color, !!gloves, a.hand === 'open' ? 1 : 0.25);
+    },
+    q.sx * k,
+    k,
+  );
+}
+/** The hand is drawn reaching left; mirrored, it reaches right. */
+function wristTurn(a: Hold, fore: number) {
+  const deg = ((a.turn ?? fore) * Math.PI) / 180;
+  const flip = a.flip ? 1 : -1;
+  const right = Math.sin(deg) > 0 ? 1 : -1;
+  const sx = right * flip > 0 ? 1 : -1;
+  const phi = Math.atan2(Math.cos(deg), Math.sin(deg));
+  return { sx, turn: sx < 0 ? phi : phi - Math.PI };
+}
+/** Centre of the closed hand, in the units of the figure. */
+export function gripAt(s: Sheet, [, b, c]: P[], a: Hold): P {
+  const { sx, turn } = wristTurn(a, angleOf(b, c));
+  const k = 2.9 * (s.girl ? 0.84 : 0.96);
+  const [x, y] = [-42 * sx * k, -6 * k];
+  return [
+    (c[0] - 318) * 2.9 + x * Math.cos(turn) - y * Math.sin(turn),
+    c[1] * 2.9 + 155 + x * Math.sin(turn) + y * Math.cos(turn),
+  ];
+}
+function fingers(s: Sheet, c: string, gloved: boolean, open: number) {
+  const { g } = s;
+  const ink = mix(dusk(c, 0.75), INK, 0.6);
+  const bone = (a: P, m: P, b: P, w: number) => {
+    const p = new Path2D(s.path(`M${a[0]} ${a[1]} Q${m[0]} ${m[1]} ${b[0]} ${b[1]}`));
+    g.lineCap = 'round';
+    g.strokeStyle = ink;
+    g.lineWidth = w * 2.9 + 6;
+    g.stroke(p);
+    return () => {
+      g.strokeStyle = c;
+      g.lineWidth = w * 2.9;
+      g.stroke(p);
+    };
+  };
+  const fill = [0, 1, 2, 3].map((i) => {
+    const a = (i - 1.4) * 0.3 * open;
+    const long = [30, 35, 33, 26][i];
+    const from: P = [118, 347 + i * 7.6];
+    const at = (q: number, bow: number): P => [
+      from[0] - Math.cos(a) * q,
+      from[1] + Math.sin(a) * q + bow,
+    ];
+    return bone(from, at(long * 0.55, -3), at(long, 4 - open * 2), 7.4);
+  });
+  const thumb = bone([138, 348], [128, 328 - open * 4], [116 - open * 2, 326 - open * 10], 8);
+  s.cloth(
+    'M150 344 C138 338 124 336 116 342 C110 352 112 368 118 375 C130 380 142 378 151 372Z',
+    c,
+    ['M152 364 C140 366 126 366 112 360 L112 382 L152 382Z'],
+    [],
+    3,
+  );
+  thumb();
+  fill.forEach((f) => f());
+  s.line([134, 346], [126, 354], [128, 366], 1.2, gloved ? shadow(c) : flesh(c));
+}
+function fist(s: Sheet, c: string, gloved: boolean) {
   const ink = mix(dusk(c, 0.7), INK, 0.4);
   // Back of the hand, then the fingers wrapped around the grip.
   s.cloth(
@@ -522,68 +741,44 @@ export function fist(s: Sheet, skin: string, gloves?: Item) {
       [],
       2.6,
     );
-  s.line([126, 338], [130, 354], [126, 372], 1, ink);
-  if (gloves) bracer(s, gloves, 'M202 302 L146 338 L152 374 L222 346Z', [206, 320], [150, 356], 1);
+  s.line([126, 338], [130, 354], [126, 372], 1, gloved ? INK : ink);
 }
-function bracer(s: Sheet, it: Item, d: string, a: P, b: P, way: number) {
+function bracer(s: Sheet, it: Item, elbow: P, wrist: P, k: number) {
   const p = paletteOf(it);
   const r = it.rank;
-  const edge = d.match(/-?[\d.]+ -?[\d.]+/g)!;
-  if (r >= 2) {
-    const n = r >= 4 ? 2 : 1;
-    for (let i = 0; i < n; i++) {
-      const x = a[0] + (b[0] - a[0]) * (0.1 + i * 0.35);
-      const y = a[1] + (b[1] - a[1]) * (0.1 + i * 0.35);
-      horn(
-        s.g,
-        s.at(x, y - 6 * way),
-        s.at(x + 14 * way, y - 30),
-        s.at(x + (way > 0 ? 34 : 30) * 1, y - 46 - r * 4),
-        22,
-        r === 5 ? p.glow : p.trim,
-        r === 5,
+  const long = Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1]) / 108;
+  s.place(
+    elbow,
+    (-angleOf(elbow, wrist) * Math.PI) / 180,
+    [100, 100],
+    () => {
+      const n = r >= 4 ? 2 : r >= 2 ? 1 : 0;
+      for (let i = 0; i < n; i++)
+        horn(
+          s.g,
+          s.at(80, 150 + i * 22),
+          s.at(62, 140 + i * 22),
+          s.at(52 - r, 100 - r * 4 + i * 26),
+          22,
+          r === 5 ? p.glow : p.trim,
+          r === 5,
+        );
+      s.metal(
+        'M75 134 C90 142 110 142 125 134 L117 202 C106 208 94 208 83 202Z',
+        r ? p.plate : mix(p.plate, p.dark, 0.3),
+        76,
+        130,
+        126,
+        200,
       );
-    }
-  }
-  s.metal(d, r ? p.plate : mix(p.plate, p.dark, 0.3), a[0], a[1] - 20, b[0], b[1] + 20);
-  s.trim(`M${edge[0]} L${edge[3]}`, 7, p.trim);
-  s.trim(`M${edge[1]} L${edge[2]}`, 6, p.trim);
-  if (r >= 2)
-    glow(s.g, p.glow, 16, () =>
-      s.line(a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 2], b, 2.6, p.glow),
-    );
-}
-/** Hand resting in the pocket of the coat. */
-export function pocket(s: Sheet, skin: string, d: Dress, gloves?: Item) {
-  const c = armColour(skin, gloves);
-  s.cloth(
-    'M422 344 C420 372 414 394 408 410 C416 426 428 434 440 436 C442 412 454 382 464 354Z',
-    c,
-    [],
-    [],
+      s.trim('M74 136 C90 144 110 144 126 136', 7, p.trim);
+      s.trim('M83 200 C94 206 106 206 117 200', 6, p.trim);
+      if (r >= 2)
+        glow(s.g, p.glow, 16, () => s.line([98, 146], [100, 170], [100, 196], 2.6, p.glow));
+    },
+    k,
+    long,
   );
-  s.line([460, 356], [444, 390], [438, 432], 4, gloves ? shadow(c) : flesh(c));
-  if (gloves) bracer(s, gloves, 'M418 350 L410 394 L442 408 L464 358Z', [440, 358], [426, 396], -1);
-  s.line([402, 404], [416, 430], [446, 440], 2.4, mix(dusk(d.coat, 0.75), INK, 0.6));
-  s.cloth('M400 406 C412 426 428 438 446 440 L446 452 C424 450 406 436 398 414Z', d.coat);
-}
-export function armLow(s: Sheet, skin: string, gloves?: Item) {
-  const c = armColour(skin, gloves);
-  s.cloth('M424 344 C426 386 432 426 438 460 L464 456 C468 420 470 390 468 352Z', c);
-  s.line([464, 356], [460, 400], [458, 456], 5, gloves ? shadow(c) : flesh(c));
-}
-export function fistLow(s: Sheet, skin: string, gloves?: Item) {
-  const c = armColour(skin, gloves);
-  const dark = gloves ? shadow(c) : flesh(c);
-  s.cloth(
-    'M438 454 C430 464 429 484 435 496 C445 504 461 502 467 490 C471 476 469 462 464 452Z',
-    c,
-    ['M458 450 C464 470 460 490 446 504 L476 504 L476 450Z'],
-  );
-  for (const y of [467, 477, 487])
-    s.line([432, y], [442, y + 3], [456, y], 1.3, mix(dark, INK, 0.45));
-  s.cloth('M437 456 C432 468 440 478 452 476 C458 472 456 466 448 466Z', c, [], [], 2.8);
-  if (gloves) bracer(s, gloves, 'M424 358 L434 448 L466 444 L470 360Z', [446, 368], [450, 440], -1);
 }
 
 /* ---------- what sets each class apart ---------- */
@@ -654,7 +849,15 @@ export function regalia(s: Sheet, cls: ClassId, aura: string, metal: string) {
 }
 
 /* ---------- cape: a second cloth, flying behind the coat ---------- */
-export function cape(s: Sheet, item: Item) {
+export function cape(s: Sheet, item: Item, { wind, long }: Pose['cape']) {
+  // Shear: the lower it hangs, the further the wind takes it.
+  const [, y] = s.at(318, 180);
+  s.g.save();
+  s.g.transform(1, 0, wind, long, -y * wind, y * (1 - long));
+  drape(s, item);
+  s.g.restore();
+}
+function drape(s: Sheet, item: Item) {
   const p = paletteOf(item);
   const r = item.rank;
   const v = item.variant % 3;

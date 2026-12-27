@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { EYE_SHAPES, MOUTH_SHAPES, NOSE_SHAPES } from '../art/face-shapes';
+import { EYE_SHAPES, faceOf, MARKS, MOODS, MOUTH_SHAPES, NOSE_SHAPES } from '../art/face-shapes';
 import { CUTS, FRINGE_CUTS } from '../art/hair';
 import { CLASS_LIST, CLASSES, className, STATS } from '../core/data';
 import { GameService } from '../core/game.service';
@@ -15,6 +15,8 @@ type RowKey =
   | 'eyes'
   | 'nose'
   | 'mouth'
+  | 'mood'
+  | 'mark'
   | 'skin'
   | 'hair'
   | 'fringe'
@@ -27,13 +29,18 @@ interface Row {
   names?: readonly string[];
   colors?: readonly string[];
 }
-const ROWS: Record<'cara' | 'pelo', Row[]> = {
+type Tab = 'cara' | 'gesto' | 'pelo';
+const ROWS: Record<Tab, Row[]> = {
   cara: [
     { key: 'eyeShape', label: 'Ojos', names: EYE_SHAPES.map((e) => e.name) },
     { key: 'eyes', label: 'Iris', colors: EYES },
     { key: 'nose', label: 'Nariz', names: NOSE_SHAPES.map((n) => n.name) },
-    { key: 'mouth', label: 'Boca', names: MOUTH_SHAPES },
     { key: 'skin', label: 'Piel', colors: SKINS },
+  ],
+  gesto: [
+    { key: 'mood', label: 'Mirada', names: MOODS.map((m) => m.name) },
+    { key: 'mouth', label: 'Boca', names: MOUTH_SHAPES },
+    { key: 'mark', label: 'Rasgo', names: MARKS },
   ],
   pelo: [
     { key: 'hair', label: 'Peinado', names: CUTS.map((c) => c.name) },
@@ -60,8 +67,8 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
         <app-hunter-view
           [hero]="hero()"
           [equip]="gear()"
-          [distance]="step() === 1 ? (tab() === 'cara' ? 2.9 : 3.3) : 7.6"
-          [aim]="step() === 1 ? (tab() === 'cara' ? 1.3 : 1.27) : 0.35"
+          [distance]="step() === 1 ? (tab() !== 'pelo' ? 2.9 : 3.3) : 7.6"
+          [aim]="step() === 1 ? (tab() !== 'pelo' ? 1.3 : 1.27) : 0.35"
         />
       }
       <button
@@ -370,9 +377,10 @@ export class Create {
   protected readonly edit = !!inject(ActivatedRoute).snapshot.data['edit'];
   protected readonly tabs = [
     { id: 'cara', label: 'Cara' },
+    { id: 'gesto', label: 'Gesto' },
     { id: 'pelo', label: 'Pelo' },
   ] as const;
-  protected readonly tab = signal<'cara' | 'pelo'>('cara');
+  protected readonly tab = signal<Tab>('cara');
   protected readonly rows = computed(() => ROWS[this.tab()]);
 
   protected readonly step = signal(this.edit ? 1 : 0);
@@ -414,7 +422,7 @@ export class Create {
     this.look.update((v) => ({ ...v, ...l }));
   }
   protected value(key: RowKey) {
-    const l = this.look();
+    const l = faceOf(this.hero());
     return l[key] ?? (key === 'fringe' ? CUTS[l.hair].fringe : 0);
   }
   /** The chosen colour when it is not one of the swatches. */
