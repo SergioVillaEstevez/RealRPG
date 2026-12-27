@@ -86,7 +86,7 @@ export function humanBody(
     loft(
       [
         [0.49, 0.05, 0.052],
-        [0.6, 0.044, 0.046],
+        [0.62, 0.044, 0.046],
       ],
       10,
       1,
@@ -704,6 +704,23 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
     for (const b of ['thighL', 'thighR']) rig.bones[b].scale.set(0.95, 1, 0.95);
   }
   humanBody(rig, slim, { color: '#23212e', metal: 0.15 }, { color: hero.look.skin, kind: 'skin' });
+  // The solid black under the chin: a second skin on the front of the neck.
+  rig.add(
+    'torso',
+    sculpt(
+      loft(
+        [
+          [0.54, 0.0485, 0.0505],
+          [0.625, 0.0455, 0.0475],
+        ],
+        20,
+        2,
+      ),
+      (x, y, z) => (z < 0 ? [x * 0.9, y, z * 0.8] : [x, y + Math.abs(x) * 0.45, z]),
+    ),
+    { color: '#1a1016', ink: false },
+  );
+  rig.bones['head'].position.y += 0.02;
   buildHead(rig, hero, !!equip.casco);
   outfit(rig, hero, !!equip.pecho);
   for (const slot of GEAR_SLOTS) if (equip[slot]) addArmor(rig, equip[slot], slim);

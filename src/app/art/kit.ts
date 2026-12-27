@@ -291,22 +291,22 @@ void main() {
   vec3 dark = vFx.y < -1.5 ? vec3(.5, .46, .66) : vFx.y < -.5 ? vec3(.6, .5, .66) : uShade;
   if (vFx.y < -.5) lit = smoothstep(-.03, .03, d) * .85 + smoothstep(.45, .5, d) * .15;
   float metal = max(vFx.y, 0.);
-  vec3 c = vC * mix(dark, vec3(1.08), lit);
+  vec3 c = vC * mix(dark, vec3(vFx.y < -.5 && vFx.y > -1.5 ? .98 : 1.08), lit);
   float lum = dot(vC, vec3(.3, .59, .11));
   if (vFx.y < -1.5) {
-    // Inked strands that thicken towards the root and the tip, and a jagged ring of light.
-    float x = vS.x * 6.5 + vS.z * 40.;
+    // Flat locks: a few inked strands that open towards the tip, and short painted glints.
+    float x = vS.x * 2.6 + vS.z * 40.;
     float id = floor(x), e = abs(fract(x) - .5);
     float rnd = h1(id);
     float len = smoothstep(.62 - rnd * .5, .1, vS.y) + smoothstep(.45 + rnd * .4, 1., vS.y);
-    float inkw = (.05 + .16 * rnd) * clamp(len, 0., 1.);
+    float inkw = (.02 + .07 * rnd) * clamp(len, 0., 1.);
     c *= 1. - .5 * smoothstep(.5 - inkw, .5, e) * step(.001, inkw);
-    c *= .9 + .22 * h1(id + 7.);
-    c *= mix(.72, 1.08, smoothstep(0., .4, vS.y));
+    c *= .97 + .06 * h1(id + 7.);
+    c *= mix(.84, 1.04, smoothstep(0., .4, vS.y));
     float jag = (h1(id + 3.) - .5) * .014 + (.5 - e) * .016 + (vS.z - .5) * .022;
     float ring = 1. - smoothstep(.005, .0085, abs(vP.y + jag - .186 + abs(vP.x) * .3));
     // Broken into patches, and never on the bare cap under the locks.
-    ring *= smoothstep(.42, .5, noise(vec3(vP.x * 22., vS.z * 9., vP.z * 22.))) * step(.001, vS.z);
+    ring *= smoothstep(.56, .6, noise(vec3(vP.x * 22., vS.z * 9., vP.z * 22.))) * step(.001, vS.z);
     float low = 1. - smoothstep(.004, .006, abs(vP.y + jag * 1.6 + .13));
     c += (ring * (.25 + .5 * lit) + low * .25 * lit * step(.001, vS.z)) * mix(vec3(.2, .22, .34), vC * .55 + .22, smoothstep(.0, .25, lum));
   } else if (vFx.y < -.5) {

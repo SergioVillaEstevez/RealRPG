@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { EYE_SHAPES, MOUTH_SHAPES, NOSE_SHAPES } from '../art/head';
+import { EYE_SHAPES, MOUTH_SHAPES, NOSE_SHAPES } from '../art/face-shapes';
 import { CUTS, FRINGE_CUTS } from '../art/hair';
 import { CLASS_LIST, CLASSES, className, STATS } from '../core/data';
 import { GameService } from '../core/game.service';

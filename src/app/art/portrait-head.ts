@@ -1,6 +1,6 @@
 import { Look } from '../core/models';
-import { CUTS } from './hair';
-import { NOSE_SHAPES } from './head';
+import { CUTS, hairBase } from './hair';
+import { EYE_SHAPES, NOSE_SHAPES } from './face-shapes';
 import { alpha, blot, cel, dusk, G, glow, light, mix, P, pen, rnd } from './ink';
 import { shade } from './kit';
 
@@ -46,8 +46,7 @@ interface Tone {
 function toneOf(look: Look): Tone {
   const h = look.hairColor;
   const dim = light(h) < 0.16;
-  const pale = light(h) > 0.72;
-  const base = dim ? mix(h, '#3c3b4c', 0.62) : mix(h, '#8a7f8c', pale ? 0.06 : 0.12);
+  const base = hairBase(h);
   return {
     base,
     soft: dim ? mix(h, '#23222f', 0.7) : mix(shade(base, 0.84), '#3a2450', 0.14),
@@ -402,23 +401,13 @@ function hairFront(g: G, look: Look, t: Tone) {
 }
 
 /* ---------- face ---------- */
-/** Half width, height of the lid, depth below, outer corner and iris. Order of EYE_SHAPES. */
-const EYES: [number, number, number, number, number][] = [
-  [36, -15, 9, -6, 15],
-  [37, -16, 8, -13, 14.5],
-  [35, -22, 13, -5, 18],
-  [37, -11, 9, -2, 14],
-  [31, -20, 13, -3, 16],
-  [35, -15, 11, 5, 15],
-];
-
 function eye(g: G, look: Look, girl: boolean, closed: boolean, fierce: boolean) {
-  const [w0, u0, l0, out0, r0] = EYES[look.eyeShape ?? 0] ?? EYES[0];
-  const w = w0 * (girl ? 1.06 : 1.04);
-  const up = u0 * (girl ? 1.5 : 1.04);
-  const lo = l0 * (girl ? 1.35 : 1.05);
-  const out = out0 * (girl ? 1.15 : 1);
-  const r = r0 * (girl ? 1.46 : 1.1);
+  const s = EYE_SHAPES[look.eyeShape ?? 0] ?? EYE_SHAPES[0];
+  const w = s.w * (girl ? 1.06 : 1.04);
+  const up = s.up * (girl ? 1.5 : 1.04);
+  const lo = s.low * (girl ? 1.35 : 1.05);
+  const out = s.out * (girl ? 1.15 : 1);
+  const r = s.iris * (girl ? 1.46 : 1.1);
   const thick = girl ? 7.5 : 5.4;
   const line = '#0d0911';
   const iris = look.eyes ?? look.aura;
@@ -510,12 +499,100 @@ function eye(g: G, look: Look, girl: boolean, closed: boolean, fierce: boolean) 
   );
 }
 
+const tones = (skin: string) => ({
+  dark: mix(shade(skin, 0.79), '#8a3a4c', 0.22),
+  line: mix(shade(skin, 0.24), '#12070f', 0.55),
+});
+/** Eyes, nose and mouth: the same pen for the illustration and for the skin of the 3D head. */
+export function paintFeatures(
+  g: G,
+  look: Look,
+  o: { turn: number; closed: boolean; fierce?: boolean; flip?: boolean },
+) {
+  const { turn: T, closed, fierce = false, flip = false } = o;
+  const girl = look.body === 'b';
+  const { dark, line } = tones(look.skin);
+  for (const k of [-1, 1]) {
+    g.save();
+    g.translate(k * (girl ? 60 : 65) + 14 * T - (k > 0 ? 3 * T : 0), 10);
+    g.scale(k * (k > 0 ? 1 - 0.13 * T : 1), 1);
+    eye(g, look, girl, closed, fierce);
+    g.restore();
+  }
+
+  g.save();
+  if (flip) g.scale(-1, 1);
+  // Nose: the shadow of the bridge and a broken line.
+  const n = NOSE_SHAPES[look.nose ?? 0] ?? NOSE_SHAPES[0];
+  const x = 1 + 21 * T;
+  const ny = girl ? 34 + 54 * n.len : 26 + 80 * n.len;
+  const nw = (girl ? 13 : 21) * (0.45 + 0.55 * n.wide) * n.out;
+  const hump = n.hump * 1400;
+  if (girl) {
+    blot(g, `M${x - 3} ${ny - 24} L${x + nw} ${ny - 5} L${x - 1} ${ny + 4}Z`, dark);
+    pen(g, [x + 1, ny - 13], [x + 5, ny - 2], [x - 4, ny + 3], 3, line);
+  } else {
+    blot(
+      g,
+      `M${x - 2} 30 L${x + 6 + hump} ${ny - 52} L${x + nw} ${ny - 20} L${x + 4} ${ny + 3} L${x - 2} ${ny - 4}Z`,
+      dark,
+    );
+    pen(g, [x - 1, 30], [x + 1 + hump, ny - 50], [x, ny - 26], 2.8, line);
+    pen(g, [x, ny - 20], [x + 2, ny - 6], [x - 1, ny + 3], 3.6, line, 0.4);
+  }
+  if (n.wide > 1.2)
+    for (const k of [-1, 1])
+      pen(g, [x + k * 16, ny - 10], [x + k * 21, ny - 2], [x + k * 13, ny + 1], 2.6, line);
+  g.restore();
+
+  // Mouth: a line that breaks in the middle and the shadow of the lip.
+  const kind = look.mouth ?? 0;
+  const my = girl ? 128 : 151;
+  const mx = 17 * T;
+  const w = (girl ? 20 : 33) * [1, 1.08, 1.05, 0.62, 1, 1.1][kind];
+  const [a, b, c] = [
+    [1, 1, -1],
+    [-7, -7, 6],
+    [2, -9, 2],
+    [0, 0, 0],
+    [1, 1, 0],
+    [0, -8, 3],
+  ][kind];
+  const lip = girl ? mix(dark, '#c23f58', 0.5) : dark;
+  if (girl || kind === 4)
+    blot(
+      g,
+      `M${mx - w * 0.72} ${my + 1} Q${mx - 5} ${my - 6} ${mx} ${my - 3} Q${mx + 5} ${my - 6} ${mx + w * 0.72} ${my + 1} Q${mx} ${my + (kind === 4 ? 21 : 13) + c} ${mx - w * 0.72} ${my + 1}Z`,
+      alpha(lip, girl ? 0.75 : 0.6),
+    );
+  const ends: [P, P] = [
+    [mx - w, my + a],
+    [mx + w, my + b],
+  ];
+  if (girl || c > 1) pen(g, ends[0], [mx, my + c * 1.8], ends[1], girl ? 3.2 : 3.4, line, 0.2);
+  else {
+    pen(g, ends[0], [mx - w * 0.5, my - 2], [mx - 4, my], 3.2, line);
+    pen(g, [mx + 4, my], [mx + w * 0.5, my - 2], ends[1], 3.2, line);
+  }
+  if (kind === 5) {
+    const tooth = new Path2D(
+      `M${mx + w * 0.34} ${my - 1} L${mx + w * 0.66} ${my - 5} L${mx + w * 0.54} ${my + 9}Z`,
+    );
+    g.fillStyle = '#fff';
+    g.fill(tooth);
+    g.strokeStyle = line;
+    g.lineWidth = 1.6;
+    g.stroke(tooth);
+  }
+  const ly = my + (girl ? 15 : 17);
+  pen(g, [mx - w * 0.36, ly], [mx, ly + 4], [mx + w * 0.4, ly - 1], girl ? 3 : 4.4, dark);
+}
+
 export function drawHead(g: G, look: Look, closed: boolean, fierce: boolean) {
   const girl = look.body === 'b';
   const t = toneOf(look);
   const skin = look.skin;
-  const dark = mix(shade(skin, 0.79), '#8a3a4c', 0.22);
-  const line = mix(shade(skin, 0.24), '#12070f', 0.55);
+  const { dark, line } = tones(skin);
   // How far the face turns to the right: features slide, the far side narrows.
   const T = girl ? 1 : 0.35;
   const chin = girl ? 184 : 212;
@@ -602,77 +679,6 @@ export function drawHead(g: G, look: Look, closed: boolean, fierce: boolean) {
     3.4,
   );
 
-  for (const k of [-1, 1]) {
-    g.save();
-    g.translate(k * (girl ? 60 : 65) + 14 * T - (k > 0 ? 3 * T : 0), 10);
-    g.scale(k * (k > 0 ? 1 - 0.13 * T : 1), 1);
-    eye(g, look, girl, closed, fierce);
-    g.restore();
-  }
-
-  // Nose: the shadow of the bridge and a broken line.
-  const n = NOSE_SHAPES[look.nose ?? 0] ?? NOSE_SHAPES[0];
-  const x = 1 + 21 * T;
-  const ny = girl ? 34 + 54 * n.len : 26 + 80 * n.len;
-  const nw = (girl ? 13 : 21) * (0.45 + 0.55 * n.wide) * n.out;
-  const hump = n.hump * 1400;
-  if (girl) {
-    blot(g, `M${x - 3} ${ny - 24} L${x + nw} ${ny - 5} L${x - 1} ${ny + 4}Z`, dark);
-    pen(g, [x + 1, ny - 13], [x + 5, ny - 2], [x - 4, ny + 3], 3, line);
-  } else {
-    blot(
-      g,
-      `M${x - 2} 30 L${x + 6 + hump} ${ny - 52} L${x + nw} ${ny - 20} L${x + 4} ${ny + 3} L${x - 2} ${ny - 4}Z`,
-      dark,
-    );
-    pen(g, [x - 1, 30], [x + 1 + hump, ny - 50], [x, ny - 26], 2.8, line);
-    pen(g, [x, ny - 20], [x + 2, ny - 6], [x - 1, ny + 3], 3.6, line, 0.4);
-  }
-  if (n.wide > 1.2)
-    for (const k of [-1, 1])
-      pen(g, [x + k * 16, ny - 10], [x + k * 21, ny - 2], [x + k * 13, ny + 1], 2.6, line);
-
-  // Mouth: a line that breaks in the middle and the shadow of the lip.
-  const kind = look.mouth ?? 0;
-  const my = girl ? 128 : 151;
-  const mx = 17 * T;
-  const w = (girl ? 20 : 33) * [1, 1.08, 1.05, 0.62, 1, 1.1][kind];
-  const [a, b, c] = [
-    [1, 1, -1],
-    [-7, -7, 6],
-    [2, -9, 2],
-    [0, 0, 0],
-    [1, 1, 0],
-    [0, -8, 3],
-  ][kind];
-  const lip = girl ? mix(dark, '#c23f58', 0.5) : dark;
-  if (girl || kind === 4)
-    blot(
-      g,
-      `M${mx - w * 0.72} ${my + 1} Q${mx - 5} ${my - 6} ${mx} ${my - 3} Q${mx + 5} ${my - 6} ${mx + w * 0.72} ${my + 1} Q${mx} ${my + (kind === 4 ? 21 : 13) + c} ${mx - w * 0.72} ${my + 1}Z`,
-      alpha(lip, girl ? 0.75 : 0.6),
-    );
-  const ends: [P, P] = [
-    [mx - w, my + a],
-    [mx + w, my + b],
-  ];
-  if (girl || c > 1) pen(g, ends[0], [mx, my + c * 1.8], ends[1], girl ? 3.2 : 3.4, line, 0.2);
-  else {
-    pen(g, ends[0], [mx - w * 0.5, my - 2], [mx - 4, my], 3.2, line);
-    pen(g, [mx + 4, my], [mx + w * 0.5, my - 2], ends[1], 3.2, line);
-  }
-  if (kind === 5) {
-    const tooth = new Path2D(
-      `M${mx + w * 0.34} ${my - 1} L${mx + w * 0.66} ${my - 5} L${mx + w * 0.54} ${my + 9}Z`,
-    );
-    g.fillStyle = '#fff';
-    g.fill(tooth);
-    g.strokeStyle = line;
-    g.lineWidth = 1.6;
-    g.stroke(tooth);
-  }
-  const ly = my + (girl ? 15 : 17);
-  pen(g, [mx - w * 0.36, ly], [mx, ly + 4], [mx + w * 0.4, ly - 1], girl ? 3 : 4.4, dark);
-
+  paintFeatures(g, look, { turn: T, closed, fierce });
   hairFront(g, look, t);
 }

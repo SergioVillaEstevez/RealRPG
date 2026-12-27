@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { Hero } from '../core/models';
+import { light, mix } from './ink';
 import { loft, Paint, Rig, shade, sheet, V3 } from './kit';
 
 /**
@@ -276,6 +277,10 @@ function clump(f: Surface, c: Clump): BufferGeometry {
   return g;
 }
 
+/** Black hair is painted as a cold dark grey, or no shape would show in it. */
+export const hairBase = (h: string) =>
+  light(h) < 0.16 ? mix(h, '#3c3b4c', 0.62) : mix(h, '#8a7f8c', light(h) > 0.72 ? 0.06 : 0.12);
+
 export function buildHair(
   rig: Rig,
   hero: Hero,
@@ -285,8 +290,9 @@ export function buildHair(
   const look = hero.look;
   const cut = CUTS[look.hair] ?? CUTS[0];
   const fr = FRINGE_CUTS[look.fringe ?? cut.fringe] ?? FRINGE_CUTS[cut.fringe];
-  const tones = [1, 0.93, 1.06].map((k): Paint => ({
-    color: shade(look.hairColor, k),
+  const base = hairBase(look.hairColor);
+  const tones = [1, 0.96, 1.03].map((k): Paint => ({
+    color: shade(base, k),
     kind: 'hair',
     tip: look.hairTip && shade(look.hairTip, k),
   }));
@@ -330,7 +336,7 @@ export function buildHair(
       16,
       0.002,
     ),
-    { color: shade(look.hairColor, cut.flow === 'back' ? 0.78 : 0.66), kind: 'hair' },
+    { color: shade(base, cut.flow === 'back' ? 0.78 : 0.66), kind: 'hair' },
   );
 
   const fall: Surface = (u, s, off) => {
