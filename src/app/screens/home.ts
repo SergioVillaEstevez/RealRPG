@@ -220,6 +220,11 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
     }
   `,
   styles: `
+    /* Between the header and the life bar, from the crown to the boots. */
+    app-splash {
+      --top: calc(136px + env(safe-area-inset-top));
+      --tall: calc(100% - 408px - env(safe-area-inset-top));
+    }
     .swap {
       position: absolute;
       right: 14px;

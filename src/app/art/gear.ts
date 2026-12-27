@@ -34,7 +34,7 @@ export const fin = (pts: V3[], w: number, t = w * 0.3) => lock(pts, w, t, 8, 6, 
 
 /* ---------- weapons: grip at the origin, business end along +Y ---------- */
 /** Half widths along the blade: straight, broad towards the end, waisted. */
-const PROFILE: [number, number][][] = [
+export const PROFILE: [number, number][][] = [
   [
     [0, 0.8],
     [0.05, 1.12],

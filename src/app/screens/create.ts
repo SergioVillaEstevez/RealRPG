@@ -50,7 +50,12 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
   template: `
     <div class="screen">
       @if (flat()) {
-        <app-splash [hero]="hero()" [equip]="gear()" [near]="step() === 1" />
+        <app-splash
+          [hero]="hero()"
+          [equip]="gear()"
+          [near]="step() === 1"
+          [class.pick]="step() === 0"
+        />
       } @else {
         <app-hunter-view
           [hero]="hero()"
@@ -223,6 +228,10 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
     </div>
   `,
   styles: `
+    app-splash.pick {
+      --top: calc(82px + env(safe-area-inset-top));
+      --tall: 36.5%;
+    }
     .swap {
       position: absolute;
       right: 14px;

@@ -108,6 +108,24 @@ export function steel(g: G, x0: number, y0: number, x1: number, y1: number, c: s
   return l;
 }
 
+/** Metal edging: ink on both sides, colour in the middle, a spark of light. */
+export const edging = (g: G, d: string, w: number, c: string) => {
+  const p = new Path2D(d);
+  g.lineJoin = 'miter';
+  g.strokeStyle = INK;
+  g.lineWidth = w + 5;
+  g.stroke(p);
+  g.strokeStyle = c;
+  g.lineWidth = w;
+  g.stroke(p);
+  g.save();
+  g.translate(0, -w * 0.22);
+  g.strokeStyle = alpha(mix(c, '#ffffff', 0.75), 0.7);
+  g.lineWidth = w * 0.24;
+  g.stroke(p);
+  g.restore();
+};
+
 /** Repeatable noise, so the same hunter is always drawn the same. */
 export const rnd = (i: number) => {
   const v = Math.sin(i * 91.7 + 1.3) * 43758.5453;

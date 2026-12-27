@@ -1,7 +1,7 @@
 import { OctahedronGeometry, SphereGeometry, TorusGeometry } from 'three';
 import { Hero, Item } from '../core/models';
 import { fin, paletteOf, Palette } from './gear';
-import { alpha, blot, both, cel, dusk, INK, mix, P, pen, steel } from './ink';
+import { alpha, blot, both, cel, dusk, edging, INK, mix, P, pen, steel } from './ink';
 import { bust, facet, lock, loft, Paint, panel, Patch, Place, Rig, tube, V3 } from './kit';
 
 /*
@@ -314,23 +314,6 @@ const both2 = (g: G, w: number, f: (side: 1 | -1) => void) => {
   g.save();
   g.translate(w / 2, 0);
   both(g, f);
-  g.restore();
-};
-/** Metal edging: ink on both sides, colour in the middle, a spark of light. */
-const edging = (g: G, d: string, w: number, c: string) => {
-  const p = new Path2D(d);
-  g.lineJoin = 'miter';
-  g.strokeStyle = INK;
-  g.lineWidth = w + 5;
-  g.stroke(p);
-  g.strokeStyle = c;
-  g.lineWidth = w;
-  g.stroke(p);
-  g.save();
-  g.translate(0, -w * 0.22);
-  g.strokeStyle = alpha(mix(c, '#ffffff', 0.75), 0.7);
-  g.lineWidth = w * 0.24;
-  g.stroke(p);
   g.restore();
 };
 const plain = (map: Patch, metal = 0): Paint => ({ color: '#ffffff', map, metal });

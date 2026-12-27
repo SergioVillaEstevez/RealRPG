@@ -594,13 +594,13 @@ export function drawHead(g: G, look: Look, closed: boolean, fierce: boolean) {
   const skin = look.skin;
   const { dark, line } = tones(skin);
   // How far the face turns to the right: features slide, the far side narrows.
-  const T = girl ? 1 : 0.35;
-  const chin = girl ? 184 : 212;
+  const T = girl ? 0.4 : 0.35;
+  const chin = girl ? 180 : 212;
   const jaw = girl ? 98 : 122;
   const jw = girl ? 88 : 99;
-  const tip = girl ? 11 : 19;
+  const tip = girl ? 15 : 19;
   const cx = 15 * T;
-  const outline = `M${-117 + 3 * T} -80 C${-120 + 3 * T} 0 ${-jw - 14 + 5 * T} ${jaw - 50} ${-jw + 8 * T} ${jaw} C${-jw + 15 + 9 * T} ${jaw + 34} ${-tip - 26 + cx} ${chin - 18} ${-tip + cx} ${chin - 4} Q${cx} ${chin + 6} ${tip + cx} ${chin - 4} C${tip + 24 + cx} ${chin - 18} ${jw - 16 - 2 * T} ${jaw + 34} ${jw - 5 * T} ${jaw} C${jw + 14 - 7 * T} ${jaw - 50} ${118 - 10 * T} 0 ${116 - 9 * T} -80 C112 -212 -112 -212 ${-117 + 3 * T} -80Z`;
+  const outline = `M${-117 + 3 * T} -80 C${-120 + 3 * T} 0 ${-jw - 14 + 5 * T} ${jaw - 50} ${-jw + 8 * T} ${jaw} C${-jw + (girl ? 8 : 15) + 9 * T} ${jaw + (girl ? 42 : 34)} ${-tip - 26 + cx} ${chin - 14} ${-tip + cx} ${chin - 4} Q${cx} ${chin + 6} ${tip + cx} ${chin - 4} C${tip + 26 + cx} ${chin - 14} ${jw - (girl ? 8 : 16) - 2 * T} ${jaw + (girl ? 42 : 34)} ${jw - 5 * T} ${jaw} C${jw + 14 - 7 * T} ${jaw - 50} ${118 - 10 * T} 0 ${116 - 9 * T} -80 C112 -212 -112 -212 ${-117 + 3 * T} -80Z`;
 
   // The solid black under the chin.
   const nk = girl ? 48 : 73;
@@ -614,7 +614,7 @@ export function drawHead(g: G, look: Look, closed: boolean, fierce: boolean) {
   const flow = (CUTS[look.hair] ?? CUTS[0]).flow;
   const bare = flow !== 'fall' || (FORM[look.hair] ?? FORM[0]).side < 80;
   for (const k of [-1, 1]) {
-    if (!bare || (k > 0 && girl && flow !== 'back')) continue;
+    if (!bare || (k > 0 && girl && flow === 'fall')) continue;
     g.save();
     g.scale(k, 1);
     g.translate(k > 0 ? -15 * T : -3 * T, 0);

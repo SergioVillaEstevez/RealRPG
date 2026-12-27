@@ -505,7 +505,7 @@ export function humanMotion(a: Actor, t: number, pose: Pose) {
 }
 
 /** Colour of the trousers and the undershirt. */
-const CLOTH: Record<ClassId, string> = {
+export const CLOTH: Record<ClassId, string> = {
   guerrero: '#33303f',
   asesino: '#24212f',
   mago: '#2b2747',

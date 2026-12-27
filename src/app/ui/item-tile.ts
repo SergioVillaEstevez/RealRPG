@@ -1,5 +1,7 @@
 import { Component, computed, inject, input } from '@angular/core';
+import { itemArt } from '../art/portrait';
 import { itemImage } from '../art/thumbs';
+import { flat } from './portrait-view';
 import { ELEMENTS, elementOf } from '../core/elements';
 import { RANK_COLORS, RANKS } from '../core/data';
 import { GameService } from '../core/game.service';
@@ -32,7 +34,7 @@ export class ItemTile {
   readonly item = input.required<Item>();
   readonly better = input(false);
   protected readonly img = computed(() =>
-    itemImage(this.item(), this.game.save()?.hero.cls ?? 'guerrero'),
+    (flat() ? itemArt : itemImage)(this.item(), this.game.save()?.hero.cls ?? 'guerrero'),
   );
   protected readonly color = computed(() => RANK_COLORS[this.item().rank]);
   protected readonly element = computed(() => {

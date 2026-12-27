@@ -7,16 +7,28 @@ import { dismantleValue, itemPower, itemStats } from '../core/rules';
 import { HunterView } from '../ui/hunter-view';
 import { Icon } from '../ui/icon';
 import { ItemTile } from '../ui/item-tile';
+import { flat, Splash, toggleFlat } from '../ui/portrait-view';
 
 @Component({
   selector: 'app-gear',
-  imports: [HunterView, Icon, ItemTile],
+  imports: [HunterView, Icon, ItemTile, Splash],
   template: `
     @if (game.save(); as s) {
       <div class="screen page">
         <div class="top">
           <span class="kanji" aria-hidden="true">装備</span>
-          <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6" [aim]="0.92" />
+          @if (flat()) {
+            <app-splash [hero]="s.hero" [equip]="s.equip" />
+          } @else {
+            <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6" [aim]="0.92" />
+          }
+          <button
+            class="swap"
+            (click)="toggle()"
+            [attr.aria-label]="flat() ? 'Ver en 3D' : 'Ver ilustración'"
+          >
+            {{ flat() ? '3D' : '2D' }}
+          </button>
           <div class="slots">
             @for (sl of slots; track sl.id) {
               <button (click)="pick(sl.id)" [attr.aria-label]="sl.label">
@@ -150,6 +162,22 @@ import { ItemTile } from '../ui/item-tile';
       position: relative;
       overflow: hidden;
     }
+    app-splash {
+      --top: 2%;
+      --tall: 97%;
+    }
+    .swap {
+      position: absolute;
+      right: 12px;
+      bottom: 60px;
+      z-index: 2;
+      width: 52px;
+      height: 36px;
+      font: 400 1.125rem/1 var(--impact);
+      color: #fff;
+      background: linear-gradient(180deg, #3b4fb8, #1b2350);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+    }
     .slots {
       position: absolute;
       inset: calc(12px + env(safe-area-inset-top)) 12px 8px;
@@ -232,6 +260,8 @@ import { ItemTile } from '../ui/item-tile';
   `,
 })
 export class Gear {
+  protected readonly flat = flat;
+  protected readonly toggle = toggleFlat;
   protected element(i: Item) {
     const e = elementOf(i);
     return e && ELEMENTS[e];

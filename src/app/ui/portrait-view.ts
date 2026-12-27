@@ -23,6 +23,7 @@ export function toggleFlat() {
 
 /** Part of the drawing each frame shows: x, y, width, height, and pixels across. */
 const FRAMES = {
+  body: [-380, 10, 1960, 3010, 1200],
   full: [0, 0, ART_W, ART_H, 1000],
   bust: [130, 40, 740, 740, 560],
   face: [270, 125, 460, 460, 180],
@@ -99,7 +100,10 @@ export class PortraitView implements OnDestroy {
     const g = c.getContext('2d')!;
     g.scale(k, k);
     g.translate(-x, -y);
-    drawPortrait(g, this.hero(), this.equip(), closed, this.frame() === 'eyes');
+    drawPortrait(g, this.hero(), this.equip(), {
+      closed,
+      fierce: this.frame() === 'eyes',
+    });
   }
   ngOnDestroy() {
     clearTimeout(this.timer);
@@ -113,7 +117,13 @@ export class PortraitView implements OnDestroy {
   template: `
     <i class="rays"></i>
     <i class="dots"></i>
-    <app-portrait [hero]="hero()" [equip]="equip()" [alive]="true" [class.near]="near()" />
+    <app-portrait
+      [hero]="hero()"
+      [equip]="equip()"
+      [alive]="true"
+      [frame]="near() ? 'full' : 'body'"
+      [class.near]="near()"
+    />
   `,
   styles: `
     :host {
@@ -149,18 +159,18 @@ export class PortraitView implements OnDestroy {
     app-portrait {
       position: absolute;
       left: 50%;
-      top: 13%;
-      width: min(122%, 62dvh);
+      top: var(--top, 11%);
+      height: var(--tall, 64%);
+      aspect-ratio: 1960 / 3010;
       translate: -50% 0;
       transform-origin: 50% 100%;
       animation: breathe 4.2s ease-in-out infinite alternate;
       filter: drop-shadow(0 0 22px color-mix(in srgb, var(--a) 75%, transparent));
-      transition:
-        width 0.35s,
-        top 0.35s;
     }
     app-portrait.near {
       top: 3%;
+      height: auto;
+      aspect-ratio: auto;
       width: min(150%, 61dvh);
     }
     @keyframes breathe {
