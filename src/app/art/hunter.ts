@@ -3,7 +3,7 @@ import { ClassId, Hero, Item, Slot } from '../core/models';
 import { Actor, Anim, Clip, Pose } from './actor';
 import { addArmor, addWeapon, GEAR_SLOTS } from './gear';
 import { buildHead } from './head';
-import { facet, loft, lock, Paint, Rig, sheet, Skin, V3 } from './kit';
+import { facet, loft, lock, Paint, Rig, sheet, Skin, V3, bust, sculpt } from './kit';
 
 /** Human skeleton shared by hunters and humanoid monsters. +X is the character's left. */
 export function humanBones(rig: Rig, wide = 1) {
@@ -35,29 +35,52 @@ export function humanBody(
   strap = '#4a3a2c',
   bulk = 1,
 ) {
-  const w = (slim ? 0.9 : 1) * bulk;
+  const w = (slim ? 0.84 : 1) * bulk;
   rig.add(
     'torso',
-    loft(
-      [
-        [-0.1, 0.138 * bulk, 0.1],
-        [0.0, (slim ? 0.108 : 0.128) * bulk, 0.09],
-        [0.14, (slim ? 0.112 : 0.142) * bulk, 0.098],
-        [0.3, 0.17 * w, 0.122 * bulk, slim ? 0.012 : 0],
-        [0.41, 0.178 * w, 0.106 * bulk],
-        [0.49, 0.1 * w, 0.076],
-        [0.53, 0.056, 0.056],
-      ],
-      14,
-      3,
-    ),
+    slim
+      ? sculpt(
+          loft(
+            [
+              [-0.1, 0.152, 0.112],
+              [-0.02, 0.124, 0.094],
+              [0.09, 0.096, 0.078],
+              [0.18, 0.112, 0.088, 0.004],
+              [0.31, 0.146, 0.104, 0.004],
+              [0.41, 0.156, 0.094],
+              [0.49, 0.088, 0.068],
+              [0.53, 0.05, 0.05],
+            ],
+            28,
+            5,
+          ),
+          bust(0.08),
+        )
+      : loft(
+          [
+            [-0.1, 0.138 * bulk, 0.1],
+            [0.0, 0.128 * bulk, 0.09],
+            [0.14, 0.142 * bulk, 0.098],
+            [0.3, 0.17 * w, 0.122 * bulk],
+            [0.41, 0.178 * w, 0.106 * bulk],
+            [0.49, 0.1 * w, 0.076],
+            [0.53, 0.056, 0.056],
+          ],
+          16,
+          3,
+        ),
     suit,
   );
   if (slim)
-    rig.pair('torso', new SphereGeometry(0.062, 10, 8), suit, {
-      p: [0.062, 0.31, 0.088],
-      s: [1, 0.95, 0.75],
-    });
+    rig.pair(
+      'hips',
+      new SphereGeometry(0.09, 18, 14),
+      { ...suit, metal: 0 },
+      {
+        p: [0.064, -0.064, -0.042],
+        s: [1.02, 1.1, 0.95],
+      },
+    );
   rig.add(
     'torso',
     loft(
@@ -74,8 +97,8 @@ export function humanBody(
     'hips',
     loft(
       [
-        [0.05, 0.132 * bulk, 0.098],
-        [-0.04, (slim ? 0.15 : 0.144) * bulk, 0.108],
+        [0.05, (slim ? 0.134 : 0.132) * bulk, 0.098],
+        [-0.04, (slim ? 0.172 : 0.144) * bulk, slim ? 0.114 : 0.108],
         [-0.12, 0.09, 0.08],
       ],
       14,
@@ -184,8 +207,8 @@ export function humanBody(
       'thigh' + s,
       loft(
         [
-          [0.05, 0.07, 0.08],
-          [-0.05, 0.084 * bulk, 0.092],
+          [0.05, slim ? 0.08 : 0.07, slim ? 0.088 : 0.08],
+          [-0.05, (slim ? 0.097 : 0.084) * bulk, slim ? 0.102 : 0.092],
           [-0.24, 0.067 * bulk, 0.073],
           [-0.42, 0.049, 0.053],
           [-0.48, 0.047, 0.05],
@@ -238,6 +261,7 @@ export function humanBody(
 function outfit(rig: Rig, hero: Hero, armored: boolean) {
   const a = hero.look.aura;
   const dark = '#171520';
+  const wide = hero.look.body === 'b' ? 1.16 : 1;
   // Coat skirt, open at the front.
   const tails = (color: string, len: number) => {
     const span = 1.32;
@@ -248,9 +272,9 @@ function outfit(rig: Rig, hero: Hero, armored: boolean) {
         const k = 1 + t * 0.75 + grow;
         const fold = 1 + Math.cos(u * Math.PI * 14) * 0.05 * t;
         return [
-          Math.sin(a) * 0.142 * k * fold,
+          Math.sin(a) * 0.142 * wide * k * fold,
           0.045 - t * (len - Math.abs(((u * 6) % 1) - 0.5) * 0.12),
-          Math.cos(a) * 0.118 * k * fold - t * 0.03,
+          Math.cos(a) * 0.118 * wide * wide * k * fold - t * 0.03,
         ];
       };
     rig.add('hips', sheet(f(0), 28, 8, 0.004), { color, sway: 0.35 });
@@ -674,15 +698,15 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
   const slim = hero.look.body === 'b';
   humanBones(rig, slim ? 0.93 : 1);
   if (slim) {
-    rig.bones['torso'].scale.set(0.9, 0.985, 0.92);
-    rig.bones['head'].scale.set(1.13 / 0.9, 1.13 / 0.985, 1.13 / 0.92);
-    rig.bones['relic'].scale.set(1 / 0.9, 1, 1 / 0.92);
+    rig.bones['torso'].scale.set(0.93, 0.985, 0.94);
+    rig.bones['head'].scale.set(1.13 / 0.93, 1.13 / 0.985, 1.13 / 0.94);
+    rig.bones['relic'].scale.set(1 / 0.93, 1, 1 / 0.94);
     for (const b of ['thighL', 'thighR']) rig.bones[b].scale.set(0.95, 1, 0.95);
   }
   humanBody(rig, slim, { color: '#23212e', metal: 0.15 }, { color: hero.look.skin, kind: 'skin' });
   buildHead(rig, hero, !!equip.casco);
   outfit(rig, hero, !!equip.pecho);
-  for (const slot of GEAR_SLOTS) if (equip[slot]) addArmor(rig, equip[slot]);
+  for (const slot of GEAR_SLOTS) if (equip[slot]) addArmor(rig, equip[slot], slim);
   if (equip.arma) addWeapon(rig, hero.cls, equip.arma);
   return new Actor(rig.bake(), 1.85, STAND[hero.cls], HUMAN_CLIPS, humanMotion);
 }

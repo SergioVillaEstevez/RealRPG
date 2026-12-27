@@ -19,6 +19,7 @@
     "@angular/router": "^21.2.0",
     "@fontsource/barlow": "^6.0.1",
     "@fontsource/chakra-petch": "^6.0.1",
+    "@fontsource/dela-gothic-one": "^6.0.0",
     "@mapbox/vector-tile": "^3.0.0",
     "maplibre-gl": "^6.23.1",
     "pbf": "^5.2.1",

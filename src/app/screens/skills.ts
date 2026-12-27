@@ -179,14 +179,15 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
       background: radial-gradient(90% 60% at 50% 78%, #2b2160, transparent 75%), var(--void);
     }
     header {
+      position: relative;
+      isolation: isolate;
       padding: calc(14px + env(safe-area-inset-top)) 16px 0;
     }
     h1 {
       font-size: 1.625rem;
     }
     .pts {
-      font-size: 1.5rem;
-      font-weight: 700;
+      font: 400 1.5rem/1.1 var(--impact);
       color: var(--dim);
     }
     .pts.some {
@@ -206,8 +207,11 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
       text-align: left;
       padding: 6px 10px;
       min-height: 48px;
-      border: 1px solid color-mix(in srgb, var(--c) 60%, transparent);
-      background: color-mix(in srgb, var(--c) 16%, #0b0d1c);
+      padding: 7px 18px;
+      background:
+        linear-gradient(90deg, var(--c) 0 5px, transparent 5px),
+        linear-gradient(100deg, color-mix(in srgb, var(--c) 45%, #0b0d1c), #141a38);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
       font: 500 0.9375rem/1.2 var(--head);
     }
     .slots app-icon {
@@ -408,9 +412,9 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
     }
     .opt {
       text-align: left;
-      padding: 10px 12px;
-      border: 1px solid var(--line);
-      background: rgba(80, 110, 200, 0.12);
+      padding: 12px 18px;
+      background: linear-gradient(90deg, var(--c) 0 5px, transparent 5px), #1a2146;
+      clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
     }
     .opt .grow {
       display: grid;
@@ -419,8 +423,9 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
       color: var(--c);
     }
     .opt.on {
-      border-color: var(--c);
-      background: color-mix(in srgb, var(--c) 20%, #0b0d1c);
+      background:
+        linear-gradient(90deg, var(--c) 0 5px, transparent 5px),
+        color-mix(in srgb, var(--c) 34%, #0b0d1c);
     }
     @media (prefers-reduced-motion: reduce) {
       .flow,

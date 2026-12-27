@@ -15,6 +15,7 @@ import { ItemTile } from '../ui/item-tile';
     @if (game.save(); as s) {
       <div class="screen page">
         <div class="top">
+          <span class="kanji" aria-hidden="true">装備</span>
           <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6" [aim]="0.92" />
           <div class="slots">
             @for (sl of slots; track sl.id) {
@@ -34,7 +35,7 @@ import { ItemTile } from '../ui/item-tile';
 
         <div class="bag">
           <div class="row between">
-            <h2>
+            <h2 class="impact">
               Mochila <span class="dim num small">{{ s.bag.length }}/{{ size }}</span>
             </h2>
             <button class="btn slim" [disabled]="!upgrades()" (click)="best()">
@@ -42,9 +43,9 @@ import { ItemTile } from '../ui/item-tile';
             </button>
           </div>
           <div class="filters">
-            <button [class.on]="!filter()" (click)="filter.set(null)">Todo</button>
+            <button class="cut" [class.on]="!filter()" (click)="filter.set(null)">Todo</button>
             @for (sl of slots; track sl.id) {
-              <button [class.on]="filter() === sl.id" (click)="filter.set(sl.id)">
+              <button class="cut" [class.on]="filter() === sl.id" (click)="filter.set(sl.id)">
                 {{ sl.label }}
               </button>
             }
@@ -131,6 +132,15 @@ import { ItemTile } from '../ui/item-tile';
     }
   `,
   styles: `
+    .top .kanji {
+      z-index: 1;
+      left: 50%;
+      bottom: 2px;
+      margin-left: -5rem;
+      font-size: 5rem;
+      white-space: nowrap;
+      opacity: 0.16;
+    }
     .page {
       display: grid;
       grid-template-rows: 47% 1fr;
@@ -165,8 +175,8 @@ import { ItemTile } from '../ui/item-tile';
       right: 12px;
       bottom: 12px;
       text-align: right;
-      font-size: 1.5rem;
-      line-height: 1.1;
+      font: 400 1.625rem/1.1 var(--impact);
+      text-shadow: 2px 2px 0 #4a2fb0;
     }
     .power span {
       display: block;
@@ -177,8 +187,12 @@ import { ItemTile } from '../ui/item-tile';
       gap: 8px;
       min-height: 0;
       padding: 12px 14px 0;
-      border-top: 1px solid var(--line);
-      background: #0a0b18;
+      position: relative;
+      border-top: 3px solid var(--violet);
+      background:
+        linear-gradient(180deg, transparent, #0a0b18 90px),
+        radial-gradient(circle, rgba(130, 160, 255, 0.22) 1.1px, transparent 1.5px) 0 0 / 7px 7px,
+        #141a38;
     }
     .filters {
       display: flex;
@@ -188,16 +202,8 @@ import { ItemTile } from '../ui/item-tile';
       margin: 0 -14px;
       padding: 0 14px;
     }
-    .filters button {
+    .filters .cut {
       flex: none;
-      min-height: 40px;
-      padding: 0 12px;
-      color: var(--dim);
-      border-bottom: 2px solid transparent;
-    }
-    .filters .on {
-      color: var(--ink);
-      border-color: var(--system);
     }
     .grid {
       display: grid;

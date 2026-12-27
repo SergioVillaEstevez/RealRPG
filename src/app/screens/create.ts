@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { EYE_SHAPES, FRINGES, HAIR_STYLES, MOUTH_SHAPES, NOSE_SHAPES } from '../art/head';
+import { EYE_SHAPES, MOUTH_SHAPES, NOSE_SHAPES } from '../art/head';
+import { CUTS, FRINGE_CUTS } from '../art/hair';
 import { CLASS_LIST, CLASSES, className, STATS } from '../core/data';
 import { GameService } from '../core/game.service';
 import { ClassId, Hero, Look } from '../core/models';
@@ -34,8 +35,8 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
     { key: 'skin', label: 'Piel', colors: SKINS },
   ],
   pelo: [
-    { key: 'hair', label: 'Peinado', names: HAIR_STYLES },
-    { key: 'fringe', label: 'Flequillo', names: FRINGES },
+    { key: 'hair', label: 'Peinado', names: CUTS.map((c) => c.name) },
+    { key: 'fringe', label: 'Flequillo', names: FRINGE_CUTS.map((f) => f.name) },
     { key: 'hairColor', label: 'Pelo', colors: HAIR_COLORS },
     { key: 'hairTip', label: 'Puntas', colors: HAIR_COLORS },
     { key: 'aura', label: 'Aura', colors: AURAS },
@@ -72,7 +73,7 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
             <div class="sex">
               @for (b of bodies; track b) {
                 <button
-                  class="chip"
+                  class="cut"
                   [class.on]="look().body === b"
                   (click)="body(b)"
                   [attr.aria-pressed]="look().body === b"
@@ -84,6 +85,7 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
             <div class="classes">
               @for (c of classes; track c.id) {
                 <button
+                  class="cut"
                   [class.on]="cls() === c.id"
                   (click)="cls.set(c.id)"
                   [attr.aria-pressed]="cls() === c.id"
@@ -109,7 +111,7 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
             <div class="sex">
               @for (b of bodies; track b) {
                 <button
-                  class="chip"
+                  class="cut"
                   [class.on]="look().body === b"
                   (click)="body(b)"
                   [attr.aria-pressed]="look().body === b"
@@ -120,59 +122,63 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
             </div>
             <div class="tabs">
               @for (t of tabs; track t.id) {
-                <button [class.on]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+                <button class="cut" [class.on]="tab() === t.id" (click)="tab.set(t.id)">
+                  {{ t.label }}
+                </button>
               }
-              <button (click)="random()">Al azar</button>
+              <button class="cut" (click)="random()">Al azar</button>
             </div>
             <div class="rows">
               @for (row of rows(); track row.key) {
                 <div class="pick">
                   <span>{{ row.label }}</span>
-                  @if (row.names) {
-                    @for (n of row.names; track n; let i = $index) {
-                      <button
-                        class="chip"
-                        [class.on]="value(row.key) === i"
-                        (click)="put(row.key, i)"
-                        [attr.aria-pressed]="value(row.key) === i"
-                      >
-                        {{ n }}
-                      </button>
+                  <div class="opts">
+                    @if (row.names) {
+                      @for (n of row.names; track n; let i = $index) {
+                        <button
+                          class="cut"
+                          [class.on]="value(row.key) === i"
+                          (click)="put(row.key, i)"
+                          [attr.aria-pressed]="value(row.key) === i"
+                        >
+                          {{ n }}
+                        </button>
+                      }
+                    } @else {
+                      @if (row.key === 'hairTip') {
+                        <button
+                          class="cut"
+                          [class.on]="!look().hairTip"
+                          (click)="set({ hairTip: undefined })"
+                        >
+                          Igual
+                        </button>
+                      }
+                      @if (row.key !== 'skin') {
+                        <label
+                          class="dot any"
+                          [class.on]="custom(row)"
+                          [style.--v]="custom(row) || 'transparent'"
+                        >
+                          <input
+                            type="color"
+                            [value]="look()[row.key] ?? '#ffffff'"
+                            (change)="put(row.key, $any($event.target).value)"
+                            [attr.aria-label]="row.label + ', otro color'"
+                          />
+                        </label>
+                      }
+                      @for (c of row.colors; track c; let i = $index) {
+                        <button
+                          class="dot"
+                          [class.on]="look()[row.key] === c"
+                          [style.background]="c"
+                          (click)="put(row.key, c)"
+                          [attr.aria-label]="row.label + ' ' + (i + 1)"
+                        ></button>
+                      }
                     }
-                  } @else {
-                    @if (row.key === 'hairTip') {
-                      <button
-                        class="chip"
-                        [class.on]="!look().hairTip"
-                        (click)="set({ hairTip: undefined })"
-                      >
-                        Igual
-                      </button>
-                    }
-                    @if (row.key !== 'skin') {
-                      <label
-                        class="dot any"
-                        [class.on]="custom(row)"
-                        [style.--v]="custom(row) || 'transparent'"
-                      >
-                        <input
-                          type="color"
-                          [value]="look()[row.key] ?? '#ffffff'"
-                          (change)="put(row.key, $any($event.target).value)"
-                          [attr.aria-label]="row.label + ', otro color'"
-                        />
-                      </label>
-                    }
-                    @for (c of row.colors; track c; let i = $index) {
-                      <button
-                        class="dot"
-                        [class.on]="look()[row.key] === c"
-                        [style.background]="c"
-                        (click)="put(row.key, c)"
-                        [attr.aria-label]="row.label + ' ' + (i + 1)"
-                      ></button>
-                    }
-                  }
+                  </div>
                 </div>
               }
             </div>
@@ -221,43 +227,30 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
       grid-template-columns: repeat(3, 1fr);
       gap: 8px;
     }
-    .classes button,
-    .chip {
-      min-height: 44px;
-      border: 1px solid var(--line);
-      background: rgba(80, 110, 200, 0.14);
-      font: 500 1rem/1 var(--head);
-    }
-    .classes .on,
-    .chip.on {
-      background: var(--system);
-      color: #06101c;
-      border-color: var(--system);
-    }
     .sex {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
-    }
-    .tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      border-bottom: 1px solid var(--line);
-    }
-    .tabs button {
-      min-height: 44px;
-      font: 500 1rem var(--head);
-      color: var(--dim);
-    }
-    .tabs .on {
-      color: var(--ink);
-      box-shadow: inset 0 -2px var(--system);
     }
     .rows {
       display: grid;
       gap: 8px;
       align-content: start;
       min-height: 252px;
+    }
+    /* On short phones the options scroll, so the face stays in view. */
+    @media (max-height: 740px) {
+      .rows {
+        min-height: 0;
+        height: 142px;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+        margin-right: -16px;
+        padding-right: 16px;
+      }
+      section.stack {
+        gap: 8px;
+      }
     }
     .info {
       min-height: 158px;
@@ -273,30 +266,25 @@ const ROWS: Record<'cara' | 'pelo', Row[]> = {
       height: 6px;
     }
     .pick {
-      display: flex;
+      display: grid;
+      grid-template-columns: 66px minmax(0, 1fr);
       align-items: center;
-      gap: 8px;
-      overflow-x: auto;
-      scrollbar-width: none;
       margin-right: -16px;
-      padding: 3px 16px 3px 0;
     }
     .pick > span {
-      flex: 0 0 66px;
-      position: sticky;
-      left: 0;
-      z-index: 1;
-      align-self: stretch;
-      display: grid;
-      align-items: center;
-      background: #0e122a;
       color: var(--dim);
       font-size: 0.875rem;
     }
-    .chip {
-      padding: 0 13px;
+    .opts {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 4px 16px 4px 4px;
+    }
+    .pick .cut {
       flex: none;
-      font-size: 0.9375rem;
     }
     .dot {
       flex: 0 0 36px;
@@ -345,7 +333,7 @@ export class Create {
   protected readonly edit = !!inject(ActivatedRoute).snapshot.data['edit'];
   protected readonly tabs = [
     { id: 'cara', label: 'Cara' },
-    { id: 'pelo', label: 'Pelo y aura' },
+    { id: 'pelo', label: 'Pelo' },
   ] as const;
   protected readonly tab = signal<'cara' | 'pelo'>('cara');
   protected readonly rows = computed(() => ROWS[this.tab()]);
@@ -370,8 +358,10 @@ export class Create {
   protected readonly branches = computed(() => TREES[this.cls()].map((b) => b.name).join(', '));
   protected readonly gear = computed(() => {
     const worn = this.edit ? this.game.save()?.equip : undefined;
-    // The helmet would hide what is being edited.
-    return worn ? { ...worn, casco: undefined, capa: undefined } : starterGear(this.cls());
+    // Whatever could cover the face while it is being edited.
+    return worn
+      ? { ...worn, casco: undefined, capa: undefined, arma: undefined, reliquia: undefined }
+      : starterGear(this.cls());
   });
   // The name is left out so typing does not rebuild the model.
   protected readonly hero = computed<Hero>(() => ({
@@ -381,14 +371,14 @@ export class Create {
   }));
 
   protected body(b: 'a' | 'b') {
-    if (this.look().body !== b) this.set({ body: b, hair: HAIR_FOR[b][0] });
+    if (this.look().body !== b) this.set({ body: b, hair: HAIR_FOR[b][0], fringe: undefined });
   }
   protected set(l: Partial<Look>) {
     this.look.update((v) => ({ ...v, ...l }));
   }
   protected value(key: RowKey) {
     const l = this.look();
-    return l[key] ?? (key === 'fringe' ? l.hair : 0);
+    return l[key] ?? (key === 'fringe' ? CUTS[l.hair].fringe : 0);
   }
   /** The chosen colour when it is not one of the swatches. */
   protected custom(row: Row): string {
@@ -396,7 +386,8 @@ export class Create {
     return typeof v === 'string' && !row.colors!.includes(v) ? v : '';
   }
   protected put(key: RowKey, value: string | number) {
-    this.set({ [key]: value });
+    // Each cut brings the fringe it was designed with; another can be chosen afterwards.
+    this.set(key === 'hair' ? { hair: +value, fringe: undefined } : { [key]: value });
   }
   protected random() {
     const next: Partial<Record<RowKey, string | number | undefined>> = {};

@@ -187,7 +187,6 @@ export function randomHunter(rng: Rng, level: number, cls?: ClassId) {
     look: {
       body,
       hair: rng.pick(HAIR_FOR[body]),
-      fringe: rng.int(0, 7),
       hairTip: rng.next() < 0.2 ? rng.pick(HAIR_COLORS) : undefined,
       hairColor: rng.pick(HAIR_COLORS),
       skin: rng.pick(SKINS),
@@ -205,7 +204,7 @@ export function randomHunter(rng: Rng, level: number, cls?: ClassId) {
   return { hero, equip };
 }
 /** Styles that suit each body best, first one by default. Players can pick any. */
-export const HAIR_FOR = { a: [0, 2, 4, 1], b: [1, 3, 5, 6, 7] };
+export const HAIR_FOR = { a: [0, 8, 4, 2, 9], b: [6, 1, 3, 5, 7] };
 export const HAIR_COLORS = [
   '#14131c',
   '#e9eef7',

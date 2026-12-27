@@ -32,12 +32,16 @@
 header {
   position: absolute;
   inset: 0 0 auto;
-  padding: calc(14px + env(safe-area-inset-top)) 16px 30px;
-  background: linear-gradient(180deg, rgba(7, 7, 15, 0.94) 40%, transparent);
+  isolation: isolate;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 26px;
   pointer-events: none;
 }
 .zone {
   font-size: 1.1875rem;
+  line-height: 1.2;
+  transform: skewX(-8deg);
+  transform-origin: left bottom;
+  text-shadow: 2px 2px 0 #05060f;
 }
 .hp {
   flex: 0 0 84px;
@@ -45,9 +49,10 @@ header {
 }
 .notice {
   margin-top: 10px;
-  padding: 8px 12px;
-  background: rgba(60, 40, 6, 0.92);
+  padding: 9px 20px;
+  background: #4a3206;
   color: #ffe2a0;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
 }
 .side {
   position: absolute;
@@ -57,33 +62,39 @@ header {
   gap: 10px;
 }
 .side button {
-  width: 48px;
-  height: 48px;
+  position: relative;
+  isolation: isolate;
+  width: 54px;
+  height: 54px;
   display: grid;
   place-items: center;
-  background: var(--panel);
-  border: 1px solid var(--line);
   font-size: 1.5rem;
 }
 .stick {
   position: absolute;
-  left: 20px;
-  bottom: calc(var(--nav) + 26px);
-  width: 124px;
-  height: 124px;
+  left: 18px;
+  bottom: calc(var(--nav) + 22px);
+  width: 128px;
+  height: 128px;
   border-radius: 50%;
-  border: 1.5px solid var(--line);
-  background: rgba(10, 12, 30, 0.6);
+  border: 3px solid var(--system);
+  outline: 2px dashed rgba(139, 107, 255, 0.8);
+  outline-offset: 4px;
+  background:
+    radial-gradient(circle, rgba(130, 180, 255, 0.35) 1.1px, transparent 1.5px) 0 0 / 7px 7px,
+    rgba(12, 14, 34, 0.72);
   touch-action: none;
   display: grid;
   place-items: center;
 }
 .stick i {
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-  background: var(--system);
-  opacity: 0.85;
+  width: 50px;
+  height: 50px;
+  background: linear-gradient(135deg, #fff, var(--system) 45%, #2a7dff);
+  rotate: 45deg;
+  box-shadow:
+    0 0 0 4px #05060f,
+    0 0 18px var(--system);
 }
 .intro,
 .ambush {
@@ -110,8 +121,10 @@ header {
   border-color: rgba(255, 79, 109, 0.6);
 }
 .ambush h1 {
-  font-size: 2.25rem;
-  color: var(--blood);
+  font-size: 2.375rem;
+  color: #fff;
+  transform-origin: center;
+  text-shadow: 4px 4px 0 var(--blood);
 }
 .ambush img {
   width: 190px;
@@ -131,11 +144,12 @@ header {
 }
 .glyph {
   flex: none;
-  width: 60px;
-  height: 60px;
+  width: 64px;
+  height: 64px;
   display: grid;
   place-items: center;
-  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 22%, #0c0e20);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 
 :host ::ng-deep .spot {
@@ -238,4 +252,53 @@ header {
     width: 120px;
     height: 120px;
   }
+}
+
+/* Slanted banner under the zone name. */
+header::before,
+header::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: linear-gradient(90deg, var(--violet), var(--system));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), 62% calc(100% - 12px), 57% 100%, 0 100%);
+}
+header::after {
+  z-index: -1;
+  bottom: 2.5px;
+  background:
+    radial-gradient(circle, rgba(130, 160, 255, 0.2) 1.1px, transparent 1.5px) 0 0 / 7px 7px,
+    linear-gradient(180deg, #0a0c1c, #182048);
+}
+.side button::before,
+.side button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: linear-gradient(135deg, var(--system), var(--violet));
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.side button::after {
+  z-index: -1;
+  inset: 3px;
+  background: #121838;
+}
+.ambush {
+  isolation: isolate;
+  overflow: hidden;
+}
+.ambush .rush {
+  color: rgba(255, 70, 100, 0.5);
+}
+.ambush .kanji {
+  top: 3%;
+  font-size: 8.5rem;
+  white-space: nowrap;
+  color: var(--blood);
+  opacity: 0.4;
+}
+.ambush .win {
+  --edge: linear-gradient(135deg, #ffd0d8, var(--blood) 20%, #6d1026 55%, var(--blood));
 }

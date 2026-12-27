@@ -16,6 +16,7 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
       <div class="screen">
         <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6.7" [aim]="0.72" />
 
+        <span class="kanji side" aria-hidden="true">狩人</span>
         <header>
           <div class="row between">
             <div class="grow">
@@ -57,19 +58,24 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
           </div>
           <div class="row">
             <button class="btn ghost grow" (click)="panel.set('atributos')">
+              <app-icon name="up" [size]="20" />
               Atributos
               @if (s.points) {
                 <b class="badge num">{{ s.points }}</b>
               }
             </button>
             <button class="btn ghost grow" (click)="panel.set('misiones')">
+              <app-icon name="scroll" [size]="20" />
               Misiones
               @if (ready()) {
                 <b class="badge num">{{ ready() }}</b>
               }
             </button>
           </div>
-          <a class="btn block go" routerLink="/mapa"><app-icon name="portal" />Salir de caza</a>
+          <a class="btn block go" routerLink="/mapa"
+            ><app-icon name="portal" [size]="30" /><span class="impact">Salir de caza</span
+            ><i class="shine"></i
+          ></a>
         </section>
 
         @if (panel(); as p) {
@@ -202,6 +208,47 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
     }
   `,
   styles: `
+    .side {
+      z-index: 0;
+      right: 6px;
+      top: 21%;
+      font-size: 6.5rem;
+      writing-mode: vertical-rl;
+      opacity: 0.2;
+    }
+    .power .small {
+      font:
+        600 0.875rem/1.2 Barlow,
+        sans-serif;
+      text-shadow: none;
+    }
+    .go .impact {
+      transform: skewX(-8deg);
+    }
+    /* A glint runs along the blade every few seconds. */
+    .shine {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      clip-path: polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
+    }
+    .shine::before {
+      content: '';
+      position: absolute;
+      inset: 0 auto 0 -30%;
+      width: 22%;
+      background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.75), transparent);
+      animation: glint 3.6s infinite;
+    }
+    @keyframes glint {
+      0%,
+      60% {
+        transform: translateX(0);
+      }
+      100% {
+        transform: translateX(700%);
+      }
+    }
     header {
       position: absolute;
       inset: 0 0 auto;
@@ -246,38 +293,39 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
       gap: 20px;
     }
     .life .bar {
-      margin-top: 4px;
+      margin-top: 7px;
     }
     .power {
       display: grid;
       text-align: right;
-      font-size: 1.625rem;
-      line-height: 1.1;
-      font-weight: 700;
+      font: 400 1.75rem/1.05 var(--impact);
+      text-shadow: 2px 2px 0 #4a2fb0;
     }
     .badge {
-      min-width: 22px;
-      padding: 3px 6px;
+      min-width: 24px;
+      padding: 4px 7px;
       background: var(--gold);
       color: #211603;
       font-size: 0.875rem;
       line-height: 1;
+      clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
     }
     .go {
-      min-height: 56px;
-      font-size: 1.1875rem;
-      text-decoration: none;
+      --slant: 20px;
+      min-height: 64px;
+      font-size: 1.375rem;
     }
     .val {
       font-size: 1.375rem;
       font-weight: 700;
     }
     .add {
-      width: 44px;
+      width: 48px;
       height: 44px;
       font: 700 1.5rem/1 var(--head);
-      background: var(--system);
+      background: linear-gradient(180deg, #9be0ff, #3f9dff);
       color: #06101c;
+      clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
     }
     .add:disabled {
       background: #232a48;

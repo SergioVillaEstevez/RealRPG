@@ -66,7 +66,7 @@ let ambushAfter = rollAmbush();
         <header>
           <div class="row between">
             <div class="grow">
-              <p class="head zone" [style.color]="zone().color">{{ zone().name }}</p>
+              <p class="impact zone" [style.color]="zone().color">{{ zone().name }}</p>
               <p class="small">{{ zone().text }}</p>
             </div>
             <div class="hp">
@@ -223,6 +223,8 @@ let ambushAfter = rollAmbush();
 
       @if (ambush(); as a) {
         <div class="ambush">
+          <i class="rush"></i>
+          <span class="kanji" aria-hidden="true">奇襲</span>
           <div class="win stack" role="alertdialog">
             <h1>Emboscada</h1>
             @if (a.foes[0].monster; as m) {

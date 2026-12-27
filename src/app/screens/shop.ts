@@ -29,6 +29,7 @@ const REST = 10 * 60_000;
     @if (game.save(); as s) {
       <div class="screen page">
         <header class="row">
+          <span class="kanji" aria-hidden="true">{{ sign }}</span>
           <button class="closer" (click)="back()" aria-label="Volver al mapa">
             <app-icon name="back" />
           </button>
@@ -49,11 +50,13 @@ const REST = 10 * 60_000;
           @switch (spot.kind) {
             @case ('herrero') {
               <div class="tabs">
-                <button [class.on]="tab() === 'mejorar'" (click)="tab.set('mejorar')">
+                <button class="cut" [class.on]="tab() === 'mejorar'" (click)="tab.set('mejorar')">
                   Mejorar
                 </button>
-                <button [class.on]="tab() === 'forjar'" (click)="tab.set('forjar')">Forjar</button>
-                <button [class.on]="tab() === 'encantar'" (click)="tab.set('encantar')">
+                <button class="cut" [class.on]="tab() === 'forjar'" (click)="tab.set('forjar')">
+                  Forjar
+                </button>
+                <button class="cut" [class.on]="tab() === 'encantar'" (click)="tab.set('encantar')">
                   Encantar
                 </button>
               </div>
@@ -156,7 +159,7 @@ const REST = 10 * 60_000;
                 <p class="dim">Forja una pieza de tu nivel, de rango D o mejor.</p>
                 <div class="slots">
                   @for (sl of slots; track sl.id) {
-                    <button class="chip" [class.on]="slot() === sl.id" (click)="slot.set(sl.id)">
+                    <button class="cut" [class.on]="slot() === sl.id" (click)="slot.set(sl.id)">
                       {{ sl.label }}
                     </button>
                   }
@@ -221,6 +224,17 @@ const REST = 10 * 60_000;
     }
   `,
   styles: `
+    header {
+      position: relative;
+      isolation: isolate;
+    }
+    header .kanji {
+      right: 0;
+      top: -12px;
+      font-size: 6rem;
+      white-space: nowrap;
+      opacity: 0.3;
+    }
     .page {
       display: flex;
       flex-direction: column;
@@ -257,20 +271,6 @@ const REST = 10 * 60_000;
     main > * {
       flex: none;
     }
-    .tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      border-bottom: 1px solid var(--line);
-    }
-    .tabs button {
-      min-height: 46px;
-      font: 500 1.0625rem var(--head);
-      color: var(--dim);
-    }
-    .tabs .on {
-      color: var(--ink);
-      box-shadow: inset 0 -2px var(--system);
-    }
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
@@ -288,17 +288,6 @@ const REST = 10 * 60_000;
       flex-wrap: wrap;
       gap: 8px;
     }
-    .chip {
-      min-height: 44px;
-      padding: 0 14px;
-      border: 1px solid var(--line);
-      background: rgba(80, 110, 200, 0.14);
-      font-family: var(--head);
-    }
-    .chip.on {
-      background: var(--system);
-      color: #06101c;
-    }
     .made app-item-tile {
       width: 88px;
     }
@@ -312,17 +301,23 @@ const REST = 10 * 60_000;
       justify-items: center;
       gap: 5px;
       padding: 11px 4px;
-      border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
-      background: color-mix(in srgb, var(--c) 10%, #0b0d1c);
-      font: 500 0.9375rem/1 var(--head);
+      background: linear-gradient(
+        100deg,
+        color-mix(in srgb, var(--c) 38%, #0b0d1c),
+        color-mix(in srgb, var(--c) 10%, #0b0d1c)
+      );
+      clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+      font: 700 0.9375rem/1 var(--head);
     }
     .elements app-icon {
       color: var(--c);
     }
     .elements .on {
-      border-color: var(--c);
-      background: color-mix(in srgb, var(--c) 32%, #0b0d1c);
-      box-shadow: inset 0 0 18px color-mix(in srgb, var(--c) 50%, transparent);
+      color: #07070f;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 60%, #fff), var(--c));
+    }
+    .elements .on app-icon {
+      color: #07070f;
     }
     .work.ok {
       animation: ok 0.6s;
@@ -352,6 +347,9 @@ export class Shop {
   private readonly location = inject(Location);
   protected readonly spot = this.game.shop()!;
   protected readonly title = TITLE[this.spot.kind];
+  protected readonly sign = { herrero: '鍛冶', alquimista: '薬', taberna: '酒場' }[
+    this.spot.kind as 'herrero' | 'alquimista' | 'taberna'
+  ];
   protected readonly slots = SLOTS;
   protected readonly colors = RANK_COLORS;
   protected readonly max = MAX_PLUS;

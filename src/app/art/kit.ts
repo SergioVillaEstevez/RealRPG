@@ -15,6 +15,15 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
+export const shade = (hex: string, k: number) => {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v: number) =>
+    Math.round(Math.min(255, v * k))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${f(n >> 16)}${f((n >> 8) & 255)}${f(n & 255)}`;
+};
+
 export type V3 = [number, number, number];
 export interface Paint {
   color: string;
@@ -186,6 +195,23 @@ export function sheet(
   g.computeVertexNormals();
   return g;
 }
+
+/** Moves every vertex through `f`: sculpts volumes into a plain loft. */
+export function sculpt(g: BufferGeometry, f: (x: number, y: number, z: number) => V3) {
+  const p = g.attributes['position'];
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...f(p.getX(i), p.getY(i), p.getZ(i)));
+  g.computeVertexNormals();
+  return g;
+}
+/** Bust of the female torso, shared by the suit and the breastplates over it. */
+export const bust =
+  (amp: number) =>
+  (x: number, y: number, z: number): V3 => {
+    if (z <= 0) return [x, y, z];
+    const dy = (y - 0.298) / (y < 0.298 ? 0.05 : 0.085);
+    const k = Math.exp(-(((Math.abs(x) - 0.066) / 0.047) ** 2) - dy * dy);
+    return [x * (1 + 0.1 * k), y, z + amp * k];
+  };
 
 /** Hard edges. */
 export function facet(g: BufferGeometry): BufferGeometry {

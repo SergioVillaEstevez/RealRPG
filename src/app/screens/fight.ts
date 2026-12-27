@@ -76,12 +76,12 @@ const SEATS = [
 
       @if (h().windup > 0) {
         <div class="warn" [class.heavy]="h().heavy" [class.now]="h().windupLeft < 0.34">
-          <p class="head">{{ h().heavy ? 'Golpe brutal' : 'Va a atacar' }}</p>
+          <p class="impact">{{ h().heavy ? 'Golpe brutal' : 'Va a atacar' }}</p>
           <div class="bar"><i [style.transform]="'scaleX(' + (1 - h().windup) + ')'"></i></div>
         </div>
       }
       @if (banner(); as b) {
-        <p class="banner head" [style.color]="b.color">{{ b.text }}</p>
+        <p class="banner impact" [style.--c]="b.color">{{ b.text }}</p>
       }
 
       @if (allies.length) {
@@ -170,8 +170,13 @@ const SEATS = [
 
       @if (result(); as r) {
         <div class="end">
+          <i
+            class="rush"
+            [style.color]="r.win ? 'rgba(120,200,255,.42)' : 'rgba(255,70,100,.42)'"
+          ></i>
+          <span class="kanji" aria-hidden="true">{{ r.win ? '勝利' : '敗北' }}</span>
           <div class="win stack" role="dialog">
-            <h1 [style.color]="r.win ? 'var(--system)' : 'var(--blood)'">
+            <h1 [style.--violet]="r.win ? '#2a7dff' : '#d81f45'">
               {{ r.win ? (enc.kind === 'incursion' ? 'Grieta cerrada' : 'Victoria') : 'Has caído' }}
             </h1>
             @if (r.loot; as l) {
@@ -196,6 +201,22 @@ const SEATS = [
     </div>
   `,
   styles: `
+    .end {
+      isolation: isolate;
+      overflow: hidden;
+    }
+    .end .kanji {
+      top: 4%;
+      font-size: 9rem;
+      white-space: nowrap;
+      opacity: 0.35;
+    }
+    header h2 {
+      font: 400 1.1875rem/1.2 var(--impact);
+      transform: skewX(-8deg);
+      transform-origin: left bottom;
+      text-shadow: 2px 2px 0 #8c1230;
+    }
     .numbers,
     .hurt {
       position: absolute;
@@ -214,10 +235,9 @@ const SEATS = [
     }
     :host ::ng-deep .n {
       position: absolute;
-      font: 700 1.375rem/1 var(--head);
-      text-shadow:
-        0 2px 0 #000,
-        0 0 6px #000;
+      font: 400 1.25rem/1 var(--impact);
+      -webkit-text-stroke: 5px #07070f;
+      paint-order: stroke fill;
       animation: float 0.85s ease-out forwards;
     }
     :host ::ng-deep .n.crit {
@@ -299,10 +319,19 @@ const SEATS = [
       left: 0;
       right: 0;
       text-align: center;
-      font-size: 1.875rem;
-      text-shadow:
-        0 0 20px currentColor,
-        0 2px 4px #000;
+      font-size: 1.75rem;
+      line-height: 1.1;
+      padding: 14px 24px;
+      color: #fff;
+      -webkit-text-stroke: 6px #07070f;
+      paint-order: stroke fill;
+      background: linear-gradient(
+        90deg,
+        transparent,
+        color-mix(in srgb, var(--c) 78%, transparent) 25% 75%,
+        transparent
+      );
+      clip-path: polygon(0 22%, 100% 0, 100% 78%, 0 100%);
       pointer-events: none;
       animation: slam 0.25s;
     }
@@ -351,8 +380,8 @@ const SEATS = [
     .pad {
       margin-top: 12px;
       display: grid;
-      gap: 8px;
-      grid-template: 'p a b u' 66px 'd d h h' 82px / 0.62fr 1fr 1fr 1fr;
+      gap: 9px 3px;
+      grid-template: 'p a b u' 68px 'd d h h' 84px / 0.66fr 1fr 1fr 1fr;
     }
     .act {
       --c: var(--system);
@@ -363,9 +392,11 @@ const SEATS = [
       align-items: center;
       justify-content: center;
       gap: 4px;
-      padding: 4px;
-      border: 1px solid color-mix(in srgb, var(--c) 60%, transparent);
-      background: color-mix(in srgb, var(--c) 18%, #0b0d1c);
+      --k: 10px;
+      padding: 4px 12px;
+      background: var(--c);
+      clip-path: polygon(var(--k) 0, 100% 0, calc(100% - var(--k)) 100%, 0 100%);
+      isolation: isolate;
       color: var(--ink);
       font: 500 0.875rem/1.05 var(--head);
       touch-action: none;
@@ -373,12 +404,31 @@ const SEATS = [
     .act > * {
       position: relative;
     }
+    .act::before {
+      content: '';
+      position: absolute;
+      inset: 2.5px;
+      z-index: -1;
+      background:
+        linear-gradient(
+          112deg,
+          transparent 66%,
+          rgba(255, 255, 255, 0.13) 66.5% 76%,
+          transparent 76.5%
+        ),
+        linear-gradient(
+          180deg,
+          color-mix(in srgb, var(--c) 48%, #0b0d1c),
+          color-mix(in srgb, var(--c) 14%, #0b0d1c)
+        );
+      clip-path: polygon(calc(var(--k) - 1px) 0, 100% 0, calc(100% - var(--k) + 1px) 100%, 0 100%);
+    }
     .act:active:not(:disabled) {
       filter: brightness(1.5);
     }
     .act:disabled {
-      color: #8790b0;
-      border-color: #2c3352;
+      color: #98a2c6;
+      background: #333c66;
     }
     .act app-icon {
       color: var(--c);
@@ -410,11 +460,15 @@ const SEATS = [
     .dodge {
       grid-area: d;
       --c: #9fe0ff;
-      font-size: 1rem;
+      --k: 14px;
+      font-size: 1.0625rem;
+      font-weight: 700;
     }
     .dodge.urge {
-      background: #d9f4ff;
       color: #06101c;
+    }
+    .dodge.urge::before {
+      background: #fff;
     }
     .dodge.urge app-icon {
       color: #06101c;
@@ -422,9 +476,18 @@ const SEATS = [
     .hit {
       grid-area: h;
       --c: var(--blood);
-      font-size: 1.125rem;
-      font-weight: 700;
-      background: linear-gradient(160deg, #8e2238, #3c0f1f);
+      --k: 14px;
+      font: 400 1.1875rem/1.05 var(--impact);
+    }
+    .hit::before {
+      background:
+        linear-gradient(
+          112deg,
+          transparent 66%,
+          rgba(255, 255, 255, 0.28) 66.5% 74%,
+          transparent 74.5%
+        ),
+        linear-gradient(180deg, #ff5c78, #a8122f);
     }
     .hit app-icon {
       color: #fff;

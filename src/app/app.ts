@@ -15,17 +15,22 @@ import { Icon } from './ui/icon';
 
     @if (!bare()) {
       <nav>
-        <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }"
-          ><app-icon name="hunter" />Cazador</a
-        >
-        <a routerLink="/mapa" routerLinkActive="on"><app-icon name="map" [size]="26" />Mapa</a>
-        <a routerLink="/habilidades" routerLinkActive="on"
-          ><app-icon name="tree" />Habilidades
-          @if (game.skillPoints(); as n) {
-            <b class="dot num">{{ n }}</b>
-          }
-        </a>
-        <a routerLink="/equipo" routerLinkActive="on"><app-icon name="bag" />Equipo</a>
+        @for (t of tabs; track t.to) {
+          <a
+            [routerLink]="t.to"
+            routerLinkActive="on"
+            [routerLinkActiveOptions]="{ exact: t.to === '/' }"
+            [style.--c]="t.color"
+          >
+            <i class="slab"></i>
+            <span class="sign" aria-hidden="true">{{ t.kanji }}</span>
+            <span class="gem"><app-icon [name]="t.icon" [size]="28" /></span>
+            <span class="tag">{{ t.label }}</span>
+            @if (t.to === '/habilidades' && game.skillPoints()) {
+              <b class="dot num">{{ game.skillPoints() }}</b>
+            }
+          </a>
+        }
       </nav>
     }
 
@@ -38,9 +43,11 @@ import { Icon } from './ui/icon';
     @if (game.levelUp(); as l) {
       @if (!fighting()) {
         <div class="up" (click)="game.levelUp.set(null)">
+          <i class="rush"></i>
+          <span class="kanji" aria-hidden="true">覚醒</span>
           <div class="win stack" role="dialog" aria-label="Subida de nivel">
-            <p class="dim">Has subido al nivel</p>
-            <p class="big num">{{ l }}</p>
+            <p class="impact lead">¡Subes de nivel!</p>
+            <p class="big">{{ l }}</p>
             @if (newRank(); as r) {
               <p class="row" style="justify-content: center">
                 Nuevo rango <span class="rank" [style.--rc]="r.color">{{ r.name }}</span>
@@ -66,45 +73,134 @@ import { Icon } from './ui/icon';
       inset: auto 0 0;
       z-index: 20;
       height: var(--nav);
-      padding: 0 4px env(safe-area-inset-bottom);
+      padding: 0 6px env(safe-area-inset-bottom);
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      background: linear-gradient(180deg, rgba(10, 12, 28, 0.86), #07070f);
-      border-top: 1px solid var(--line);
+      gap: 2px;
+      isolation: isolate;
     }
-    nav a {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 3px;
-      color: var(--dim);
-      text-decoration: none;
-      font: 500 0.875rem/1 var(--head);
-      position: relative;
-    }
-    nav a.on {
-      color: var(--ink);
-    }
-    nav a.on::before {
+    /* Blade-shaped base, higher in the middle, with a lit edge. */
+    nav::before,
+    nav::after {
       content: '';
       position: absolute;
-      top: -1px;
-      width: 56px;
-      height: 2px;
-      background: var(--system);
+      inset: 12px 0 0;
+      z-index: -2;
+      background: linear-gradient(90deg, var(--violet), var(--system) 50%, var(--violet));
+      clip-path: polygon(0 12px, 22% 12px, 26% 0, 74% 0, 78% 12px, 100% 12px, 100% 100%, 0 100%);
+    }
+    nav::after {
+      inset: 14.5px 0 0;
+      background:
+        linear-gradient(180deg, transparent 40%, #090a16 90%),
+        radial-gradient(circle, rgba(130, 160, 255, 0.2) 1.1px, transparent 1.5px) 0 0 / 7px 7px,
+        linear-gradient(180deg, #1b2350, #0b0d1e);
+    }
+    nav a {
+      position: relative;
+      display: grid;
+      justify-items: center;
+      align-content: end;
+      padding-bottom: 8px;
+      color: #b4bfe4;
+      text-decoration: none;
+      -webkit-user-drag: none;
+    }
+    .slab {
+      position: absolute;
+      inset: 14px -2px 0;
+      z-index: -1;
+      background: linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--c) 75%, transparent),
+        transparent
+      );
+      clip-path: polygon(20% 0, 100% 0, 80% 100%, 0 100%);
+      transform: scaleY(0);
+      transform-origin: bottom;
+      transition: transform 0.22s cubic-bezier(0.2, 1, 0.3, 1);
+    }
+    .sign {
+      position: absolute;
+      left: 50%;
+      bottom: 2px;
+      margin-left: -0.5em;
+      font: 400 4.25rem/1 var(--impact);
+      z-index: -1;
+      color: #fff;
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    .gem {
+      position: relative;
+      isolation: isolate;
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 40px;
+      transition: transform 0.25s cubic-bezier(0.3, 1.7, 0.5, 1);
+    }
+    .gem::before,
+    .gem::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 38px;
+      height: 38px;
+      margin: -19px;
+      z-index: -1;
+      rotate: 45deg;
+      scale: 0;
+      background: linear-gradient(135deg, #fff, var(--c) 45%);
+      transition: scale 0.25s cubic-bezier(0.3, 1.7, 0.5, 1);
+    }
+    .gem::before {
+      z-index: -2;
+      background: #05060f;
+      box-shadow: 0 0 18px var(--c);
+    }
+    .tag {
+      font: 700 0.8125rem/1.1 var(--head);
+    }
+    .on {
+      color: #fff;
+    }
+    .on .slab {
+      transform: none;
+    }
+    .on .sign {
+      opacity: 0.2;
+    }
+    .on .gem {
+      color: #07070f;
+      transform: translateY(-11px);
+    }
+    .on .gem::after {
+      scale: 1;
+    }
+    .on .gem::before {
+      scale: 1.2;
+    }
+    nav a:active .gem {
+      transform: translateY(-5px) scale(0.92);
     }
     .dot {
       position: absolute;
-      top: 6px;
+      top: 13px;
       left: calc(50% + 12px);
-      min-width: 18px;
-      padding: 3px 4px;
+      min-width: 22px;
+      padding: 4px 6px;
       text-align: center;
       background: var(--gold);
       color: #211603;
-      font-size: 0.75rem;
+      font-size: 0.8125rem;
       line-height: 1;
+      clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+    }
+    .on .dot {
+      top: 2px;
+      left: calc(50% + 18px);
     }
     .toast {
       position: absolute;
@@ -114,9 +210,9 @@ import { Icon } from './ui/icon';
       top: calc(76px + env(safe-area-inset-top));
       margin: auto;
       width: fit-content;
-      padding: 10px 18px;
-      background: rgba(8, 10, 24, 0.95);
-      border: 1px solid var(--line);
+      padding: 12px 26px;
+      background: linear-gradient(90deg, #1c2660, #0b0d1e);
+      clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
       text-align: center;
       animation: rise 0.2s;
       pointer-events: none;
@@ -137,12 +233,36 @@ import { Icon } from './ui/icon';
       padding: 26px 22px;
       animation: open 0.35s cubic-bezier(0.2, 1, 0.3, 1);
     }
+    .up {
+      isolation: isolate;
+      overflow: hidden;
+    }
+    .up .rush {
+      color: rgba(140, 200, 255, 0.4);
+      animation: burst 0.5s cubic-bezier(0.1, 1, 0.3, 1);
+    }
+    .up .kanji {
+      top: 6%;
+      font-size: 9rem;
+      white-space: nowrap;
+    }
+    .lead {
+      font-size: 1.375rem;
+      transform: skewX(-8deg);
+    }
     .big {
-      font-size: 5rem;
-      line-height: 1;
-      font-weight: 700;
-      color: var(--system);
-      text-shadow: 0 0 26px rgba(88, 199, 255, 0.6);
+      font: 400 5.5rem/1 var(--impact);
+      transform: skewX(-8deg);
+      color: #fff;
+      text-shadow:
+        4px 4px 0 #2a7dff,
+        0 0 30px var(--system);
+    }
+    @keyframes burst {
+      from {
+        transform: scale(2.2);
+        opacity: 0;
+      }
     }
     @keyframes open {
       from {
@@ -156,6 +276,12 @@ export class App {
   protected readonly game = inject(GameService);
   private readonly geo = inject(GeoService);
   private readonly router = inject(Router);
+  protected readonly tabs = [
+    { to: '/', label: 'Cazador', icon: 'hunter', kanji: '狩', color: '#58c7ff' },
+    { to: '/mapa', label: 'Mapa', icon: 'map', kanji: '地', color: '#4fe08f' },
+    { to: '/habilidades', label: 'Habilidades', icon: 'tree', kanji: '技', color: '#a07bff' },
+    { to: '/equipo', label: 'Equipo', icon: 'bag', kanji: '装', color: '#ffb84d' },
+  ];
   protected readonly bare = signal(true);
   protected readonly fighting = signal(false);
   protected readonly newRank = computed(() => {

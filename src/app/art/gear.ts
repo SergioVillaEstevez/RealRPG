@@ -1,7 +1,7 @@
 import { ELEMENTS, ElementId, elementOf } from '../core/elements';
 import { BoxGeometry, OctahedronGeometry, SphereGeometry, TorusGeometry } from 'three';
 import { ClassId, Item, Slot } from '../core/models';
-import { facet, loft, lock, Paint, Rig, sheet, spike, V3 } from './kit';
+import { bust, facet, loft, lock, Paint, Rig, sculpt, sheet, spike, V3 } from './kit';
 
 export interface Palette {
   plate: string;
@@ -29,7 +29,7 @@ export const paletteOf = (item: Item): Palette => {
 };
 
 /* ---------- armour ---------- */
-export function addArmor(rig: Rig, item: Item) {
+export function addArmor(rig: Rig, item: Item, slim = false) {
   const c = paletteOf(item);
   const r = item.rank;
   const v = item.variant % 3;
@@ -37,41 +37,78 @@ export function addArmor(rig: Rig, item: Item) {
     case 'pecho': {
       rig.add(
         'torso',
-        facet(
-          loft(
-            [
-              [0.02, 0.138, 0.104],
-              [0.14, 0.142, 0.112],
-              [0.3, 0.182, 0.138, 0.008],
-              [0.42, 0.19, 0.12],
-              [0.5, 0.12, 0.088],
-            ],
-            10,
-            1,
-            0.12,
-          ),
-        ),
+        slim
+          ? facet(
+              sculpt(
+                loft(
+                  [
+                    [0.0, 0.126, 0.1],
+                    [0.1, 0.104, 0.088],
+                    [0.2, 0.122, 0.1, 0.004],
+                    [0.31, 0.158, 0.116, 0.006],
+                    [0.42, 0.168, 0.104],
+                    [0.5, 0.104, 0.08],
+                  ],
+                  22,
+                  3,
+                ),
+                bust(0.084),
+              ),
+            )
+          : facet(
+              loft(
+                [
+                  [0.02, 0.138, 0.104],
+                  [0.14, 0.142, 0.112],
+                  [0.3, 0.182, 0.138, 0.008],
+                  [0.42, 0.19, 0.12],
+                  [0.5, 0.12, 0.088],
+                ],
+                10,
+                1,
+                0.12,
+              ),
+            ),
         M(c.plate, r ? 1 : 0.3),
       );
       // Breast plates and sternum line.
-      rig.pair(
-        'torso',
-        facet(
-          loft(
+      if (slim) {
+        // Trim following the lower edge of each cup.
+        rig.pair(
+          'torso',
+          lock(
             [
-              [0.19, 0.03, 0.014],
-              [0.25, 0.08, 0.045],
-              [0.36, 0.088, 0.05],
-              [0.44, 0.05, 0.02],
+              [0.0, 0.246, 0.118],
+              [0.066, 0.232, 0.146],
+              [0.14, 0.262, 0.066],
             ],
-            6,
-            1,
-            0.1,
+            0.009,
+            0.007,
+            8,
+            4,
+            0.6,
           ),
-        ),
-        M(c.plate, r ? 1 : 0.4),
-        { p: [0.084, 0, 0.112], r: [-0.06, 0.22, 0.06] },
-      );
+          r >= 2 ? M(c.trim) : M(c.dark, 0.6),
+        );
+      } else
+        rig.pair(
+          'torso',
+          facet(
+            loft(
+              [
+                [0.19, 0.03, 0.014],
+                [0.25, 0.08, 0.045],
+                [0.36, 0.088, 0.05],
+                [0.44, 0.05, 0.02],
+              ],
+              6,
+              1,
+              0.1,
+            ),
+          ),
+          M(c.plate, r ? 1 : 0.4),
+          { p: [0.084, 0, 0.112], r: [-0.06, 0.22, 0.06] },
+        );
       if (r >= 1)
         rig.add(
           'torso',
@@ -87,21 +124,27 @@ export function addArmor(rig: Rig, item: Item) {
             ),
           ),
           M(c.trim),
-          { p: [0, 0, 0.142] },
+          slim ? { p: [0, 0, 0.108], s: [0.7, 1, 1] } : { p: [0, 0, 0.142] },
         );
       if (r >= 2) {
         rig.add('torso', facet(new OctahedronGeometry(0.03)), G(c.glow), {
-          p: [0, 0.33, 0.168],
+          p: slim ? [0, 0.375, 0.128] : [0, 0.33, 0.168],
           s: [0.8, 1.4, 0.5],
         });
         rig.pair(
           'torso',
           lock(
-            [
-              [0.02, 0.3, 0.17],
-              [0.09, 0.25, 0.165],
-              [0.15, 0.12, 0.1],
-            ],
+            slim
+              ? [
+                  [0.012, 0.21, 0.108],
+                  [0.055, 0.16, 0.1],
+                  [0.1, 0.07, 0.062],
+                ]
+              : [
+                  [0.02, 0.3, 0.17],
+                  [0.09, 0.25, 0.165],
+                  [0.15, 0.12, 0.1],
+                ],
             0.007,
             0.006,
           ),
@@ -124,7 +167,9 @@ export function addArmor(rig: Rig, item: Item) {
             ),
           ),
           M(i % 2 ? c.plate : c.dark, r ? 0.9 : 0.2),
-          { p: [0, 0.18 - i * 0.065, 0.088] },
+          slim
+            ? { p: [0, 0.17 - i * 0.062, 0.07 + i * 0.006], s: [0.72, 1, 0.9] }
+            : { p: [0, 0.18 - i * 0.065, 0.088] },
         );
       // Pauldrons: more layers and more spikes with rank.
       for (const side of [1, -1]) {
@@ -150,7 +195,7 @@ export function addArmor(rig: Rig, item: Item) {
             {
               p: [0.028, 0.045 - i * 0.055, 0],
               r: [0, 0, -0.35 + i * 0.12],
-              s: (1 - i * 0.12) * (1 + r * 0.045),
+              s: (1 - i * 0.12) * (1 + r * 0.045) * (slim ? 0.8 : 1),
             },
             side < 0,
           );
@@ -199,7 +244,10 @@ export function addArmor(rig: Rig, item: Item) {
             ),
           ),
           M(i % 2 ? c.dark : c.plate, r ? 1 : 0.2),
-          { p: [Math.sin(a) * 0.148, 0.02, Math.cos(a) * 0.115], r: [0, a, 0] },
+          {
+            p: [Math.sin(a) * (slim ? 0.166 : 0.148), 0.02, Math.cos(a) * 0.115],
+            r: slim ? [-0.12 * Math.cos(a), a, 0.2 * Math.sin(a)] : [0, a, 0],
+          },
         );
       }
       rig.add(
