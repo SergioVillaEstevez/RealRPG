@@ -320,7 +320,7 @@ export class Stage {
         depthWrite: false,
         blending: AdditiveBlending,
         uniforms: { c: { value: col3.color }, map: { value: dot() } },
-        vertexShader: `attribute float seed; varying float a; void main(){ vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m; gl_PointSize=(14.+seed*34.)/-m.z*2.; a=(.35+seed*.65)*smoothstep(0.,.4,position.y)*smoothstep(3.4,2.,position.y); }`,
+        vertexShader: `attribute float seed; varying float a; void main(){ vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m; gl_PointSize=(14.+seed*34.)/-m.z*2.; a=(.35+seed*.65)*smoothstep(0.,.4,position.y)*smoothstep(3.4,2.,position.y)*smoothstep(1.2,3.,-m.z); }`,
         fragmentShader: `uniform vec3 c; uniform sampler2D map; varying float a; void main(){ float t=texture2D(map,gl_PointCoord).a; gl_FragColor=vec4(c*1.7+.15,t*a*.75); }`,
       }),
     );

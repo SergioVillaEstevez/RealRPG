@@ -24,6 +24,12 @@ export const routes: Routes = [
     loadComponent: () => import('./screens/create').then((m) => m.Create),
   },
   {
+    path: 'aspecto',
+    canActivate: [hasHero],
+    data: { bare: true, edit: true },
+    loadComponent: () => import('./screens/create').then((m) => m.Create),
+  },
+  {
     path: 'mapa',
     canActivate: [hasHero],
     loadComponent: () => import('./screens/map').then((m) => m.WorldMap),
@@ -32,6 +38,11 @@ export const routes: Routes = [
     path: 'equipo',
     canActivate: [hasHero],
     loadComponent: () => import('./screens/gear').then((m) => m.Gear),
+  },
+  {
+    path: 'habilidades',
+    canActivate: [hasHero],
+    loadComponent: () => import('./screens/skills').then((m) => m.Skills),
   },
   {
     path: 'tienda',

@@ -11,12 +11,36 @@ import {
   xpNeeded,
 } from './rules';
 import { Rng } from './rng';
+import { ElementId, ELEMENT_IDS, elementOf } from './elements';
+import {
+  bonusOf,
+  canLearn,
+  equippedSkills,
+  freePoints,
+  Kit,
+  kitOf,
+  knownSkills,
+  Learned,
+  TREES,
+} from './skills';
 import { distance, offset } from './geo';
 import { shopsAround, spotsAround, zoneAt } from './world';
 
 const TOWN = { lat: 40.4169, lng: -3.7035 };
 
-function build(cls: ClassId, level: number, rank: number) {
+/** Spends every point the way a person would: main branch first, then the next. */
+function train(cls: ClassId, level: number, first = 0): Learned {
+  const l: Learned = {};
+  for (;;) {
+    const node = [0, 1, 2]
+      .flatMap((i) => TREES[cls][(i + first) % 3].nodes)
+      .find((n) => canLearn(cls, level, n, l));
+    if (!node) return l;
+    l[node.id] = (l[node.id] ?? 0) + 1;
+  }
+}
+
+function build(cls: ClassId, level: number, rank: number, learned: Learned = {}) {
   const def = CLASS_LIST.find((c) => c.id === cls)!;
   const stats = { ...def.base };
   const pts = (level - 1) * 3;
@@ -33,7 +57,7 @@ function build(cls: ClassId, level: number, rank: number) {
           casco: { ...rollItem(rng, level, cls, 0, 'casco'), rank: rank as 0 },
           botas: { ...rollItem(rng, level, cls, 0, 'botas'), rank: rank as 0 },
         };
-  return { cls, ...derive(cls, level, stats, equip) };
+  return { cls, ...derive(cls, level, stats, equip, bonusOf(cls, learned)) };
 }
 
 /** Plays like a person: mashes attack, uses skills, dodges with the given reliability. */
@@ -44,15 +68,20 @@ function play(
   rank: number,
   dodge: number,
   allies: ClassId[] = [],
+  branch = 0,
+  element?: ElementId,
 ) {
+  const learned = train(cls, level, branch);
+  const kit: Kit = { ...kitOf({ hero: { cls }, equip: {}, skills: learned }), element };
   const c = new Combat(
     enc,
     cls,
-    build(cls, level, rank),
+    build(cls, level, rank, learned),
     level,
     1,
     allies.map((a) => build(a, level, rank)),
     3,
+    kit,
   );
   const rng = new Rng(enc.seed + 7);
   let decided = false;
@@ -132,6 +161,54 @@ describe('combat balance', () => {
       expect(n).toBeGreaterThan(1.5);
       expect(n).toBeLessThan(45);
     }
+  });
+});
+
+describe('skill tree', () => {
+  it('gives one point per level and can be finished', () => {
+    for (const c of CLASS_LIST) {
+      expect(freePoints(c.id, 1, {})).toBe(1);
+      const full = train(c.id, 60);
+      expect(freePoints(c.id, 60, full)).toBe(15);
+      expect(knownSkills(c.id, full).length).toBe(5);
+    }
+  });
+  it('keeps higher tiers closed and ignores unknown nodes', () => {
+    const key = TREES.mago[0].nodes.find((n) => n.kind === 'maestria')!;
+    expect(canLearn('mago', 50, key, {})).toBe(false);
+    expect(bonusOf('mago', { nada: 9, 'mago-0-a': 99 }).atk).toBeCloseTo(0.12);
+  });
+  it('never equips the same skill twice', () => {
+    const l = train('tanque', 50);
+    const [a, b] = equippedSkills('tanque', l, ['base-1', 'base-1']);
+    expect(a.id).not.toBe(b.id);
+  });
+});
+
+describe('elements', () => {
+  it('every weapon has one but the starter', () => {
+    expect(elementOf(starterGear('mago').arma)).toBeUndefined();
+    const rng = new Rng(1);
+    const seen = new Set(
+      Array.from({ length: 80 }, () => elementOf(rollItem(rng, 5, 'mago', 0, 'arma'))),
+    );
+    expect([...seen].sort()).toEqual([...ELEMENT_IDS].sort());
+  });
+  it('are worth having, none far above the rest, and weaknesses matter', () => {
+    const mean = (e?: ElementId, id: 'goblin' | 'dragon' = 'dragon') =>
+      Array.from({ length: 60 }, (_, i) => {
+        const enc = { ...single(20, i * 31 + 2), foes: [monsterFoe(id, 20)] };
+        enc.foes[0].hp *= 3;
+        return play(enc, 'guerrero', 20, 2, 0.95, [], 0, e).time;
+      }).reduce((a, n) => a + n, 0) / 60;
+    const none = mean();
+    const times = (['hielo', 'rayo', 'veneno', 'luz'] as const).map((e) => mean(e));
+    console.log('elements', none.toFixed(1), times.map((t) => t.toFixed(1)).join(' '));
+    for (const t of times) {
+      expect(t).toBeLessThan(none * 1.04);
+      expect(t).toBeGreaterThan(none * 0.7);
+    }
+    expect(mean('rayo', 'goblin')).toBeLessThan(mean('rayo') * 0.9);
   });
 });
 

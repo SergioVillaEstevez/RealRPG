@@ -19,6 +19,12 @@ import { Icon } from './ui/icon';
           ><app-icon name="hunter" />Cazador</a
         >
         <a routerLink="/mapa" routerLinkActive="on"><app-icon name="map" [size]="26" />Mapa</a>
+        <a routerLink="/habilidades" routerLinkActive="on"
+          ><app-icon name="tree" />Habilidades
+          @if (game.skillPoints(); as n) {
+            <b class="dot num">{{ n }}</b>
+          }
+        </a>
         <a routerLink="/equipo" routerLinkActive="on"><app-icon name="bag" />Equipo</a>
       </nav>
     }
@@ -40,9 +46,13 @@ import { Icon } from './ui/icon';
                 Nuevo rango <span class="rank" [style.--rc]="r.color">{{ r.name }}</span>
               </p>
             }
-            <p>Tienes {{ game.save()?.points }} puntos para mejorar tus atributos.</p>
+            <p>
+              Tienes {{ game.save()?.points }} puntos de atributos y {{ game.skillPoints() }} de
+              habilidad.
+            </p>
+            <button class="btn gold block" routerLink="/habilidades">Árbol de habilidades</button>
             <button class="btn block" routerLink="/" [queryParams]="{ ver: 'atributos' }">
-              Repartir puntos
+              Repartir atributos
             </button>
             <button class="btn ghost block">Seguir</button>
           </div>
@@ -56,9 +66,9 @@ import { Icon } from './ui/icon';
       inset: auto 0 0;
       z-index: 20;
       height: var(--nav);
-      padding: 0 12px env(safe-area-inset-bottom);
+      padding: 0 4px env(safe-area-inset-bottom);
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       background: linear-gradient(180deg, rgba(10, 12, 28, 0.86), #07070f);
       border-top: 1px solid var(--line);
     }
@@ -83,6 +93,18 @@ import { Icon } from './ui/icon';
       width: 56px;
       height: 2px;
       background: var(--system);
+    }
+    .dot {
+      position: absolute;
+      top: 6px;
+      left: calc(50% + 12px);
+      min-width: 18px;
+      padding: 3px 4px;
+      text-align: center;
+      background: var(--gold);
+      color: #211603;
+      font-size: 0.75rem;
+      line-height: 1;
     }
     .toast {
       position: absolute;

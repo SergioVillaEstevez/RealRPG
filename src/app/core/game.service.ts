@@ -1,8 +1,10 @@
 import { computed, effect, Injectable, signal } from '@angular/core';
 import { CLASSES } from './data';
-import { Daily, Encounter, Hero, Item, Loot, Save, Slot, Spot, StatId } from './models';
+import { Daily, Encounter, Hero, Item, Look, Loot, Save, Slot, Spot, StatId } from './models';
 import {
   derive,
+  infuseCost,
+  respecCost,
   dismantleValue,
   forgeCost,
   hunterRank,
@@ -16,6 +18,8 @@ import {
   xpNeeded,
   ZoneId,
 } from './rules';
+import { ElementId, elementOf } from './elements';
+import { bonusOf, canLearn, cleanLearned, equippedSkills, freePoints, TREES } from './skills';
 import { randomSeed, Rng } from './rng';
 
 const KEY = 'realrpg.save';
@@ -69,7 +73,7 @@ export class GameService {
 
   readonly derived = computed(() => {
     const s = this.save();
-    return s ? derive(s.hero.cls, s.level, s.stats, s.equip) : null;
+    return s ? derive(s.hero.cls, s.level, s.stats, s.equip, bonusOf(s.hero.cls, s.skills)) : null;
   });
   readonly rank = computed(() => hunterRank(this.save()?.level ?? 1));
   readonly xpNeed = computed(() => xpNeeded(this.save()?.level ?? 1));
@@ -106,6 +110,10 @@ export class GameService {
       daily: freshDaily(),
       totals: { walk: 0, wins: 0, raids: 0, chests: 0 },
     });
+  }
+
+  setLook(look: Look) {
+    this.patch((s) => ({ hero: { ...s.hero, look } }));
   }
 
   restore(text: string): boolean {
@@ -148,6 +156,40 @@ export class GameService {
     this.patch((s) =>
       s.points > 0 ? { points: s.points - 1, stats: { ...s.stats, [id]: s.stats[id] + 1 } } : {},
     );
+  }
+
+  /* ---------- skill tree ---------- */
+  readonly learned = computed(() => {
+    const s = this.save();
+    return s ? cleanLearned(s.hero.cls, s.skills) : {};
+  });
+  readonly skillPoints = computed(() => {
+    const s = this.save();
+    return s ? freePoints(s.hero.cls, s.level, s.skills) : 0;
+  });
+  learn(id: string): boolean {
+    const s = this.save();
+    const node = s && TREES[s.hero.cls].flatMap((b) => b.nodes).find((n) => n.id === id);
+    const l = this.learned();
+    if (!s || !node || !canLearn(s.hero.cls, s.level, node, l)) return false;
+    this.patch(() => ({ skills: { ...l, [id]: (l[id] ?? 0) + 1 } }));
+    return true;
+  }
+  /** Gives every point back. */
+  respec() {
+    this.patch((s) => {
+      const gold = respecCost(s.level);
+      return s.gold >= gold ? { gold: s.gold - gold, skills: {}, loadout: undefined } : {};
+    });
+  }
+  /** Puts a skill in a button; if it was in the other one, they swap. */
+  setSkill(slot: 0 | 1, id: string) {
+    this.patch((s) => {
+      const now = equippedSkills(s.hero.cls, s.skills, s.loadout).map((k) => k.id);
+      if (now[1 - slot] === id) now[1 - slot] = now[slot];
+      now[slot] = id;
+      return { loadout: now };
+    });
   }
 
   /** Adds loot and returns whatever was turned into essence because the bag was full. */
@@ -296,6 +338,20 @@ export class GameService {
       equip: v.equip[item.slot]?.id === item.id ? { ...v.equip, [item.slot]: better } : v.equip,
     }));
     return ok ? 'ok' : 'fail';
+  }
+  infuse(item: Item, element: ElementId): boolean {
+    const s = this.save();
+    const cost = infuseCost(item);
+    if (!s || item.slot !== 'arma' || elementOf(item) === element) return false;
+    if (s.gold < cost.gold || s.essence < cost.essence) return false;
+    const next = { ...item, element };
+    this.patch((v) => ({
+      gold: v.gold - cost.gold,
+      essence: v.essence - cost.essence,
+      bag: v.bag.map((i) => (i.id === item.id ? next : i)),
+      equip: v.equip.arma?.id === item.id ? { ...v.equip, arma: next } : v.equip,
+    }));
+    return true;
   }
   forge(slot: Slot): Item | null {
     const s = this.save();

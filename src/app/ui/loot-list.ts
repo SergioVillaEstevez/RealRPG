@@ -1,6 +1,7 @@
 import { Component, input } from '@angular/core';
 import { RANK_COLORS } from '../core/data';
-import { Loot } from '../core/models';
+import { ELEMENTS, elementOf } from '../core/elements';
+import { Item, Loot } from '../core/models';
 import { Icon } from './icon';
 import { ItemTile } from './item-tile';
 
@@ -25,7 +26,12 @@ import { ItemTile } from './item-tile';
         <app-item-tile [item]="i" />
         <div class="grow">
           <h3 [style.color]="colors[i.rank]">{{ i.name }}</h3>
-          <p class="dim small">Nivel {{ i.level }}</p>
+          <p class="dim small">
+            Nivel {{ i.level }}
+            @if (element(i); as e) {
+              · <span [style.color]="e.color">{{ e.name }}</span>
+            }
+          </p>
         </div>
       </div>
     }
@@ -58,4 +64,8 @@ import { ItemTile } from './item-tile';
 export class LootList {
   readonly loot = input.required<Loot>();
   protected readonly colors = RANK_COLORS;
+  protected element(i: Item) {
+    const e = elementOf(i);
+    return e && ELEMENTS[e];
+  }
 }

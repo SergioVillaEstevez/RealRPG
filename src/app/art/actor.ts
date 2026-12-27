@@ -18,6 +18,7 @@ export class Actor {
   private t = 0;
   private time = Math.random() * 10;
   private flash = 0;
+  private blink = 1.5;
   private fall = 0;
   private readonly at: V3 = [0, 0, 0];
 
@@ -61,6 +62,10 @@ export class Actor {
     u.uWind.value += (this.walking * 0.7 - u.uWind.value) * Math.min(1, dt * 4);
     this.flash = Math.max(0, this.flash - dt * 5);
     u.uFlash.value = this.flash;
+    // Blink now and then, and wince when hit.
+    this.blink -= dt;
+    if (this.blink < -0.12) this.blink = 2 + Math.random() * 3.5;
+    u.uBlink.value = this.blink < 0 || this.flash > 0.1 || this.dead ? 1 : 0;
 
     let pose: Pose = { ...this.idle };
     let speed = 7;

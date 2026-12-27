@@ -1,10 +1,46 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
-import { CLASS_LIST, CLASSES, STATS } from '../core/data';
+import { ActivatedRoute, Router } from '@angular/router';
+import { EYE_SHAPES, FRINGES, HAIR_STYLES, MOUTH_SHAPES, NOSE_SHAPES } from '../art/head';
+import { CLASS_LIST, CLASSES, className, STATS } from '../core/data';
 import { GameService } from '../core/game.service';
 import { ClassId, Hero, Look } from '../core/models';
-import { AURAS, HAIR_COLORS, SKINS, starterGear } from '../core/rules';
+import { AURAS, EYES, HAIR_COLORS, HAIR_FOR, SKINS, starterGear } from '../core/rules';
+import { TREES } from '../core/skills';
 import { HunterView } from '../ui/hunter-view';
+
+type RowKey =
+  | 'eyeShape'
+  | 'eyes'
+  | 'nose'
+  | 'mouth'
+  | 'skin'
+  | 'hair'
+  | 'fringe'
+  | 'hairColor'
+  | 'hairTip'
+  | 'aura';
+interface Row {
+  key: RowKey;
+  label: string;
+  names?: readonly string[];
+  colors?: readonly string[];
+}
+const ROWS: Record<'cara' | 'pelo', Row[]> = {
+  cara: [
+    { key: 'eyeShape', label: 'Ojos', names: EYE_SHAPES.map((e) => e.name) },
+    { key: 'eyes', label: 'Iris', colors: EYES },
+    { key: 'nose', label: 'Nariz', names: NOSE_SHAPES.map((n) => n.name) },
+    { key: 'mouth', label: 'Boca', names: MOUTH_SHAPES },
+    { key: 'skin', label: 'Piel', colors: SKINS },
+  ],
+  pelo: [
+    { key: 'hair', label: 'Peinado', names: HAIR_STYLES },
+    { key: 'fringe', label: 'Flequillo', names: FRINGES },
+    { key: 'hairColor', label: 'Pelo', colors: HAIR_COLORS },
+    { key: 'hairTip', label: 'Puntas', colors: HAIR_COLORS },
+    { key: 'aura', label: 'Aura', colors: AURAS },
+  ],
+};
 
 @Component({
   selector: 'app-create',
@@ -14,8 +50,8 @@ import { HunterView } from '../ui/hunter-view';
       <app-hunter-view
         [hero]="hero()"
         [equip]="gear()"
-        [distance]="step() === 1 ? 4.2 : 7.6"
-        [aim]="step() === 1 ? 1.05 : 0.45"
+        [distance]="step() === 1 ? (tab() === 'cara' ? 2.9 : 3.3) : 7.6"
+        [aim]="step() === 1 ? (tab() === 'cara' ? 1.3 : 1.27) : 0.35"
       />
       <header>
         @if (step() === 0) {
@@ -33,6 +69,18 @@ import { HunterView } from '../ui/hunter-view';
       <section class="win stack">
         @switch (step()) {
           @case (0) {
+            <div class="sex">
+              @for (b of bodies; track b) {
+                <button
+                  class="chip"
+                  [class.on]="look().body === b"
+                  (click)="body(b)"
+                  [attr.aria-pressed]="look().body === b"
+                >
+                  {{ b === 'a' ? 'Chico' : 'Chica' }}
+                </button>
+              }
+            </div>
             <div class="classes">
               @for (c of classes; track c.id) {
                 <button
@@ -40,15 +88,13 @@ import { HunterView } from '../ui/hunter-view';
                   (click)="cls.set(c.id)"
                   [attr.aria-pressed]="cls() === c.id"
                 >
-                  {{ c.name }}
+                  {{ label(c.id, look().body) }}
                 </button>
               }
             </div>
             <div class="info">
               <p>{{ def().text }}</p>
-              <p class="dim small">
-                Arma: {{ def().weapon }}. Habilidad: {{ def().skills[0].name }}
-              </p>
+              <p class="dim small">Arma: {{ def().weapon }}. Ramas: {{ branches() }}</p>
               <div class="stats">
                 @for (s of stats; track s.id) {
                   <span class="small">{{ s.label }}</span>
@@ -60,36 +106,76 @@ import { HunterView } from '../ui/hunter-view';
             </div>
           }
           @case (1) {
-            <div class="pick">
-              <span>Cuerpo</span>
+            <div class="sex">
               @for (b of bodies; track b) {
-                <button class="chip" [class.on]="look().body === b" (click)="set({ body: b })">
-                  {{ b === 'a' ? 'Ancho' : 'Esbelto' }}
+                <button
+                  class="chip"
+                  [class.on]="look().body === b"
+                  (click)="body(b)"
+                  [attr.aria-pressed]="look().body === b"
+                >
+                  {{ b === 'a' ? 'Chico' : 'Chica' }}
                 </button>
               }
             </div>
-            <div class="pick">
-              <span>Peinado</span>
-              @for (h of hairs; track h; let i = $index) {
-                <button class="chip" [class.on]="look().hair === i" (click)="set({ hair: i })">
-                  {{ h }}
-                </button>
+            <div class="tabs">
+              @for (t of tabs; track t.id) {
+                <button [class.on]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+              }
+              <button (click)="random()">Al azar</button>
+            </div>
+            <div class="rows">
+              @for (row of rows(); track row.key) {
+                <div class="pick">
+                  <span>{{ row.label }}</span>
+                  @if (row.names) {
+                    @for (n of row.names; track n; let i = $index) {
+                      <button
+                        class="chip"
+                        [class.on]="value(row.key) === i"
+                        (click)="put(row.key, i)"
+                        [attr.aria-pressed]="value(row.key) === i"
+                      >
+                        {{ n }}
+                      </button>
+                    }
+                  } @else {
+                    @if (row.key === 'hairTip') {
+                      <button
+                        class="chip"
+                        [class.on]="!look().hairTip"
+                        (click)="set({ hairTip: undefined })"
+                      >
+                        Igual
+                      </button>
+                    }
+                    @if (row.key !== 'skin') {
+                      <label
+                        class="dot any"
+                        [class.on]="custom(row)"
+                        [style.--v]="custom(row) || 'transparent'"
+                      >
+                        <input
+                          type="color"
+                          [value]="look()[row.key] ?? '#ffffff'"
+                          (change)="put(row.key, $any($event.target).value)"
+                          [attr.aria-label]="row.label + ', otro color'"
+                        />
+                      </label>
+                    }
+                    @for (c of row.colors; track c; let i = $index) {
+                      <button
+                        class="dot"
+                        [class.on]="look()[row.key] === c"
+                        [style.background]="c"
+                        (click)="put(row.key, c)"
+                        [attr.aria-label]="row.label + ' ' + (i + 1)"
+                      ></button>
+                    }
+                  }
+                </div>
               }
             </div>
-            @for (row of swatches; track row.key) {
-              <div class="pick">
-                <span>{{ row.label }}</span>
-                @for (c of row.colors; track c; let i = $index) {
-                  <button
-                    class="dot"
-                    [class.on]="look()[row.key] === c"
-                    [style.background]="c"
-                    (click)="paint(row.key, c)"
-                    [attr.aria-label]="row.label + ' ' + (i + 1)"
-                  ></button>
-                }
-              </div>
-            }
           }
           @case (2) {
             <input
@@ -104,11 +190,13 @@ import { HunterView } from '../ui/hunter-view';
           }
         }
         <div class="row">
-          @if (step()) {
+          @if (edit) {
+            <button class="btn ghost" (click)="router.navigateByUrl('/')">Cancelar</button>
+          } @else if (step()) {
             <button class="btn ghost" (click)="step.set(step() - 1)">Atrás</button>
           }
           <button class="btn grow" [disabled]="step() === 2 && !name().trim()" (click)="next()">
-            {{ step() === 2 ? 'Empezar' : 'Continuar' }}
+            {{ edit ? 'Guardar' : step() === 2 ? 'Empezar' : 'Continuar' }}
           </button>
         </div>
       </section>
@@ -146,6 +234,31 @@ import { HunterView } from '../ui/hunter-view';
       color: #06101c;
       border-color: var(--system);
     }
+    .sex {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      border-bottom: 1px solid var(--line);
+    }
+    .tabs button {
+      min-height: 44px;
+      font: 500 1rem var(--head);
+      color: var(--dim);
+    }
+    .tabs .on {
+      color: var(--ink);
+      box-shadow: inset 0 -2px var(--system);
+    }
+    .rows {
+      display: grid;
+      gap: 8px;
+      align-content: start;
+      min-height: 252px;
+    }
     .info {
       min-height: 158px;
     }
@@ -169,7 +282,14 @@ import { HunterView } from '../ui/hunter-view';
       padding: 3px 16px 3px 0;
     }
     .pick > span {
-      flex: 0 0 62px;
+      flex: 0 0 66px;
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      align-self: stretch;
+      display: grid;
+      align-items: center;
+      background: #0e122a;
       color: var(--dim);
       font-size: 0.875rem;
     }
@@ -182,6 +302,22 @@ import { HunterView } from '../ui/hunter-view';
       flex: 0 0 36px;
       height: 36px;
       border: 2px solid rgba(255, 255, 255, 0.22);
+    }
+    .any {
+      position: relative;
+      background:
+        linear-gradient(var(--v), var(--v)),
+        conic-gradient(#ff4766, #ffb13d, #3dffa8, #3fb6ff, #7a5cff, #ff6bd6, #ff4766);
+    }
+    .any input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      padding: 0;
+      opacity: 0;
+      cursor: pointer;
     }
     .dot.on {
       outline: 2px solid var(--system);
@@ -200,29 +336,43 @@ import { HunterView } from '../ui/hunter-view';
 })
 export class Create {
   private readonly game = inject(GameService);
-  private readonly router = inject(Router);
+  protected readonly router = inject(Router);
   protected readonly classes = CLASS_LIST;
   protected readonly stats = STATS;
   protected readonly bodies = ['a', 'b'] as const;
-  protected readonly hairs = ['De punta', 'Largo', 'Corto', 'Coleta', 'Salvaje'];
-  protected readonly swatches = [
-    { key: 'hairColor', label: 'Pelo', colors: HAIR_COLORS },
-    { key: 'skin', label: 'Piel', colors: SKINS },
-    { key: 'aura', label: 'Aura', colors: AURAS },
+  protected readonly label = className;
+  /** Editing the current character instead of making a new one. */
+  protected readonly edit = !!inject(ActivatedRoute).snapshot.data['edit'];
+  protected readonly tabs = [
+    { id: 'cara', label: 'Cara' },
+    { id: 'pelo', label: 'Pelo y aura' },
   ] as const;
+  protected readonly tab = signal<'cara' | 'pelo'>('cara');
+  protected readonly rows = computed(() => ROWS[this.tab()]);
 
-  protected readonly step = signal(0);
-  protected readonly cls = signal<ClassId>('asesino');
+  protected readonly step = signal(this.edit ? 1 : 0);
+  protected readonly cls = signal<ClassId>(this.game.save()?.hero.cls ?? 'asesino');
   protected readonly name = signal('');
-  protected readonly look = signal<Look>({
-    body: 'a',
-    hair: 0,
-    hairColor: HAIR_COLORS[0],
-    skin: SKINS[0],
-    aura: AURAS[0],
-  });
+  protected readonly look = signal<Look>(
+    this.game.save()?.hero.look ?? {
+      body: 'a',
+      hair: 0,
+      hairColor: HAIR_COLORS[0],
+      skin: SKINS[0],
+      aura: AURAS[0],
+      eyes: EYES[0],
+      eyeShape: 0,
+      nose: 0,
+      mouth: 0,
+    },
+  );
   protected readonly def = computed(() => CLASSES[this.cls()]);
-  protected readonly gear = computed(() => starterGear(this.cls()));
+  protected readonly branches = computed(() => TREES[this.cls()].map((b) => b.name).join(', '));
+  protected readonly gear = computed(() => {
+    const worn = this.edit ? this.game.save()?.equip : undefined;
+    // The helmet would hide what is being edited.
+    return worn ? { ...worn, casco: undefined, capa: undefined } : starterGear(this.cls());
+  });
   // The name is left out so typing does not rebuild the model.
   protected readonly hero = computed<Hero>(() => ({
     name: '',
@@ -230,17 +380,44 @@ export class Create {
     look: this.look(),
   }));
 
+  protected body(b: 'a' | 'b') {
+    if (this.look().body !== b) this.set({ body: b, hair: HAIR_FOR[b][0] });
+  }
   protected set(l: Partial<Look>) {
     this.look.update((v) => ({ ...v, ...l }));
   }
-  protected paint(key: 'hairColor' | 'skin' | 'aura', color: string) {
-    this.set({ [key]: color });
+  protected value(key: RowKey) {
+    const l = this.look();
+    return l[key] ?? (key === 'fringe' ? l.hair : 0);
+  }
+  /** The chosen colour when it is not one of the swatches. */
+  protected custom(row: Row): string {
+    const v = this.look()[row.key];
+    return typeof v === 'string' && !row.colors!.includes(v) ? v : '';
+  }
+  protected put(key: RowKey, value: string | number) {
+    this.set({ [key]: value });
+  }
+  protected random() {
+    const next: Partial<Record<RowKey, string | number | undefined>> = {};
+    for (const r of ROWS[this.tab()]) {
+      const list = r.names ?? r.colors!;
+      const i = Math.floor(Math.random() * list.length);
+      next[r.key] = r.names ? i : list[i];
+    }
+    // Two colours at once would be too common otherwise.
+    if ('hairTip' in next && Math.random() < 0.6) next.hairTip = undefined;
+    this.set(next as Partial<Look>);
   }
   protected next() {
+    if (this.edit) {
+      this.game.setLook(this.look());
+      return this.router.navigateByUrl('/');
+    }
     if (this.step() < 2) return this.step.update((s) => s + 1);
     const name = this.name().trim();
-    if (!name) return;
+    if (!name) return undefined;
     this.game.create({ ...this.hero(), name });
-    this.router.navigateByUrl('/');
+    return this.router.navigateByUrl('/');
   }
 }

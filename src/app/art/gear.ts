@@ -1,3 +1,4 @@
+import { ELEMENTS, ElementId, elementOf } from '../core/elements';
 import { BoxGeometry, OctahedronGeometry, SphereGeometry, TorusGeometry } from 'three';
 import { ClassId, Item, Slot } from '../core/models';
 import { facet, loft, lock, Paint, Rig, sheet, spike, V3 } from './kit';
@@ -681,6 +682,7 @@ function blade(
   c: Palette,
   r: number,
   v: number,
+  lit = false,
   x = 0,
 ) {
   const e = v === 1 ? 1.25 : 1;
@@ -702,7 +704,7 @@ function blade(
     { color: r === 5 ? '#17161f' : r === 4 ? '#e8d9b8' : '#c4cedd', metal: 1 },
     { p: [x, 0, 0] },
   );
-  if (r >= 2)
+  if (r >= 2 || lit)
     rig.add(
       bone,
       facet(
@@ -767,25 +769,131 @@ function guard(rig: Rig, bone: string, span: number, grip: number, c: Palette, r
     rig.add(bone, facet(new OctahedronGeometry(0.028)), G(c.glow), { p: [x, 0.04, 0.012] });
 }
 
+/** The element growing on the weapon: `y0..y1` is the stretch it covers, `w` how wide it is there. */
+function elemental(rig: Rig, bone: string, e: ElementId, y0: number, y1: number, w: number, z = 0) {
+  const color = ELEMENTS[e].color;
+  const glow = { ...G(color), ink: false };
+  const n = Math.max(4, Math.round((y1 - y0) / 0.1));
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const y = y0 + (y1 - y0) * t;
+    const s = i % 2 ? 1 : -1;
+    const k = 0.75 + 0.5 * Math.abs(Math.sin(i * 2.4));
+    switch (e) {
+      case 'fuego':
+        rig.add(
+          bone,
+          lock(
+            [
+              [s * w * 0.7, y - 0.03, z],
+              [s * (w + 0.035 * k), y + 0.03, z],
+              [s * (w + 0.012), y + 0.09 * k, z],
+              [s * (w + 0.04 * k), y + 0.17 * k, z],
+            ],
+            0.021 * k,
+            0.012,
+            8,
+            4,
+          ),
+          { ...glow, color: i % 3 ? color : '#ffc23d', sway: 0.35 },
+        );
+        break;
+      case 'hielo':
+        rig.add(bone, spike(0.11 * k, 0.017), i % 3 ? glow : { color: '#dff8ff', metal: 1 }, {
+          p: [s * w * 0.75, y, z],
+          r: [(i % 3) * 0.35 - 0.35, 0, -s * (0.75 + 0.25 * k)],
+        });
+        break;
+      case 'rayo':
+        // A broken arc jumping from side to side.
+        for (const [a, b] of [
+          [0, 1],
+          [1, 2],
+        ]) {
+          const at = (q: number): V3 => [
+            (q % 2 ? -1 : 1) * s * (w + 0.012 + 0.02 * k),
+            y + (q - 1) * ((y1 - y0) / n) * 0.62,
+            z + (q - 1) * 0.02 * s,
+          ];
+          rig.add(bone, lock([at(a), at(b)], 0.007, 0.007, 2, 4, 0.7), glow);
+        }
+        break;
+      case 'veneno':
+        rig.add(bone, new SphereGeometry(0.012 + 0.01 * k, 8, 6), glow, {
+          p: [s * (w + 0.008), y, z],
+        });
+        rig.add(
+          bone,
+          lock(
+            [
+              [s * w * 0.9, y + 0.01, z],
+              [s * (w + 0.012), y - 0.04, z],
+              [s * (w + 0.01), y - 0.1 * k, z],
+            ],
+            0.009,
+            0.009,
+            5,
+            5,
+          ),
+          { ...glow, sway: 0.1 },
+        );
+        break;
+      case 'luz':
+        if (i % 2 === 0)
+          rig.add(bone, new TorusGeometry(w + 0.035 + 0.012 * k, 0.0045, 4, 26), glow, {
+            p: [0, y, z],
+            r: [Math.PI / 2 + 0.25, 0.15, 0],
+          });
+        else
+          rig.add(bone, facet(new OctahedronGeometry(0.013)), glow, {
+            p: [s * (w + 0.05), y, z],
+            s: [0.6, 2.2, 0.6],
+          });
+        break;
+      case 'sombra':
+        rig.add(
+          bone,
+          lock(
+            [
+              [s * w * 0.6, y - 0.05, z],
+              [s * (w + 0.05 * k), y, z + 0.02],
+              [s * (w + 0.02), y + 0.07, z - 0.02],
+              [s * (w + 0.075 * k), y + 0.15 * k, z - 0.03],
+            ],
+            0.02 * k,
+            0.012,
+            9,
+            4,
+          ),
+          i % 3 === 0 ? { color: '#140a24', sway: 0.45 } : { ...glow, sway: 0.45 },
+        );
+    }
+  }
+}
+
 export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', left = 'handL') {
-  const c = paletteOf(item);
+  const e = elementOf(item);
+  const c = e ? { ...paletteOf(item), glow: ELEMENTS[e].color } : paletteOf(item);
   const r = item.rank;
   const v = item.variant % 3;
   const big = 1 + r * 0.05;
   switch (cls) {
     case 'guerrero':
       guard(rig, right, 0.13 * big, 0.26, c, r);
-      blade(rig, right, 1.02 * big, 0.062 * big, v === 0 ? 0 : 0.05, c, r, v);
+      blade(rig, right, 1.02 * big, 0.062 * big, v === 0 ? 0 : 0.05, c, r, v, !!e);
+      if (e) elemental(rig, right, e, 0.14, 0.92 * big, 0.05 * big);
       break;
     case 'asesino':
       for (const b of [right, left]) {
         guard(rig, b, 0.05, 0.1, c, r);
-        blade(rig, b, 0.42 * big, 0.034, v === 2 ? 0.13 : 0.06, c, r, v);
+        blade(rig, b, 0.42 * big, 0.034, v === 2 ? 0.13 : 0.06, c, r, v, !!e);
+        if (e) elemental(rig, b, e, 0.07, 0.36 * big, 0.026);
       }
       break;
     case 'tanque': {
       guard(rig, right, 0.09, 0.12, c, r);
-      blade(rig, right, 0.72 * big, 0.042, 0, c, r, v);
+      blade(rig, right, 0.72 * big, 0.042, 0, c, r, v, !!e);
+      if (e) elemental(rig, right, e, 0.12, 0.62 * big, 0.034);
       const s = 0.92 + r * 0.05;
       const plate = facet(
         loft(
@@ -903,6 +1011,10 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         { color: c.dark },
         { p: [0, 0, 0.03] },
       );
+      if (e) {
+        elemental(rig, left, e, 0.14, L * 0.85, 0.022, 0.08);
+        elemental(rig, left, e, -L * 0.85, -0.14, 0.022, 0.08);
+      }
       rig.add(left, new BoxGeometry(0.004, L * 2, 0.004), G(r >= 2 ? c.glow : '#d8d8e0'), {
         p: [0, 0, -0.1],
       });
@@ -932,9 +1044,10 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
       rig.add(
         right,
         facet(new OctahedronGeometry(0.062 + r * 0.004, cls === 'sanador' ? 1 : 0)),
-        G(r === 0 ? '#4f7fd6' : c.glow),
+        G(r === 0 && !e ? '#4f7fd6' : c.glow),
         { p: [0, y, 0], s: [0.85, 1.35, 0.85] },
       );
+      if (e) elemental(rig, right, e, y - 0.1, y + 0.22, 0.06);
       if (cls === 'sanador') {
         rig.add(right, new TorusGeometry(0.13 + r * 0.006, 0.011, 5, 24), M(c.trim), {
           p: [0, y, 0],

@@ -1,10 +1,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Location } from '@angular/common';
 import { RANK_COLORS, SLOTS } from '../core/data';
+import { ELEMENT_IDS, ELEMENTS, ElementId, elementOf } from '../core/elements';
 import { GameService } from '../core/game.service';
 import { Item, Slot } from '../core/models';
 import {
   forgeCost,
+  infuseCost,
   itemStats,
   MAX_PLUS,
   potionCost,
@@ -51,6 +53,9 @@ const REST = 10 * 60_000;
                   Mejorar
                 </button>
                 <button [class.on]="tab() === 'forjar'" (click)="tab.set('forjar')">Forjar</button>
+                <button [class.on]="tab() === 'encantar'" (click)="tab.set('encantar')">
+                  Encantar
+                </button>
               </div>
               @if (tab() === 'mejorar') {
                 <div class="grid">
@@ -97,6 +102,55 @@ const REST = 10 * 60_000;
                       <p class="dim">Esta pieza ya no se puede mejorar más.</p>
                     }
                   </div>
+                }
+              } @else if (tab() === 'encantar') {
+                @if (weapon(); as w) {
+                  <p class="dim">Cambia el poder elemental de un arma.</p>
+                  <div class="grid">
+                    @for (i of weapons(); track i.id) {
+                      <button
+                        [class.sel]="w.id === i.id"
+                        (click)="id.set(i.id)"
+                        [attr.aria-label]="i.name"
+                      >
+                        <app-item-tile [item]="i" />
+                      </button>
+                    }
+                  </div>
+                  <div class="elements">
+                    @for (e of elements; track e) {
+                      <button
+                        [class.on]="element() === e"
+                        [style.--c]="info[e].color"
+                        (click)="element.set(e)"
+                        [attr.aria-pressed]="element() === e"
+                      >
+                        <app-icon [name]="info[e].icon" [size]="28" />{{ info[e].name }}
+                      </button>
+                    }
+                  </div>
+                  <div class="win stack work" [class.ok]="flash() === 'ok'">
+                    <h2 [style.color]="colors[w.rank]">{{ w.name }}</h2>
+                    <p>{{ info[element()].text }}</p>
+                    <button
+                      class="btn gold block"
+                      [disabled]="
+                        current(w) === element() ||
+                        s.gold < infuse(w).gold ||
+                        s.essence < infuse(w).essence
+                      "
+                      (click)="enchant(w)"
+                    >
+                      @if (current(w) === element()) {
+                        Ya tiene {{ info[element()].name }}
+                      } @else {
+                        Encantar <app-icon name="coin" [size]="18" />{{ infuse(w).gold }}
+                        <app-icon name="gem" [size]="18" />{{ infuse(w).essence }}
+                      }
+                    </button>
+                  </div>
+                } @else {
+                  <p class="dim">No llevas ningún arma.</p>
                 }
               } @else {
                 <p class="dim">Forja una pieza de tu nivel, de rango D o mejor.</p>
@@ -205,7 +259,7 @@ const REST = 10 * 60_000;
     }
     .tabs {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 1fr 1fr 1fr;
       border-bottom: 1px solid var(--line);
     }
     .tabs button {
@@ -248,6 +302,28 @@ const REST = 10 * 60_000;
     .made app-item-tile {
       width: 88px;
     }
+    .elements {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .elements button {
+      display: grid;
+      justify-items: center;
+      gap: 5px;
+      padding: 11px 4px;
+      border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+      background: color-mix(in srgb, var(--c) 10%, #0b0d1c);
+      font: 500 0.9375rem/1 var(--head);
+    }
+    .elements app-icon {
+      color: var(--c);
+    }
+    .elements .on {
+      border-color: var(--c);
+      background: color-mix(in srgb, var(--c) 32%, #0b0d1c);
+      box-shadow: inset 0 0 18px color-mix(in srgb, var(--c) 50%, transparent);
+    }
     .work.ok {
       animation: ok 0.6s;
     }
@@ -281,7 +357,7 @@ export class Shop {
   protected readonly max = MAX_PLUS;
   protected readonly cost = upgradeCost;
   protected readonly chance = upgradeChance;
-  protected readonly tab = signal<'mejorar' | 'forjar'>('mejorar');
+  protected readonly tab = signal<'mejorar' | 'forjar' | 'encantar'>('mejorar');
   protected readonly id = signal(this.game.save()?.equip.arma?.id ?? '');
   protected readonly slot = signal<Slot>('arma');
   protected readonly made = signal<Item | null>(null);
@@ -292,6 +368,15 @@ export class Shop {
   });
   protected readonly chosen = computed(
     () => this.items().find((i) => i.id === this.id()) ?? this.items()[0],
+  );
+  protected readonly elements = ELEMENT_IDS;
+  protected readonly info = ELEMENTS;
+  protected readonly infuse = infuseCost;
+  protected readonly current = elementOf;
+  protected readonly element = signal<ElementId>('fuego');
+  protected readonly weapons = computed(() => this.items().filter((i) => i.slot === 'arma'));
+  protected readonly weapon = computed(
+    () => this.weapons().find((i) => i.id === this.id()) ?? this.weapons()[0],
   );
   protected readonly fc = computed(() => forgeCost(this.game.save()!.level));
   protected readonly pc = computed(() => potionCost(this.game.save()!.level));
@@ -318,6 +403,13 @@ export class Shop {
       r === 'ok' ? `Mejora conseguida: +${i.plus + 1}` : 'La mejora ha fallado',
       r === 'ok' ? 'var(--gold)' : 'var(--blood)',
     );
+  }
+  protected enchant(i: Item) {
+    const e = this.element();
+    if (!this.game.infuse(i, e)) return;
+    this.flash.set(null);
+    requestAnimationFrame(() => this.flash.set('ok'));
+    this.game.notify(`Tu arma ahora es de ${ELEMENTS[e].name}`, ELEMENTS[e].color);
   }
   protected forge() {
     const item = this.game.forge(this.slot());

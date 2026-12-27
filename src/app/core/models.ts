@@ -1,3 +1,5 @@
+import type { ElementId } from './elements';
+
 export type ClassId = 'guerrero' | 'asesino' | 'mago' | 'tanque' | 'arquero' | 'sanador';
 export type StatId = 'fuerza' | 'agilidad' | 'vitalidad' | 'inteligencia' | 'percepcion';
 export type Slot = 'arma' | 'casco' | 'pecho' | 'guantes' | 'botas' | 'capa' | 'reliquia';
@@ -6,11 +8,22 @@ export type Rank = 0 | 1 | 2 | 3 | 4 | 5;
 export type Stats = Record<StatId, number>;
 
 export interface Look {
+  /** a = chico, b = chica */
   body: 'a' | 'b';
   hair: number;
   hairColor: string;
+  /** Fringe of another style; without it, the one that belongs to `hair`. */
+  fringe?: number;
+  /** Second colour at the tips. */
+  hairTip?: string;
   skin: string;
   aura: string;
+  /** Missing in the first saves: falls back to the aura. */
+  eyes?: string;
+  /** Face pieces, by position in the lists of art/head.ts. */
+  eyeShape?: number;
+  nose?: number;
+  mouth?: number;
 }
 
 export interface Item {
@@ -24,6 +37,8 @@ export interface Item {
   cls?: ClassId;
   /** Picks between silhouettes of the same slot and rank. */
   variant: number;
+  /** Weapons only, set by the smith. Without it the element comes from the id. */
+  element?: ElementId;
 }
 
 export interface Hero {
@@ -47,6 +62,10 @@ export interface Save {
   xp: number;
   points: number;
   stats: Stats;
+  /** Ranks bought in the skill tree, by node. */
+  skills?: Record<string, number>;
+  /** Skills in the two fight buttons. */
+  loadout?: string[];
   gold: number;
   essence: number;
   potions: number;

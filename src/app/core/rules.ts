@@ -22,6 +22,7 @@ import {
   Stats,
 } from './models';
 import { Rng } from './rng';
+import { Bonus, noBonus } from './skills';
 
 export const xpNeeded = (level: number) => Math.round(70 * Math.pow(level, 1.45));
 export const hunterRank = (level: number): Rank =>
@@ -67,6 +68,7 @@ export function derive(
   level: number,
   stats: Stats,
   equip: Partial<Record<Slot, Item>>,
+  bonus: Bonus = noBonus(),
 ): Derived {
   const def = CLASSES[cls];
   const d = {
@@ -84,7 +86,11 @@ export function derive(
     d.hp += s.hp;
     d.crit += s.crit;
   }
-  d.crit = Math.min(d.crit, 0.7);
+  d.atk *= 1 + bonus.atk;
+  d.def *= 1 + bonus.def;
+  d.hp *= 1 + bonus.hp;
+  d.haste *= 1 + bonus.haste;
+  d.crit = Math.min(d.crit + bonus.crit, 0.75);
   return {
     atk: Math.round(d.atk),
     def: Math.round(d.def),
@@ -146,6 +152,11 @@ export const upgradeChance = (item: Item) =>
   [1, 1, 1, 1, 1, 0.8, 0.65, 0.5, 0.4, 0.3][item.plus] ?? 0;
 export const dismantleValue = (item: Item) => (item.rank + 1) * 2 + item.plus;
 export const forgeCost = (level: number) => ({ gold: 120 + level * 15, essence: 12 });
+export const infuseCost = (item: Item) => ({
+  gold: 60 * (item.rank + 1),
+  essence: 4 * (item.rank + 1),
+});
+export const respecCost = (level: number) => 40 + level * 20;
 export const potionCost = (level: number) => 20 + level * 4;
 
 /* ---------- encounters ---------- */
@@ -162,21 +173,29 @@ export function monsterFoe(id: MonsterId, level: number, boss = false): Foe {
     monster: id,
     level,
     boss,
-    hp: Math.round((420 + level * 235) * (boss ? 4.5 : 1)),
-    atk: Math.round((44 + level * 12) * (boss ? 1.25 : 1)),
+    // Grows with the skill tree, or high level fights would end in two hits.
+    hp: Math.round((420 + level * 235) * (1 + Math.min(level, 50) * 0.022) * (boss ? 4.5 : 1)),
+    atk: Math.round((44 + level * 12) * (1 + Math.min(level, 50) * 0.006) * (boss ? 1.25 : 1)),
   };
 }
 export function randomHunter(rng: Rng, level: number, cls?: ClassId) {
   const c = cls ?? rng.pick(Object.keys(CLASSES) as ClassId[]);
+  const body = rng.next() < 0.5 ? 'a' : 'b';
   const hero: Hero = {
-    name: rng.pick(HUNTER_NAMES),
+    name: rng.pick(HUNTER_NAMES[body]),
     cls: c,
     look: {
-      body: rng.next() < 0.5 ? 'a' : 'b',
-      hair: rng.int(0, 4),
+      body,
+      hair: rng.pick(HAIR_FOR[body]),
+      fringe: rng.int(0, 7),
+      hairTip: rng.next() < 0.2 ? rng.pick(HAIR_COLORS) : undefined,
       hairColor: rng.pick(HAIR_COLORS),
       skin: rng.pick(SKINS),
       aura: rng.pick(AURAS),
+      eyes: rng.pick(EYES),
+      eyeShape: rng.int(0, 5),
+      nose: rng.int(0, 4),
+      mouth: rng.int(0, 5),
     },
   };
   const equip: Partial<Record<Slot, Item>> = {};
@@ -185,6 +204,8 @@ export function randomHunter(rng: Rng, level: number, cls?: ClassId) {
       equip[id] = rollItem(rng, level, c, 0, id);
   return { hero, equip };
 }
+/** Styles that suit each body best, first one by default. Players can pick any. */
+export const HAIR_FOR = { a: [0, 2, 4, 1], b: [1, 3, 5, 6, 7] };
 export const HAIR_COLORS = [
   '#14131c',
   '#e9eef7',
@@ -194,8 +215,25 @@ export const HAIR_COLORS = [
   '#3557c9',
   '#7a3fd1',
   '#1f8f7b',
+  '#ff8fc4',
+  '#ff6a2b',
+  '#39c6e8',
+  '#8b93a7',
+  '#cdb5f2',
+  '#3f8a45',
+  '#33211a',
 ];
 export const SKINS = ['#ffe0cc', '#f2c4a0', '#d99f72', '#a86f48', '#704428'];
+export const EYES = [
+  '#7a5cff',
+  '#2f9bff',
+  '#ff3f5a',
+  '#e8a020',
+  '#23c97e',
+  '#e85bc0',
+  '#8a5a3a',
+  '#8fa3b8',
+];
 export const AURAS = ['#7a5cff', '#3fb6ff', '#ff4766', '#ffb13d', '#3dffa8', '#ff6bd6'];
 
 export function fieldEncounter(seed: number, playerLevel: number, ambush: boolean): Encounter {
@@ -260,7 +298,7 @@ export function raidEncounter(spot: Spot, playerLevel: number): Encounter {
     allies: roles.map((c) => {
       const l = Math.max(1, Math.min(level, playerLevel + 2) + rng.int(-1, 1));
       const h = randomHunter(rng, l, c);
-      while (names.has(h.hero.name)) h.hero.name = rng.pick(HUNTER_NAMES);
+      while (names.has(h.hero.name)) h.hero.name = rng.pick(HUNTER_NAMES[h.hero.look.body]);
       names.add(h.hero.name);
       return { ...h, level: l };
     }),

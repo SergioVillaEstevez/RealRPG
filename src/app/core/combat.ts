@@ -1,11 +1,26 @@
 import { CLASSES, MONSTERS, Skill } from './data';
 import { ClassId, Derived, Encounter, Foe } from './models';
 import { Rng } from './rng';
+import { AFFINITY, ElementId, ELEMENTS } from './elements';
+import { Kit, noBonus } from './skills';
 
 export type CombatEvent =
   | { t: 'attack'; who: number }
   | { t: 'skill'; skill: Skill; ultimate: boolean }
-  | { t: 'damage'; amount: number; crit: boolean; who: number; color?: string }
+  | {
+      t: 'damage';
+      amount: number;
+      crit: boolean;
+      who: number;
+      color?: string;
+      /** Damage over time and extra elemental hits. */
+      proc?: boolean;
+      /** 1 weakness, -1 resistance. */
+      match?: number;
+    }
+  | { t: 'element'; element: ElementId }
+  | { t: 'echo' }
+  | { t: 'revive' }
   | { t: 'windup'; heavy: boolean; time: number }
   | { t: 'strike'; heavy: boolean }
   | { t: 'hurt'; who: number; amount: number; absorbed: boolean }
@@ -28,6 +43,7 @@ export interface Fighter {
 
 const DODGE_TIME = 0.42;
 const DODGE_CD = 1.05;
+type Source = 'basic' | 'skill' | 'ult' | 'proc';
 const mitigation = (def: number) => 130 / (130 + def);
 
 /**
@@ -53,6 +69,12 @@ export class Combat {
   enraged = false;
   stun = 0;
   time = 0;
+  /** Seconds of burn left, poison doses and seconds left. */
+  burn = 0;
+  poison = 0;
+  poisonTime = 0;
+  frozen = 0;
+  combo = 0;
 
   private events: CombatEvent[] = [];
   private pause = 1;
@@ -60,7 +82,10 @@ export class Combat {
   private dodging = 0;
   private perfect = false;
   private counter = false;
-  private queue: { at: number; amount: number; color: string }[] = [];
+  private queue: { at: number; amount: number; color: string; from: Source; element?: boolean }[] =
+    [];
+  private dot = 0;
+  private revived = false;
   private readonly rng: Rng;
 
   constructor(
@@ -71,6 +96,7 @@ export class Combat {
     hpFraction: number,
     allies: (Derived & { cls: ClassId })[] = [],
     public potions = 0,
+    readonly kit: Kit = { bonus: noBonus(), skills: CLASSES[cls].skills },
   ) {
     this.rng = new Rng(enc.seed ^ 0x5bd1e995);
     const fighter = (d: Derived, c: ClassId, f = 1): Fighter => ({
@@ -83,6 +109,17 @@ export class Combat {
     });
     this.party = [fighter(me, cls, hpFraction), ...allies.map((a) => fighter(a, a.cls))];
     this.foeHp = this.foe.hp;
+    this.ult = Math.min(100, kit.bonus.opener * 100);
+    this.raiseBarrier();
+  }
+  private raiseBarrier() {
+    this.shield = Math.max(this.shield, this.me.hp * this.kit.bonus.barrier);
+  }
+  /** 1 when the weapon's element is the foe's weakness, -1 when it resists it. */
+  get match(): number {
+    const m = this.foe.monster && AFFINITY[this.foe.monster];
+    if (!m || !this.kit.element) return 0;
+    return m.weak === this.kit.element ? 1 : m.resist === this.kit.element ? -1 : 0;
   }
 
   get foe(): Foe {
@@ -96,7 +133,7 @@ export class Combat {
     if (this.busy || this.attackCd > 0 || this.dodging > 0) return false;
     this.attackCd = 0.58 / this.me.haste;
     this.events.push({ t: 'attack', who: 0 });
-    this.queue.push({ at: this.time + 0.12, amount: 1, color: '' });
+    this.queue.push({ at: this.time + 0.12, amount: 1, color: '', from: 'basic' });
     this.mana = Math.min(100, this.mana + 4);
     return true;
   }
@@ -111,29 +148,39 @@ export class Combat {
   }
 
   cast(slot: 0 | 1 | 'ult'): boolean {
-    const def = CLASSES[this.cls];
-    const s = slot === 'ult' ? def.ultimate : def.skills[slot];
+    const s = slot === 'ult' ? CLASSES[this.cls].ultimate : this.kit.skills[slot];
+    const bonus = this.kit.bonus;
     if (this.busy || this.dodging > 0 || this.level < s.level) return false;
     if (slot === 'ult') {
       if (this.ult < 100) return false;
       this.ult = 0;
     } else {
       if (this.skillCd[slot] > 0 || this.mana < s.mana) return false;
-      this.skillCd[slot] = s.cd;
+      this.skillCd[slot] = s.cd * (1 - bonus.cdr);
       this.mana -= s.mana;
     }
     this.attackCd = 0.45;
     this.events.push({ t: 'skill', skill: s, ultimate: slot === 'ult' });
-    for (let i = 0; i < s.hits; i++)
-      this.queue.push({ at: this.time + 0.22 + i * 0.09, amount: s.mult / s.hits, color: s.color });
+    const from = slot === 'ult' ? 'ult' : 'skill';
+    const echo = slot !== 'ult' && s.hits > 0 && this.rng.next() < bonus.echo;
+    if (echo) this.events.push({ t: 'echo' });
+    for (let i = 0; i < s.hits * (echo ? 2 : 1); i++)
+      this.queue.push({
+        at: this.time + 0.22 + i * 0.09 + (i >= s.hits ? 0.25 : 0),
+        amount: (s.mult / s.hits) * (i >= s.hits ? 0.5 : 1),
+        color: s.color,
+        from,
+        element: s.element,
+      });
     if (s.stun) {
-      this.stun = Math.max(this.stun, s.stun * (this.foe.boss ? 0.6 : 1));
+      this.stun = Math.max(this.stun, s.stun * (1 + bonus.stun) * (this.foe.boss ? 0.6 : 1));
       this.windup = 0;
     }
-    if (s.shield) this.shield = Math.max(this.shield, this.me.hp * s.shield);
+    if (s.shield) this.shield = Math.max(this.shield, this.me.hp * s.shield * (1 + bonus.heal));
     if (s.heal) {
-      this.party.forEach((f) => f.hp > 0 && (f.hp = Math.min(f.max, f.hp + f.max * s.heal!)));
-      this.events.push({ t: 'heal', amount: Math.round(this.me.hp * s.heal) });
+      const heal = s.heal * (1 + bonus.heal);
+      this.party.forEach((f) => f.hp > 0 && (f.hp = Math.min(f.max, f.hp + f.max * heal)));
+      this.events.push({ t: 'heal', amount: Math.round(this.me.hp * heal) });
     }
     return true;
   }
@@ -158,7 +205,7 @@ export class Combat {
 
   private step(dt: number) {
     this.time += dt;
-    this.mana = Math.min(100, this.mana + dt * 4);
+    this.mana = Math.min(100, this.mana + dt * 4 * (1 + this.kit.bonus.mana));
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.potionCd = Math.max(0, this.potionCd - dt);
@@ -170,8 +217,9 @@ export class Combat {
       return;
     }
     for (const hit of this.queue.filter((q) => q.at <= this.time))
-      if (!this.foeFell) this.hitFoe(0, hit.amount, hit.color);
+      if (!this.foeFell) this.hitFoe(0, hit.amount, hit.color, hit.from, hit.element);
     this.queue = this.queue.filter((q) => q.at > this.time);
+    this.ailments(dt);
 
     for (let i = 1; i < this.party.length; i++) {
       const a = this.party[i];
@@ -188,6 +236,54 @@ export class Combat {
     }
     if (this.foeFell) return this.foeDown();
     this.foeTurn(dt);
+  }
+
+  /** Burn and poison bite twice a second. */
+  private ailments(dt: number) {
+    this.frozen = Math.max(0, this.frozen - dt);
+    if (this.burn <= 0 && this.poisonTime <= 0) return;
+    this.dot += dt;
+    if (this.dot < 0.5) return;
+    this.dot -= 0.5;
+    const power = 1 + this.kit.bonus.elem;
+    if (this.burn > 0 && !this.foeFell) this.hitFoe(0, 0.13 * power, ELEMENTS.fuego.color, 'proc');
+    if (this.poisonTime > 0 && !this.foeFell)
+      this.hitFoe(0, 0.035 * this.poison * power, ELEMENTS.veneno.color, 'proc');
+    this.burn = Math.max(0, this.burn - 0.5);
+    this.poisonTime = Math.max(0, this.poisonTime - 0.5);
+    if (!this.poisonTime) this.poison = 0;
+  }
+
+  private element(dealt: number, crit: boolean, from: Source, sure: boolean) {
+    const e = this.kit.element;
+    if (!e) return;
+    const power = 1 + this.kit.bonus.elem;
+    if (e === 'luz') return this.healMe(dealt * 0.035 * power);
+    const base = { fuego: 0.25, hielo: 0.1, rayo: 0.2, veneno: 0.45, sombra: 0.18 }[e];
+    // Skills hit many times, so each of their hits triggers less often.
+    if (!sure && this.rng.next() > base * power * (from === 'basic' ? 1 : 0.5)) return;
+    if (e === 'fuego') this.burn = 3;
+    if (e === 'veneno') {
+      this.poison = Math.min(5, this.poison + 1);
+      this.poisonTime = 5;
+    }
+    if (e === 'hielo') {
+      // It cannot be chained: a frozen foe must thaw first.
+      if (this.frozen > 0 || this.stun > 0) return;
+      this.frozen = this.stun = (this.foe.boss ? 0.5 : 0.9) * (1 + this.kit.bonus.stun);
+      this.windup = 0;
+    }
+    this.events.push({ t: 'element', element: e });
+    if (e === 'rayo') {
+      this.hitFoe(0, 0.5 * power * (sure ? 0.6 : 1), ELEMENTS.rayo.color, 'proc');
+      this.ult = Math.min(100, this.ult + 2);
+    }
+    if (e === 'sombra')
+      this.hitFoe(0, (crit ? 0.6 : 0.4) * power * (sure ? 0.6 : 1), ELEMENTS.sombra.color, 'proc');
+  }
+  private healMe(n: number) {
+    const p = this.party[0];
+    if (p.hp > 0) p.hp = Math.min(p.max, p.hp + n);
   }
 
   private get foeFell() {
@@ -245,6 +341,7 @@ export class Combat {
       (this.heavy ? 1.9 : 1) *
       mitigation(f.def) *
       CLASSES[f.cls].taken *
+      (i === 0 ? 1 - this.kit.bonus.taken : 1) *
       this.rng.range(0.9, 1.1);
     let absorbed = false;
     if (i === 0 && this.shield > 0) {
@@ -255,6 +352,16 @@ export class Combat {
     }
     f.hp = Math.max(0, f.hp - Math.round(dmg));
     this.events.push({ t: 'hurt', who: i, amount: Math.round(dmg), absorbed });
+    if (i === 0) {
+      if (!absorbed) this.combo = 0;
+      if (this.kit.bonus.thorns && !this.foeFell)
+        this.hitFoe(0, this.kit.bonus.thorns, '#ff7a5c', 'proc');
+      if (f.hp <= 0 && this.kit.bonus.revive && !this.revived) {
+        this.revived = true;
+        f.hp = Math.round(f.max * this.kit.bonus.revive);
+        this.events.push({ t: 'revive' });
+      }
+    }
     if (f.hp > 0) return;
     this.events.push({ t: 'down', who: i });
     if (i === 0) {
@@ -263,17 +370,41 @@ export class Combat {
     }
   }
 
-  private hitFoe(who: number, mult: number, color: string) {
+  private hitFoe(who: number, mult: number, color: string, from: Source = 'basic', sure = false) {
     const f = this.party[who];
-    const crit = (who === 0 && this.counter) || this.rng.next() < (who === 0 ? this.me.crit : 0.1);
-    if (who === 0) this.counter = false;
-    const amount = Math.max(
-      1,
-      Math.round(f.atk * mult * (crit ? 1.8 : 1) * this.rng.range(0.92, 1.08)),
-    );
+    const mine = who === 0;
+    const proc = from === 'proc';
+    const b = this.kit.bonus;
+    const counter = mine && !proc && this.counter;
+    const crit = !proc && (counter || this.rng.next() < (mine ? this.me.crit : 0.1));
+    if (counter) this.counter = false;
+    let k = mult * this.rng.range(0.92, 1.08);
+    if (crit) k *= mine ? 1.8 + b.critDmg + (this.kit.element === 'sombra' ? 0.25 : 0) : 1.8;
+    if (mine) {
+      if (counter) k *= 1 + b.counter;
+      if (from === 'skill') k *= 1 + b.skill;
+      if (from === 'ult') k *= 1 + b.ult;
+      k *= 1 + b.fury * (1 - f.hp / f.max);
+      k *= 1 + b.combo * Math.min(10, this.combo);
+      if (this.foeHp < this.foe.hp * 0.35) k *= 1 + b.execute;
+      k *= this.match > 0 ? 1.3 : this.match < 0 ? 0.8 : 1;
+      if (!proc) this.combo++;
+    }
+    const amount = Math.max(1, Math.round(f.atk * k));
     this.foeHp = Math.max(0, this.foeHp - amount);
-    if (who === 0) this.ult = Math.min(100, this.ult + (color ? 1.2 : 3.2));
-    this.events.push({ t: 'damage', amount, crit, who, color: color || undefined });
+    if (mine && !proc)
+      this.ult = Math.min(100, this.ult + (from === 'basic' ? 3.2 : 1.2) * (1 + b.ultGain));
+    this.events.push({
+      t: 'damage',
+      amount,
+      crit,
+      who,
+      color: color || undefined,
+      proc,
+      match: mine ? this.match : 0,
+    });
+    if (mine && b.leech) this.healMe(amount * b.leech);
+    if (mine && !proc && !this.foeFell) this.element(amount, crit, from, sure);
     if (this.foe.boss && !this.enraged && this.foeHp > 0 && this.foeHp < this.foe.hp / 2) {
       this.enraged = true;
       this.events.push({ t: 'enrage' });
@@ -283,7 +414,7 @@ export class Combat {
   private foeDown() {
     this.events.push({ t: 'foeDead', index: this.foeIndex });
     this.queue = [];
-    this.windup = this.stun = 0;
+    this.windup = this.stun = this.burn = this.poison = this.poisonTime = this.frozen = 0;
     if (this.foeIndex >= this.enc.foes.length - 1) {
       this.over = 'win';
       this.events.push({ t: 'end', win: true });
@@ -292,6 +423,7 @@ export class Combat {
     this.foeIndex++;
     this.foeHp = this.foe.hp;
     this.enraged = false;
+    this.raiseBarrier();
     this.idle = 1.2;
     this.pause = 1.5;
     this.events.push({ t: 'nextFoe', index: this.foeIndex });

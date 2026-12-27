@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { CLASSES, RANK_COLORS, RANKS, SLOTS } from '../core/data';
+import { ELEMENTS, elementOf } from '../core/elements';
 import { BAG_SIZE, GameService } from '../core/game.service';
 import { Item, Slot } from '../core/models';
 import { dismantleValue, itemPower, itemStats } from '../core/rules';
@@ -82,6 +83,14 @@ import { ItemTile } from '../ui/item-tile';
                   }
                 </div>
               </div>
+              @if (element(i); as e) {
+                <p class="row">
+                  <app-icon [name]="e.icon" [size]="26" [style.color]="e.color" />
+                  <span
+                    ><b [style.color]="e.color">{{ e.name }}.</b> {{ e.text }}</span
+                  >
+                </p>
+              }
               <div class="cmp num">
                 @for (r of compare(i); track r.label) {
                   <span class="dim">{{ r.label }}</span><b>{{ r.value }}</b>
@@ -217,6 +226,10 @@ import { ItemTile } from '../ui/item-tile';
   `,
 })
 export class Gear {
+  protected element(i: Item) {
+    const e = elementOf(i);
+    return e && ELEMENTS[e];
+  }
   protected readonly game = inject(GameService);
   protected readonly slots = SLOTS;
   protected readonly ranks = RANKS;

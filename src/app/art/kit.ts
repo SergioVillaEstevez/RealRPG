@@ -25,6 +25,10 @@ export interface Paint {
   sway?: number;
   /** false for details too small for an ink outline. */
   ink?: boolean;
+  /** Softer, warmer shading for skin and hair. */
+  kind?: 'skin' | 'hair';
+  /** Hair only: colour the lock fades to. */
+  tip?: string;
 }
 export interface Place {
   p?: V3;
@@ -100,10 +104,13 @@ export function lock(
   seg = 8,
   sides = 4,
   tip = 0.02,
+  hair = false,
 ): BufferGeometry {
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)));
   const pos: number[] = [];
   const idx: number[] = [];
+  // Across the lock (-1..1) and along it, for the strands drawn on hair.
+  const uv: number[] = [];
   const out = new Vector3(points[0][0], 0, points[0][2] + 0.0001).normalize();
   for (let i = 0; i <= seg; i++) {
     const t = i / seg;
@@ -114,10 +121,15 @@ export function lock(
     if (nor.lengthSq() < 1e-5) nor.set(tan.y, -tan.x, 0.01).addScaledVector(tan, -0.01 * tan.z);
     nor.normalize();
     const side = new Vector3().crossVectors(tan, nor).normalize();
-    const w = Math.max(
-      tip,
-      Math.pow(1 - t, 0.8) * (0.75 + 0.6 * Math.sin(Math.min(1, t * 2.2) * Math.PI * 0.5)),
-    );
+    const w = hair
+      ? Math.max(
+          0.004,
+          Math.pow(Math.sin(Math.PI * Math.pow(0.1 + t * 0.9, 0.72)), 0.8) * (1.06 - t * 0.2),
+        )
+      : Math.max(
+          tip,
+          Math.pow(1 - t, 0.8) * (0.75 + 0.6 * Math.sin(Math.min(1, t * 2.2) * Math.PI * 0.5)),
+        );
     for (let s = 0; s < sides; s++) {
       const a = (s / sides) * Math.PI * 2;
       const p = c
@@ -125,6 +137,7 @@ export function lock(
         .addScaledVector(side, Math.cos(a) * width * w)
         .addScaledVector(nor, Math.sin(a) * thick * w);
       pos.push(p.x, p.y, p.z);
+      uv.push(Math.cos(a), t);
     }
   }
   for (let i = 0; i < seg; i++)
@@ -138,6 +151,7 @@ export function lock(
   for (let s = 1; s < sides - 1; s++) idx.push(0, s + 1, s);
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
@@ -199,10 +213,13 @@ const VERT = /* glsl */ `
 attribute vec3 onorm;
 attribute vec3 tint;
 attribute vec3 fx;
+attribute vec3 strand;
 uniform float uTime, uOutline, uWind;
-varying vec3 vN, vW, vC;
+varying vec3 vN, vW, vC, vP, vS;
 varying vec2 vFx;
 void main() {
+  vP = position;
+  vS = strand;
   vec3 p = position + onorm * uOutline;
   float s = fx.z;
   p.z -= s * (.5 + .5 * sin(uTime * 2.1 + p.y * 5. + p.x * 3.)) * (.10 + uWind * .5);
@@ -217,8 +234,17 @@ void main() {
 const FRAG = /* glsl */ `
 uniform vec3 uKey, uRimA, uRimB, uShade, uInk, uFlashColor;
 uniform float uTime, uOutline, uFlash, uDissolve, uDim;
-varying vec3 vN, vW, vC;
+varying vec3 vN, vW, vC, vP, vS;
 varying vec2 vFx;
+float h1(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
+float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float noise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(
+    mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
 float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 void main() {
   if (uDissolve > 0.) {
@@ -236,15 +262,47 @@ void main() {
   if (dot(n, v) < 0. && !gl_FrontFacing) n = -n;
   float d = dot(n, normalize(uKey));
   float lit = smoothstep(-.08, .1, d) * .55 + smoothstep(.45, .62, d) * .3;
-  vec3 c = vC * mix(uShade, vec3(1.08), lit);
+  vec3 dark = vFx.y < -1.5 ? vec3(.5, .46, .66) : vFx.y < -.5 ? vec3(.6, .5, .66) : uShade;
+  if (vFx.y < -.5) lit = smoothstep(-.03, .03, d) * .85 + smoothstep(.45, .5, d) * .15;
+  float metal = max(vFx.y, 0.);
+  vec3 c = vC * mix(dark, vec3(1.08), lit);
+  float lum = dot(vC, vec3(.3, .59, .11));
+  if (vFx.y < -1.5) {
+    // Inked strands that thicken towards the root and the tip, and a jagged ring of light.
+    float x = vS.x * 6.5 + vS.z * 40.;
+    float id = floor(x), e = abs(fract(x) - .5);
+    float rnd = h1(id);
+    float len = smoothstep(.62 - rnd * .5, .1, vS.y) + smoothstep(.45 + rnd * .4, 1., vS.y);
+    float inkw = (.05 + .16 * rnd) * clamp(len, 0., 1.);
+    c *= 1. - .5 * smoothstep(.5 - inkw, .5, e) * step(.001, inkw);
+    c *= .9 + .22 * h1(id + 7.);
+    c *= mix(.72, 1.08, smoothstep(0., .4, vS.y));
+    float jag = (h1(id + 3.) - .5) * .014 + (.5 - e) * .016 + (vS.z - .5) * .022;
+    float ring = 1. - smoothstep(.005, .0085, abs(vP.y + jag - .186 + abs(vP.x) * .3));
+    // Broken into patches, and never on the bare cap under the locks.
+    ring *= smoothstep(.42, .5, noise(vec3(vP.x * 22., vS.z * 9., vP.z * 22.))) * step(.001, vS.z);
+    float low = 1. - smoothstep(.004, .006, abs(vP.y + jag * 1.6 + .13));
+    c += (ring * (.25 + .5 * lit) + low * .25 * lit * step(.001, vS.z)) * mix(vec3(.2, .22, .34), vC * .55 + .22, smoothstep(.0, .25, lum));
+  } else if (vFx.y < -.5) {
+    // Warm line where light turns into shadow, and a light grain.
+    c = mix(c, vC * vec3(.98, .6, .56), .55 * smoothstep(.075, .0, abs(d - .02)));
+    c *= .975 + .05 * noise(vP * 260.);
+  } else {
+    // Worn metal: brushed grain, stains and nicks. Cloth and leather: weave.
+    float stain = noise(vP * 21.) * .65 + noise(vP * 58.) * .35;
+    float grain = noise(vP * vec3(210., 14., 210.));
+    c *= mix(.86 + .28 * noise(vP * vec3(230., 230., 230.)), .74 + .34 * stain + .18 * grain, step(.3, vFx.y));
+    float nick = smoothstep(.84, .9, noise(vP * vec3(150., 22., 150.) + 9.)) * step(.3, vFx.y);
+    c += nick * lit * (vC * .28 + .04);
+  }
   vec3 r = reflect(-v, n);
   float sky = smoothstep(-.1, .9, r.y) * .5 + smoothstep(.05, .1, abs(fract(r.y * 1.4 + r.x * .5) - .5) - .38) * .0;
   float spec = smoothstep(.72, .8, dot(r, normalize(uKey)));
-  c += vFx.y * (sky * .35 * (vC + .12) + spec * (vC * .9 + .38));
-  float f = pow(1. - max(dot(n, v), 0.), 2.4);
+  c += metal * (sky * .35 * (vC + .12) + spec * (vC * .9 + .38));
+  float f = pow(1. - max(dot(n, v), 0.), 2.4) * (vFx.y < -.5 ? .55 : 1.);
   c += f * smoothstep(-.1, .7, dot(n, normalize(vec3(-1., .35, -.55)))) * uRimA * 1.5;
   c += f * smoothstep(-.1, .7, dot(n, normalize(vec3(1., .2, -.55)))) * uRimB * 1.25;
-  c = min(c, vec3(.86)) * uDim;
+  c = min(c, vec3(vFx.y < -1.5 ? .8 : vFx.y < -.5 ? .87 : .86)) * uDim;
   c = mix(c, vC * (1.35 + .35 * sin(uTime * 2.6)) + .04, vFx.x);
   c = mix(c, uFlashColor, uFlash);
   gl_FragColor = vec4(c, 1.);
@@ -258,6 +316,7 @@ export class Skin {
     uWind: { value: 0 },
     uFlash: { value: 0 },
     uDissolve: { value: 0 },
+    uBlink: { value: 0 },
     uDim: { value: 1 },
     uKey: { value: new Vector3(0.35, 0.75, 0.85) },
     uRimA: { value: new Color('#7a5cff') },
@@ -273,6 +332,8 @@ export class Skin {
     uniforms: { ...this.u, uOutline: { value: 0 } },
   });
   readonly ink: ShaderMaterial;
+  /** Materials and textures owned by one-off meshes such as the face. */
+  readonly extra: { dispose(): void }[] = [];
   constructor(aura = '#7a5cff', outline = 0.0055) {
     this.u.uRimA.value.set(aura);
     this.ink = new ShaderMaterial({
@@ -285,6 +346,7 @@ export class Skin {
   dispose() {
     this.fill.dispose();
     this.ink.dispose();
+    this.extra.forEach((x) => x.dispose());
   }
 }
 
@@ -310,7 +372,13 @@ export class Rig {
   add(bone: string, geo: BufferGeometry, paint: Paint, at: Place = {}, mirror = false) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
     if (!g.attributes['normal']) g.computeVertexNormals();
+    // Hair uses its own strand coordinates; everything else is textured by position.
+    const uv = paint.kind === 'hair' ? g.attributes['uv'] : undefined;
     g.deleteAttribute('uv');
+    const seed = Math.random();
+    const strand = new Float32Array(g.attributes['position'].count * 3);
+    if (uv) for (let i = 0; i < uv.count; i++) strand.set([uv.getX(i), uv.getY(i), seed], i * 3);
+    g.setAttribute('strand', new BufferAttribute(strand, 3));
     const s = at.s ?? 1;
     const scale = typeof s === 'number' ? new Vector3(s, s, s) : new Vector3(...s);
     const m = new Matrix4().compose(
@@ -323,16 +391,19 @@ export class Rig {
     if (m.determinant() < 0) g = flip(g);
     const n = g.attributes['position'].count;
     const c = new Color(paint.color);
+    const tip = new Color(paint.tip ?? paint.color);
     const tint = new Float32Array(n * 3);
     const fx = new Float32Array(n * 3);
+    const surface = paint.kind === 'skin' ? -1 : paint.kind === 'hair' ? -2 : (paint.metal ?? 0);
     g.computeBoundingBox();
     const top = g.boundingBox!.max.y;
     const h = Math.max(0.001, top - g.boundingBox!.min.y);
     const y = g.attributes['position'];
     for (let i = 0; i < n; i++) {
-      tint.set([c.r, c.g, c.b], i * 3);
-      const k = (top - y.getY(i)) / h;
-      fx.set([paint.glow ?? 0, paint.metal ?? 0, (paint.sway ?? 0) * k * k], i * 3);
+      const k = uv ? Math.max(0, Math.min(1, (uv.getY(i) - 0.45) * 2.4)) : 0;
+      tint.set([c.r + (tip.r - c.r) * k, c.g + (tip.g - c.g) * k, c.b + (tip.b - c.b) * k], i * 3);
+      const low = (top - y.getY(i)) / h;
+      fx.set([paint.glow ?? 0, surface, (paint.sway ?? 0) * low * low], i * 3);
     }
     g.setAttribute('tint', new BufferAttribute(tint, 3));
     g.setAttribute('fx', new BufferAttribute(fx, 3));
@@ -340,6 +411,15 @@ export class Rig {
       'onorm',
       paint.ink === false ? new BufferAttribute(new Float32Array(n * 3), 3) : smoothNormals(g),
     );
+    if (paint.kind === 'hair') {
+      // Fine line that fades out at the tip, or every lock ends in a black dot.
+      const o = g.attributes['onorm'];
+      for (let i = 0; i < n; i++) {
+        const t = uv ? uv.getY(i) : 0;
+        const k = 0.7 * (1 - t * t);
+        o.setXYZ(i, o.getX(i) * k, o.getY(i) * k, o.getZ(i) * k);
+      }
+    }
     const list = this.parts.get(this.bones[bone]) ?? [];
     list.push(g);
     this.parts.set(this.bones[bone], list);

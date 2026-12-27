@@ -1,5 +1,6 @@
 import { Box3, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { ClassId, Item, MonsterId } from '../core/models';
+import { elementOf } from '../core/elements';
 import { addArmor, addWeapon, paletteOf } from './gear';
 import { humanBones } from './hunter';
 import { Rig, Skin, V3 } from './kit';
@@ -34,7 +35,12 @@ function shoot(rig: Rig, size: number, turn: V3, pad = 1.08, head = false): stri
 /** Inventory pictures are the real 3D pieces, so what you see is what you wear. */
 export function itemImage(item: Item, cls: ClassId): string {
   const c = item.cls ?? cls;
-  const key = [item.slot, item.rank, item.variant % 3, item.slot === 'arma' ? c : ''].join('-');
+  const key = [
+    item.slot,
+    item.rank,
+    item.variant % 3,
+    item.slot === 'arma' ? c + elementOf(item) : '',
+  ].join('-');
   let url = cache.get(key);
   if (url) return url;
   const rig = new Rig(new Skin(paletteOf(item).glow, 0.006));

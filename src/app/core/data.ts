@@ -40,6 +40,8 @@ export interface Skill {
   heal?: number;
   shield?: number;
   stun?: number;
+  /** Every hit triggers the weapon's element. */
+  element?: boolean;
   color: string;
   anim: 'slash' | 'cast' | 'shoot';
   text: string;
@@ -130,7 +132,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     main: 'agilidad',
     basic: 'slash',
     taken: 1.05,
-    text: 'El más rápido. Vive de esquivar y del crítico.',
+    text: 'Pura velocidad. Vive de esquivar y del crítico.',
     base: stats(8, 14, 9, 5, 11),
     skills: [
       {
@@ -318,7 +320,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     main: 'inteligencia',
     basic: 'cast',
     taken: 1,
-    text: 'Se cura a sí mismo y a su grupo. Ideal para ir solo.',
+    text: 'Cura sus heridas y las de su grupo. Ideal para jugar en solitario.',
     base: stats(5, 8, 12, 14, 8),
     skills: [
       {
@@ -361,6 +363,15 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   },
 };
 export const CLASS_LIST = Object.values(CLASSES);
+const FEMALE: Partial<Record<ClassId, string>> = {
+  guerrero: 'Guerrera',
+  asesino: 'Asesina',
+  mago: 'Maga',
+  arquero: 'Arquera',
+  sanador: 'Sanadora',
+};
+export const className = (cls: ClassId, body: 'a' | 'b') =>
+  (body === 'b' && FEMALE[cls]) || CLASSES[cls].name;
 
 export const MONSTERS: Record<
   MonsterId,
@@ -408,24 +419,10 @@ export function itemName(slot: Slot, rank: number, variant: number, cls: ClassId
   return `${nouns[variant % 3]} ${MATERIAL[rank][Math.floor(variant / 3) % 3]}`;
 }
 
-export const HUNTER_NAMES = [
-  'Iria',
-  'Bruno',
-  'Vega',
-  'Unai',
-  'Nora',
-  'Kai',
-  'Leire',
-  'Hugo',
-  'Alma',
-  'Dario',
-  'Nerea',
-  'Izan',
-  'Lía',
-  'Marc',
-  'Sira',
-  'Teo',
-];
+export const HUNTER_NAMES = {
+  a: ['Bruno', 'Unai', 'Kai', 'Hugo', 'Dario', 'Izan', 'Marc', 'Teo'],
+  b: ['Iria', 'Vega', 'Nora', 'Leire', 'Alma', 'Nerea', 'Lía', 'Sira'],
+};
 export const HUNTER_TITLES = [
   'Colmillo Gris',
   'la Tormenta',

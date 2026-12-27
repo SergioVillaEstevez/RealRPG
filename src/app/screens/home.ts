@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { CLASSES, RANK_COLORS, RANKS, STATS } from '../core/data';
+import { className, RANK_COLORS, RANKS, STATS } from '../core/data';
 import { GameService } from '../core/game.service';
 import { HunterView } from '../ui/hunter-view';
 import { Icon } from '../ui/icon';
@@ -21,8 +21,9 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
             <div class="grow">
               <h1 class="clip">{{ s.hero.name }}</h1>
               <p class="row who">
-                <span class="rank" [style.--rc]="rankColor()">{{ rankName() }}</span
-                >{{ className() }}, nivel {{ s.level }}
+                <span class="rank" [style.--rc]="rankColor()">{{ rankName() }}</span>{{
+                  className()
+                }}, nivel {{ s.level }}
               </p>
             </div>
             <button class="closer" (click)="panel.set('ajustes')" aria-label="Ajustes">
@@ -132,8 +133,7 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
                     <div class="row">
                       <div class="grow">
                         <p class="row between">
-                          <span>{{ q.label }}</span
-                          ><span class="num dim small"
+                          <span>{{ q.label }}</span><span class="num dim small"
                             >{{ q.value }} / {{ q.goal }} {{ q.unit }}</span
                           >
                         </p>
@@ -168,6 +168,9 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
                     Tu partida se guarda solo en este teléfono. Haz una copia si vas a cambiar de
                     móvil o a borrar los datos del navegador.
                   </p>
+                  <a class="btn block" routerLink="/aspecto" style="text-decoration: none"
+                    >Cambiar aspecto</a
+                  >
                   <button class="btn ghost block" (click)="exportSave()">Guardar copia</button>
                   <button class="btn ghost block" (click)="file.click()">Restaurar copia</button>
                   <input
@@ -308,7 +311,9 @@ export class Home {
   protected readonly confirming = signal(false);
   protected readonly d = computed(() => this.game.derived()!);
   protected readonly hp = computed(() => Math.round((this.game.save()?.hp ?? 0) * this.d().hp));
-  protected readonly className = computed(() => CLASSES[this.game.save()!.hero.cls].name);
+  protected readonly className = computed(() =>
+    className(this.game.save()!.hero.cls, this.game.save()!.hero.look.body),
+  );
   protected readonly rankName = computed(() => RANKS[this.game.rank()]);
   protected readonly rankColor = computed(() => RANK_COLORS[this.game.rank()]);
   protected readonly ready = computed(

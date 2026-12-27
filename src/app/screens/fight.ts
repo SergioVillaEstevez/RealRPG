@@ -16,6 +16,8 @@ import { buildMonster } from '../art/monsters';
 import { Stage } from '../art/stage';
 import { Combat, CombatEvent } from '../core/combat';
 import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
+import { AFFINITY, ELEMENTS } from '../core/elements';
+import { kitOf } from '../core/skills';
 import { GameService } from '../core/game.service';
 import { GeoService } from '../core/geo.service';
 import { Loot } from '../core/models';
@@ -55,6 +57,19 @@ const SEATS = [
           }}</span>
           @if (!result()) {
             <button class="flee" (click)="flee()">Retirarse</button>
+          }
+        </div>
+        <div class="row tags small">
+          @if (h().weak; as w) {
+            <span [style.color]="w.color"
+              ><app-icon [name]="w.icon" [size]="16" />Débil a {{ w.name }}</span
+            >
+          }
+          @for (t of h().status; track t.icon) {
+            <span class="on" [style.--c]="t.color"
+              ><app-icon [name]="t.icon" [size]="16" />{{ t.status
+              }}{{ t.n > 1 ? ' x' + t.n : '' }}</span
+            >
           }
         </div>
       </header>
@@ -105,7 +120,7 @@ const SEATS = [
             >
               <app-icon name="potion" /><span class="num">{{ h().potions }}</span>
             </button>
-            @for (s of def.skills; track s.name; let i = $index) {
+            @for (s of kit.skills; track s.name; let i = $index) {
               <button
                 class="act"
                 [style.--c]="s.color"
@@ -229,6 +244,22 @@ const SEATS = [
       padding: calc(14px + env(safe-area-inset-top)) 16px 24px;
       background: linear-gradient(180deg, rgba(7, 7, 15, 0.9), transparent);
     }
+    .tags {
+      gap: 6px 12px;
+      flex-wrap: wrap;
+      min-height: 24px;
+    }
+    .tags span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tags .on {
+      padding: 2px 8px;
+      color: #0a0b18;
+      background: var(--c);
+      font-weight: 600;
+    }
     .big {
       height: 13px;
       margin: 8px 0 2px;
@@ -285,7 +316,7 @@ const SEATS = [
       list-style: none;
       position: absolute;
       left: 14px;
-      top: calc(122px + env(safe-area-inset-top));
+      top: calc(150px + env(safe-area-inset-top));
       margin: 0;
       padding: 0;
       width: 92px;
@@ -427,6 +458,10 @@ export class Fight implements AfterViewInit, OnDestroy {
   protected readonly enc = this.game.encounter()!;
   private readonly save = this.game.save()!;
   protected readonly def = CLASSES[this.save.hero.cls];
+  protected readonly kit = kitOf(this.save);
+  private readonly mine = this.kit.element
+    ? ELEMENTS[this.kit.element].color
+    : this.save.hero.look.aura;
   protected readonly level = this.save.level;
   protected readonly total = this.enc.foes.length;
   protected readonly allies = this.enc.allies.map((a) => ({ name: a.hero.name }));
@@ -449,13 +484,22 @@ export class Fight implements AfterViewInit, OnDestroy {
       ...derive(a.hero.cls, a.level, allyStats(a.hero.cls, a.level), a.equip),
     })),
     this.save.potions,
+    this.kit,
   );
 
   private readonly frame = signal(0);
   protected readonly h = computed(() => {
     this.frame();
     const f = this.fight;
+    const m = f.foe.monster;
+    const status = [
+      { ...ELEMENTS.fuego, n: f.burn > 0 ? 1 : 0 },
+      { ...ELEMENTS.hielo, n: f.frozen > 0 ? 1 : 0 },
+      { ...ELEMENTS.veneno, n: f.poison },
+    ].filter((t) => t.n);
     return {
+      status,
+      weak: m && ELEMENTS[AFFINITY[m].weak],
       foe: f.foe.name,
       foeLevel: f.foe.level,
       foeHp: f.foeHp / f.foe.hp,
@@ -562,7 +606,8 @@ export class Fight implements AfterViewInit, OnDestroy {
         const cls = e.who ? this.enc.allies[e.who - 1].hero : this.save.hero;
         const basic = CLASSES[cls.cls].basic;
         a.play(basic === 'slash' ? 'attack' : basic);
-        if (basic !== 'slash') this.later(90, () => s.bolt(this.chest(a), foeAt, cls.look.aura, 1));
+        if (basic !== 'slash')
+          this.later(90, () => s.bolt(this.chest(a), foeAt, e.who ? cls.look.aura : this.mine, 1));
         break;
       }
       case 'skill': {
@@ -598,22 +643,50 @@ export class Fight implements AfterViewInit, OnDestroy {
         break;
       }
       case 'damage':
-        this.foe.hit();
-        if (e.who === 0 && !e.color && this.def.basic === 'slash')
-          s.slash(foeAt, this.save.hero.look.aura, 0.95);
+        if (!e.proc) this.foe.hit();
+        if (e.who === 0 && !e.color && this.def.basic === 'slash') s.slash(foeAt, this.mine, 0.95);
         s.burst(
           foeAt,
-          e.color ?? (e.crit ? '#ffd257' : '#9fc4ff'),
+          e.color ?? (e.crit ? '#ffd257' : e.who ? '#9fc4ff' : this.mine),
           e.crit ? 16 : 7,
           e.crit ? 1.5 : 1,
         );
         if (e.crit) s.shake = Math.max(s.shake, 0.4);
         this.number(
           foeAt,
-          String(e.amount),
-          e.who ? '#9fb0d6' : e.crit ? '#ffd257' : '#ffffff',
+          String(e.amount) + (e.match === 1 && !e.proc ? '!' : ''),
+          e.who ? '#9fb0d6' : e.proc ? e.color! : e.crit ? '#ffd257' : '#ffffff',
           e.crit && !e.who,
         );
+        break;
+      case 'element': {
+        const el = ELEMENTS[e.element];
+        const base = this.foe.root.position;
+        if (e.element === 'rayo') {
+          s.bolt(
+            foeAt.clone().add(new Vector3((Math.random() - 0.5) * 1.5, 4, 0)),
+            foeAt,
+            el.color,
+            2.2,
+            0.1,
+          );
+          s.flash(foeAt, el.color, 1.6);
+        } else if (e.element === 'hielo') {
+          s.shockwave(base, el.color, 1.1);
+          s.burst(foeAt, '#dff8ff', 26, 1.1);
+        } else if (e.element === 'fuego') s.pillar(base, el.color, 0.8);
+        else if (e.element === 'veneno') s.burst(this.chest(this.foe, 0.3), el.color, 12, 0.7);
+        else s.slash(foeAt, el.color, 1.3);
+        break;
+      }
+      case 'echo':
+        this.say('Eco', '#d59bff');
+        break;
+      case 'revive':
+        this.say('Te levantas', '#ffe27a');
+        this.slow = 0.6;
+        s.pillar(this.team[0].root.position, '#ffe27a', 1.4);
+        s.shockwave(this.team[0].root.position, '#ffe27a', 2);
         break;
       case 'windup':
         this.foe.play('windup');

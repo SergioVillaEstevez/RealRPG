@@ -17,6 +17,7 @@ import { buildHunter } from '../art/hunter';
 import { Stage } from '../art/stage';
 import { monsterImage } from '../art/thumbs';
 import { RAID_LEVEL, RANK_COLORS, RANKS } from '../core/data';
+import { AFFINITY, ELEMENTS } from '../core/elements';
 import { GameService } from '../core/game.service';
 import { distance } from '../core/geo';
 import { GeoService } from '../core/geo.service';
@@ -40,6 +41,11 @@ const LOOK: Record<SpotKind, { icon: string; color: string; label: string }> = {
 };
 const SIM_SPEED = 14; // m/s: testing from the sofa should not take an afternoon
 const reachOf = (s: Spot) => (s.kind === 'incursion' ? RAID_REACH : REACH);
+
+/** Meters between ambushes. Kept outside the screen, or every fight would start the count again. */
+const rollAmbush = () => 130 + Math.random() * 190;
+let ambushFrom: number | null = null;
+let ambushAfter = rollAmbush();
 
 @Component({
   selector: 'app-map',
@@ -159,6 +165,12 @@ const reachOf = (s: Spot) => (s.kind === 'incursion' ? RAID_REACH : REACH);
               <app-loot [loot]="l" />
               <button class="btn block" (click)="close()">Recoger</button>
             } @else {
+              @if (foeAffinity(); as a) {
+                <p>
+                  Débil a <b [style.color]="a.weak.color">{{ a.weak.name }}</b>, resiste
+                  <b [style.color]="a.resist.color">{{ a.resist.name }}</b>.
+                </p>
+              }
               @switch (s.kind) {
                 @case ('incursion') {
                   <p>Dos guardianes y un jefe. Te acompañan {{ party() }}.</p>
@@ -237,6 +249,11 @@ export class WorldMap implements AfterViewInit, OnDestroy {
   protected readonly game = inject(GameService);
   protected readonly geo = inject(GeoService);
   private readonly places = inject(PlacesService);
+  /** What to bring to the fight on screen; in a raid, against its boss. */
+  protected readonly foeAffinity = computed(() => {
+    const m = this.encounter()?.foes.at(-1)?.monster;
+    return m && { weak: ELEMENTS[AFFINITY[m].weak], resist: ELEMENTS[AFFINITY[m].resist] };
+  });
   private readonly router = inject(Router);
   private readonly mapEl = viewChild.required<ElementRef<HTMLElement>>('map');
   private readonly avatarEl = viewChild.required<ElementRef<HTMLElement>>('avatar');
@@ -298,8 +315,6 @@ export class WorldMap implements AfterViewInit, OnDestroy {
   protected spinning: { x: number; bearing: number } | null = null;
   private wake?: { release(): Promise<void> };
   private readonly timer = setInterval(() => this.clock.set(Date.now()), 10_000);
-  private walkedAt = this.game.save()!.totals.walk;
-  private nextAmbush = this.rollAmbush();
 
   constructor() {
     effect(() => {
@@ -492,15 +507,14 @@ export class WorldMap implements AfterViewInit, OnDestroy {
     this.opened.set(null);
   }
 
-  private rollAmbush() {
-    const k = { caza: 0.55, calma: 2, armas: 1, tesoro: 1 }[this.zoneId()];
-    return (130 + Math.random() * 190) * k;
-  }
   private checkAmbush(walked: number) {
-    if (walked - this.walkedAt < this.nextAmbush || this.picked() || this.ambush() || this.modes())
+    // A new or restored save can have walked less than the last one.
+    if (ambushFrom === null || walked < ambushFrom) ambushFrom = walked;
+    const k = { caza: 0.55, calma: 2, armas: 1, tesoro: 1 }[this.zoneId()];
+    if (walked - ambushFrom < ambushAfter * k || this.picked() || this.ambush() || this.modes())
       return;
-    this.walkedAt = walked;
-    this.nextAmbush = this.rollAmbush();
+    ambushFrom = walked;
+    ambushAfter = rollAmbush();
     this.stickEnd();
     this.ambush.set(fieldEncounter(randomSeed(), this.game.save()!.level, true));
     navigator.vibrate?.([80, 60, 160]);
