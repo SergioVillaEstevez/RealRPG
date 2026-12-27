@@ -25,8 +25,8 @@ export function toggleFlat() {
 const FRAMES = {
   full: [0, 0, ART_W, ART_H, 1000],
   bust: [130, 40, 740, 740, 560],
-  face: [245, 130, 500, 500, 180],
-  eyes: [90, 250, 820, 330, 1000],
+  face: [270, 125, 460, 460, 180],
+  eyes: [90, 222, 820, 330, 1000],
 } as const;
 
 /** The hunter as an anime illustration, wearing the real gear. */
@@ -99,7 +99,7 @@ export class PortraitView implements OnDestroy {
     const g = c.getContext('2d')!;
     g.scale(k, k);
     g.translate(-x, -y);
-    drawPortrait(g, this.hero(), this.equip(), closed);
+    drawPortrait(g, this.hero(), this.equip(), closed, this.frame() === 'eyes');
   }
   ngOnDestroy() {
     clearTimeout(this.timer);
