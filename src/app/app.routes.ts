@@ -1,3 +1,49 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { CanActivateFn, Router, Routes } from '@angular/router';
+import { GameService } from './core/game.service';
 
-export const routes: Routes = [];
+const hasHero: CanActivateFn = () =>
+  !!inject(GameService).save() || inject(Router).parseUrl('/crear');
+const noHero: CanActivateFn = () => !inject(GameService).save() || inject(Router).parseUrl('/');
+const hasFight: CanActivateFn = () =>
+  !!inject(GameService).encounter() || inject(Router).parseUrl('/mapa');
+const hasShop: CanActivateFn = () =>
+  !!inject(GameService).shop() || inject(Router).parseUrl('/mapa');
+
+export const routes: Routes = [
+  {
+    path: '',
+    pathMatch: 'full',
+    canActivate: [hasHero],
+    loadComponent: () => import('./screens/home').then((m) => m.Home),
+  },
+  {
+    path: 'crear',
+    canActivate: [noHero],
+    data: { bare: true },
+    loadComponent: () => import('./screens/create').then((m) => m.Create),
+  },
+  {
+    path: 'mapa',
+    canActivate: [hasHero],
+    loadComponent: () => import('./screens/map').then((m) => m.WorldMap),
+  },
+  {
+    path: 'equipo',
+    canActivate: [hasHero],
+    loadComponent: () => import('./screens/gear').then((m) => m.Gear),
+  },
+  {
+    path: 'tienda',
+    canActivate: [hasHero, hasShop],
+    data: { bare: true },
+    loadComponent: () => import('./screens/shop').then((m) => m.Shop),
+  },
+  {
+    path: 'combate',
+    canActivate: [hasHero, hasFight],
+    data: { bare: true },
+    loadComponent: () => import('./screens/fight').then((m) => m.Fight),
+  },
+  { path: '**', redirectTo: '' },
+];

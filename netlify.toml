@@ -1,0 +1,22 @@
+[build]
+  command = "npm run build"
+  publish = "dist/rpg/browser"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Client-side routes
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    # Location is only for the game itself.
+    Permissions-Policy = "geolocation=(self), camera=(), microphone=()"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    # Work in progress: keep it out of search engines.
+    X-Robots-Tag = "noindex"

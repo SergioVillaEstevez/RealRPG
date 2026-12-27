@@ -1,59 +1,35 @@
-# Rpg
+# RealRPG
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 21.2.21.
+RPG de acción para móvil que se juega caminando por tu propia ciudad. Hecho con Angular, three.js y MapLibre.
 
-## Development server
+- **Tu personaje**: seis roles, aspecto configurable y siete ranuras de equipo que se ven puestas en el modelo 3D.
+- **Mapa real**: calles y comercios de OpenStreetMap. El supermercado es el herrero, la farmacia es el alquimista y los bares son tabernas. Si tu pueblo no los tiene en el mapa, aparece un comerciante ambulante.
+- **En la calle**: monstruos, emboscadas al andar, cazadores rivales, cofres y grietas de incursión de rango E a S.
+- **Solo**: las incursiones se juegan con tres aliados controlados por el juego. Todavía no hay multijugador en línea.
 
-To start a local development server, run:
-
-```bash
-ng serve
-```
-
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
-
-## Code scaffolding
-
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+## Desarrollo
 
 ```bash
-ng generate component component-name
+npm install
+npm start
+npm test
+npm run build
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+El GPS del navegador solo funciona con HTTPS o en `localhost`. Para probar sin salir de casa, elige "Probar en casa con joystick" en el mapa.
 
-```bash
-ng generate --help
-```
+## Estructura
 
-## Building
+| Carpeta | Contenido |
+| --- | --- |
+| `src/app/core` | Reglas, combate, mundo, GPS y partida guardada. Sin gráficos. |
+| `src/app/art` | Modelos 3D generados por código: cuerpo, equipo, monstruos y efectos. |
+| `src/app/screens` | Pantallas: creación, inicio, mapa, combate, equipo y tiendas. |
 
-To build the project run:
+El mundo es determinista: `core/world.ts` calcula qué hay en cada calle a partir de la posición y la hora, así que dos jugadores en el mismo sitio ven lo mismo sin servidor.
 
-```bash
-ng build
-```
+La partida se guarda en `localStorage`. En Ajustes se puede exportar e importar.
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
+## Publicar en Netlify
 
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+`netlify.toml` ya trae el comando, la carpeta y las rutas. En Netlify: *Add new site*, *Import an existing project*, GitHub, y elige este repositorio. Cada push publica una versión nueva.

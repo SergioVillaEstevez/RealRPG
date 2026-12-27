@@ -1,0 +1,97 @@
+import { Group } from 'three';
+import { Rig, V3 } from './kit';
+
+export type Anim = 'attack' | 'cast' | 'shoot' | 'dodge' | 'hurt' | 'windup' | 'strike' | 'roar';
+/** Bone rotations; `at` moves the whole body. Bones not named go back to rest. */
+export type Pose = Record<string, V3>;
+export interface Clip {
+  /** [duration, pose, snappiness] */
+  keys: [number, Pose, number?][];
+}
+
+/** Anything alive on stage. Poses are targets the bones chase, which blends every clip for free. */
+export class Actor {
+  readonly root: Group;
+  walking = 0;
+  dead = false;
+  private clip: Clip | null = null;
+  private t = 0;
+  private time = Math.random() * 10;
+  private flash = 0;
+  private fall = 0;
+  private readonly at: V3 = [0, 0, 0];
+
+  constructor(
+    readonly rig: Rig,
+    readonly height: number,
+    private readonly idle: Pose,
+    private readonly clips: Partial<Record<Anim, Clip>>,
+    private readonly motion: (a: Actor, time: number, pose: Pose) => void,
+  ) {
+    this.root = rig.root;
+    this.snap();
+  }
+
+  /** Jump straight to the idle pose. */
+  snap() {
+    for (const [n, b] of Object.entries(this.rig.bones)) {
+      const p = this.idle[n] ?? this.rig.rest[n];
+      b.rotation.set(p[0], p[1], p[2]);
+    }
+  }
+  play(a: Anim) {
+    const c = this.clips[a] ?? this.clips.attack;
+    if (this.dead || !c) return;
+    this.clip = c;
+    this.t = 0;
+  }
+  hit() {
+    // Fast combos would otherwise keep the target solid white.
+    if (this.flash < 0.05) this.flash = 0.45;
+  }
+  die() {
+    this.dead = true;
+    this.clip = null;
+  }
+
+  update(dt: number) {
+    this.time += dt;
+    const u = this.rig.skin.u;
+    u.uTime.value = this.time;
+    u.uWind.value += (this.walking * 0.7 - u.uWind.value) * Math.min(1, dt * 4);
+    this.flash = Math.max(0, this.flash - dt * 5);
+    u.uFlash.value = this.flash;
+
+    let pose: Pose = { ...this.idle };
+    let speed = 7;
+    if (this.clip) {
+      this.t += dt;
+      let t = this.t;
+      const key = this.clip.keys.find(([d]) => (t -= d) < 0);
+      if (key) {
+        pose = { ...pose, ...key[1] };
+        speed = key[2] ?? 18;
+      } else this.clip = null;
+    }
+    if (!this.clip && !this.dead) this.motion(this, this.time, pose);
+    if (this.dead) {
+      this.fall += dt;
+      u.uDissolve.value = Math.min(1.01, Math.max(0, this.fall - 0.25) * 0.95);
+      pose['at'] = [0, -0.06 * this.fall, -0.25];
+    }
+    const k = 1 - Math.exp(-dt * speed);
+    for (const [n, b] of Object.entries(this.rig.bones)) {
+      const p = pose[n] ?? this.rig.rest[n];
+      b.rotation.x += (p[0] - b.rotation.x) * k;
+      b.rotation.y += (p[1] - b.rotation.y) * k;
+      b.rotation.z += (p[2] - b.rotation.z) * k;
+    }
+    const at = pose['at'] ?? [0, 0, 0];
+    const body = this.rig.bones['body'];
+    for (let i = 0; i < 3; i++) this.at[i] += (at[i] - this.at[i]) * k;
+    if (body) body.position.set(this.at[0], this.rig.rest['bodyPos'][1] + this.at[1], this.at[2]);
+  }
+  dispose() {
+    this.rig.dispose();
+  }
+}

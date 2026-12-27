@@ -1,1 +1,376 @@
-/* You can add global styles to this file, and also import other style files */
+@import '@fontsource/chakra-petch/500.css';
+@import '@fontsource/chakra-petch/700.css';
+@import '@fontsource/barlow/400.css';
+@import '@fontsource/barlow/600.css';
+
+:root {
+  --void: #07070f;
+  --panel: rgba(11, 13, 28, 0.9);
+  --line: rgba(110, 170, 255, 0.34);
+  --ink: #e9efff;
+  --dim: #9aa6c8;
+  --system: #58c7ff;
+  --violet: #8b6bff;
+  --gold: #f2c14e;
+  --blood: #ff4f6d;
+  --life: #4fe08f;
+  --head: 'Chakra Petch', sans-serif;
+  --nav: calc(64px + env(safe-area-inset-bottom));
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  background: var(--void);
+  color: var(--ink);
+  font:
+    400 16px/1.4 Barlow,
+    sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+app-root {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-width: 560px;
+  display: block;
+  overflow: hidden;
+  background: var(--void);
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+.head {
+  font-family: var(--head);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+}
+h2 {
+  font-size: 1.25rem;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--system);
+  outline-offset: 2px;
+}
+.num {
+  font-family: var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.dim {
+  color: var(--dim);
+}
+.small {
+  font-size: 0.875rem;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.between {
+  justify-content: space-between;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.stack {
+  display: grid;
+  gap: 12px;
+}
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screen {
+  position: absolute;
+  inset: 0;
+}
+.scene,
+.scene canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* The System speaks through these windows. */
+.win {
+  position: relative;
+  background: linear-gradient(180deg, rgba(20, 28, 62, 0.93), var(--panel) 45%);
+  border: 1px solid var(--line);
+  clip-path: polygon(
+    14px 0,
+    100% 0,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    0 100%,
+    0 14px
+  );
+  padding: 16px;
+}
+.win::before,
+.win::after {
+  content: '';
+  position: absolute;
+  width: 21px;
+  height: 1.5px;
+  background: var(--system);
+  transform: rotate(-45deg);
+}
+.win::before {
+  left: -4px;
+  top: 6px;
+}
+.win::after {
+  right: -4px;
+  bottom: 6px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px 18px;
+  font: 700 1rem/1.1 var(--head);
+  color: #06101c;
+  background: var(--system);
+  white-space: nowrap;
+  clip-path: polygon(
+    10px 0,
+    100% 0,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0 100%,
+    0 10px
+  );
+  transition:
+    transform 0.08s,
+    filter 0.15s;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+  filter: brightness(1.15);
+}
+.btn.ghost {
+  background: rgba(88, 130, 220, 0.2);
+  color: var(--ink);
+}
+.btn.danger {
+  background: var(--blood);
+  color: #1d0308;
+}
+.btn.gold {
+  background: var(--gold);
+  color: #211603;
+}
+.btn:disabled,
+.btn.gold:disabled,
+.btn.danger:disabled {
+  background: #2a3150;
+  color: #8490b4;
+}
+.btn.block {
+  width: 100%;
+}
+.btn.slim {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 0.9375rem;
+}
+
+.bar {
+  height: 8px;
+  background: rgba(140, 160, 220, 0.2);
+  overflow: hidden;
+  transform: skewX(-24deg);
+}
+.bar > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  transform-origin: left;
+  background: var(--system);
+  transition: transform 0.2s;
+}
+.bar.hp > i {
+  background: var(--life);
+}
+.bar.foe > i {
+  background: var(--blood);
+}
+
+.rank {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  font: 700 1rem/1 var(--head);
+  color: var(--rc);
+  border: 1.5px solid var(--rc);
+  background: rgba(5, 6, 16, 0.7);
+}
+
+.sheet-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(4, 4, 12, 0.6);
+  animation: fade 0.15s;
+}
+.sheet {
+  width: 100%;
+  max-height: 82%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+  border-inline: 0;
+  border-bottom: 0;
+  background: linear-gradient(180deg, #141c3e, #0b0d1c 45%);
+  animation: rise 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.sheet::after {
+  display: none;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+
+.item {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  display: block;
+  border: 1px solid color-mix(in srgb, var(--rc) 65%, transparent);
+  background: radial-gradient(
+    circle at 50% 45%,
+    color-mix(in srgb, var(--rc) 30%, #0b0d1c),
+    #0a0b18 72%
+  );
+}
+.item img {
+  position: absolute;
+  inset: 5%;
+  width: 90%;
+  height: 90%;
+  object-fit: contain;
+}
+.item .plus,
+.item .rk {
+  position: absolute;
+  font: 700 0.875rem/1 var(--head);
+  text-shadow:
+    0 0 4px #000,
+    0 0 4px #000;
+}
+.item .plus {
+  right: 5px;
+  bottom: 5px;
+}
+.item .rk {
+  left: 5px;
+  top: 5px;
+  color: var(--rc);
+}
+.item.empty {
+  border: 1px dashed rgba(140, 160, 220, 0.4);
+  background: rgba(10, 12, 26, 0.6);
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.item .better {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-top: 0;
+  border-bottom: 9px solid var(--life);
+}
+
+.maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background: rgba(9, 10, 24, 0.75);
+  color: var(--dim);
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--dim) !important;
+}
+.maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+
+.link {
+  color: var(--system);
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.closer {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  margin: -8px -8px -8px 0;
+  color: var(--dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

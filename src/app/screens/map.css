@@ -1,0 +1,241 @@
+.map {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(70% 45% at 50% 60%, #221d4c, #0d0d20);
+  touch-action: none;
+}
+.avatar {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 190px;
+  height: 228px;
+  margin: -172px 0 0 -95px;
+  pointer-events: none;
+}
+.avatar canvas {
+  width: 100%;
+  height: 100%;
+}
+.avatar::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 19px;
+  width: 150px;
+  height: 74px;
+  margin-left: -75px;
+  border-radius: 50%;
+  border: 2px solid rgba(88, 199, 255, 0.65);
+  background: radial-gradient(rgba(88, 199, 255, 0.28), transparent 70%);
+}
+header {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: calc(14px + env(safe-area-inset-top)) 16px 30px;
+  background: linear-gradient(180deg, rgba(7, 7, 15, 0.94) 40%, transparent);
+  pointer-events: none;
+}
+.zone {
+  font-size: 1.1875rem;
+}
+.hp {
+  flex: 0 0 84px;
+  text-align: right;
+}
+.notice {
+  margin-top: 10px;
+  padding: 8px 12px;
+  background: rgba(60, 40, 6, 0.92);
+  color: #ffe2a0;
+}
+.side {
+  position: absolute;
+  right: 12px;
+  bottom: calc(var(--nav) + 40px);
+  display: grid;
+  gap: 10px;
+}
+.side button {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 1.5rem;
+}
+.stick {
+  position: absolute;
+  left: 20px;
+  bottom: calc(var(--nav) + 26px);
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  background: rgba(10, 12, 30, 0.6);
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+.stick i {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--system);
+  opacity: 0.85;
+}
+.intro,
+.ambush {
+  position: absolute;
+  inset: 0 0 var(--nav);
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(6, 5, 18, 0.62);
+  overflow: auto;
+}
+.intro h1 {
+  font-size: 1.875rem;
+}
+.ambush {
+  z-index: 25;
+  background: radial-gradient(rgba(120, 10, 30, 0.35), rgba(6, 2, 8, 0.9));
+  animation: alarm 0.35s;
+}
+.ambush .win {
+  width: min(100%, 350px);
+  text-align: center;
+  border-color: rgba(255, 79, 109, 0.6);
+}
+.ambush h1 {
+  font-size: 2.25rem;
+  color: var(--blood);
+}
+.ambush img {
+  width: 190px;
+  height: 190px;
+  margin: -8px auto;
+}
+@keyframes alarm {
+  0%,
+  40% {
+    background-color: rgba(255, 40, 70, 0.55);
+  }
+}
+.mob {
+  width: 92px;
+  height: 92px;
+  flex: none;
+}
+.glyph {
+  flex: none;
+  width: 60px;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  border: 1px solid currentColor;
+}
+
+:host ::ng-deep .spot {
+  position: absolute;
+  width: 52px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  opacity: 0.82;
+}
+:host ::ng-deep .spot.near {
+  opacity: 1;
+  z-index: 2;
+}
+:host ::ng-deep .spot .in {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: #0a0b18;
+}
+:host ::ng-deep .spot .in::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  background: var(--c);
+  transform: rotate(45deg);
+  z-index: -1;
+  box-shadow: 0 0 0 2px rgba(7, 7, 15, 0.85);
+}
+:host ::ng-deep .spot.near .in::before {
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 18px var(--c);
+}
+:host ::ng-deep .spot.monstruo {
+  width: 78px;
+  height: 78px;
+}
+:host ::ng-deep .spot.monstruo .in {
+  width: 100%;
+  height: 100%;
+}
+:host ::ng-deep .spot.monstruo .in::before {
+  inset: auto 14px 0;
+  height: 16px;
+  border-radius: 50%;
+  transform: none;
+  opacity: 0.55;
+  box-shadow: none;
+}
+:host ::ng-deep .spot.monstruo.near .in::before {
+  opacity: 1;
+  box-shadow: 0 0 14px var(--c);
+}
+:host ::ng-deep .spot.monstruo img {
+  width: 100%;
+  height: 100%;
+}
+:host ::ng-deep .spot.incursion {
+  width: 74px;
+  height: 106px;
+  opacity: 1;
+}
+:host ::ng-deep .spot.incursion .in {
+  width: 58px;
+  height: 92px;
+  color: #fff;
+}
+:host ::ng-deep .spot.incursion .in::before {
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(#05040c 18%, var(--c) 62%, transparent 72%);
+  box-shadow: none;
+  animation: gate 2.4s linear infinite;
+}
+:host ::ng-deep .spot.incursion b {
+  position: absolute;
+  bottom: 0;
+  padding: 3px 8px;
+  font: 700 1rem/1 var(--head);
+  color: var(--c);
+  background: #07070f;
+  border: 1px solid var(--c);
+}
+@keyframes gate {
+  0% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.1, 0.96);
+  }
+}
+:host ::ng-deep .maplibregl-ctrl-bottom-right {
+  bottom: var(--nav);
+}
+@media (max-height: 620px) {
+  .ambush img {
+    width: 120px;
+    height: 120px;
+  }
+}

@@ -1,0 +1,755 @@
+import {
+  AfterViewInit,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  OnDestroy,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { Router } from '@angular/router';
+import { Vector3 } from 'three';
+import { Actor } from '../art/actor';
+import { buildHunter } from '../art/hunter';
+import { buildMonster } from '../art/monsters';
+import { Stage } from '../art/stage';
+import { Combat, CombatEvent } from '../core/combat';
+import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
+import { GameService } from '../core/game.service';
+import { GeoService } from '../core/geo.service';
+import { Loot } from '../core/models';
+import { derive, rewards } from '../core/rules';
+import { randomSeed } from '../core/rng';
+import { zoneAt } from '../core/world';
+import { Icon } from '../ui/icon';
+import { LootList } from '../ui/loot-list';
+
+const FOE = new Vector3(0.4, 0, -2.3);
+const SEATS = [
+  new Vector3(-0.5, 0, 1.2),
+  new Vector3(1.6, 0, -0.5),
+  new Vector3(-1.3, 0, -0.4),
+  new Vector3(1.3, 0, 0.75),
+];
+
+@Component({
+  selector: 'app-fight',
+  imports: [Icon, LootList],
+  template: `
+    <div class="screen">
+      <div class="scene"><canvas #c></canvas></div>
+      <div class="hurt" [class.on]="pain()"></div>
+      <div #numbers class="numbers" aria-hidden="true"></div>
+
+      <header>
+        <div class="row between">
+          <h2 class="clip grow">{{ h().foe }}</h2>
+          <span class="num dim">Nv. {{ h().foeLevel }}</span>
+          <span class="rank" [style.--rc]="color">{{ rank }}</span>
+        </div>
+        <div class="bar foe big"><i [style.transform]="'scaleX(' + h().foeHp + ')'"></i></div>
+        <div class="row between small">
+          <span class="dim">{{
+            total > 1 ? 'Enemigo ' + (h().index + 1) + ' de ' + total : label
+          }}</span>
+          @if (!result()) {
+            <button class="flee" (click)="flee()">Retirarse</button>
+          }
+        </div>
+      </header>
+
+      @if (h().windup > 0) {
+        <div class="warn" [class.heavy]="h().heavy" [class.now]="h().windupLeft < 0.34">
+          <p class="head">{{ h().heavy ? 'Golpe brutal' : 'Va a atacar' }}</p>
+          <div class="bar"><i [style.transform]="'scaleX(' + (1 - h().windup) + ')'"></i></div>
+        </div>
+      }
+      @if (banner(); as b) {
+        <p class="banner head" [style.color]="b.color">{{ b.text }}</p>
+      }
+
+      @if (allies.length) {
+        <ul class="party">
+          @for (a of allies; track $index) {
+            <li [class.down]="!h().party[$index + 1]">
+              <span class="small">{{ a.name }}</span>
+              <div class="bar hp">
+                <i [style.transform]="'scaleX(' + h().party[$index + 1] + ')'"></i>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+
+      @if (!result()) {
+        <footer>
+          <div class="me">
+            <p class="row between num">
+              <span
+                >{{ h().hp }}
+                @if (h().shield) {
+                  <span style="color: var(--system)"> +{{ h().shield }}</span>
+                }</span
+              ><span style="color: #9db4ff">{{ h().mana }}</span>
+            </p>
+            <div class="bar hp"><i [style.transform]="'scaleX(' + h().party[0] + ')'"></i></div>
+            <div class="bar mana"><i [style.transform]="'scaleX(' + h().mana / 100 + ')'"></i></div>
+          </div>
+          <div class="pad">
+            <button
+              class="act potion"
+              [disabled]="!h().potions || h().potionCd > 0"
+              (pointerdown)="fight.drink()"
+              aria-label="Beber poción"
+            >
+              <app-icon name="potion" /><span class="num">{{ h().potions }}</span>
+            </button>
+            @for (s of def.skills; track s.name; let i = $index) {
+              <button
+                class="act"
+                [style.--c]="s.color"
+                [disabled]="level < s.level || h().cd[i] > 0 || h().mana < s.mana"
+                (pointerdown)="fight.cast($any(i))"
+              >
+                <i class="cool" [style.transform]="'scaleY(' + h().cd[i] / s.cd + ')'"></i>
+                @if (level < s.level) {
+                  <app-icon name="lock" /><span>Nivel {{ s.level }}</span>
+                } @else {
+                  <app-icon [name]="i ? 'star' : 'bolt'" /><span>{{ s.name }}</span>
+                }
+              </button>
+            }
+            <button
+              class="act ult"
+              [class.ready]="h().ult >= 100"
+              [style.--c]="def.ultimate.color"
+              [disabled]="h().ult < 100"
+              (pointerdown)="fight.cast('ult')"
+            >
+              <i class="fill" [style.transform]="'scaleY(' + h().ult / 100 + ')'"></i>
+              <app-icon name="portal" /><span>{{ def.ultimate.name }}</span>
+            </button>
+            <button
+              class="act dodge"
+              [class.urge]="h().windup > 0 && h().windupLeft < 0.34"
+              [disabled]="h().dodgeCd > 0"
+              (pointerdown)="fight.dodge()"
+            >
+              <app-icon name="dodge" [size]="26" /><span>Esquivar</span>
+            </button>
+            <button
+              class="act hit"
+              (pointerdown)="hold($event)"
+              (pointerup)="holding = false"
+              (pointercancel)="holding = false"
+              (lostpointercapture)="holding = false"
+              (keydown.enter)="fight.attack()"
+              (keydown.space)="fight.attack()"
+            >
+              <app-icon name="sword" [size]="34" /><span>Atacar</span>
+            </button>
+          </div>
+        </footer>
+      }
+
+      @if (result(); as r) {
+        <div class="end">
+          <div class="win stack" role="dialog">
+            <h1 [style.color]="r.win ? 'var(--system)' : 'var(--blood)'">
+              {{ r.win ? (enc.kind === 'incursion' ? 'Grieta cerrada' : 'Victoria') : 'Has caído' }}
+            </h1>
+            @if (r.loot; as l) {
+              <app-loot [loot]="l" />
+              @if (r.overflow) {
+                <p class="dim small">Mochila llena: lo que no cabía se ha convertido en esencia.</p>
+              }
+            } @else {
+              <p>
+                Pierdes un 5% de tu oro. Cúrate en una taberna, mejora tu equipo en el herrero y
+                vuelve.
+              </p>
+              <p class="dim">
+                Pulsa Esquivar justo antes del golpe: evitas el daño y tu siguiente ataque es
+                crítico.
+              </p>
+            }
+            <button class="btn block" (click)="leave()">Volver al mapa</button>
+          </div>
+        </div>
+      }
+    </div>
+  `,
+  styles: `
+    .numbers,
+    .hurt {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .hurt {
+      box-shadow: inset 0 0 90px 24px var(--blood);
+      opacity: 0;
+      transition: opacity 0.35s;
+    }
+    .hurt.on {
+      opacity: 0.75;
+      transition: none;
+    }
+    :host ::ng-deep .n {
+      position: absolute;
+      font: 700 1.375rem/1 var(--head);
+      text-shadow:
+        0 2px 0 #000,
+        0 0 6px #000;
+      animation: float 0.85s ease-out forwards;
+    }
+    :host ::ng-deep .n.crit {
+      font-size: 2.125rem;
+    }
+    @keyframes float {
+      0% {
+        transform: translate(-50%, 0) scale(1.5);
+      }
+      18% {
+        transform: translate(-50%, -14px) scale(1);
+      }
+      70% {
+        opacity: 1;
+      }
+      100% {
+        transform: translate(-50%, -70px);
+        opacity: 0;
+      }
+    }
+    header {
+      position: absolute;
+      inset: 0 0 auto;
+      padding: calc(14px + env(safe-area-inset-top)) 16px 24px;
+      background: linear-gradient(180deg, rgba(7, 7, 15, 0.9), transparent);
+    }
+    .big {
+      height: 13px;
+      margin: 8px 0 2px;
+    }
+    .flee {
+      min-height: 44px;
+      padding: 0 4px;
+      color: var(--dim);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .warn {
+      position: absolute;
+      top: 24%;
+      left: 50%;
+      width: 190px;
+      margin-left: -95px;
+      text-align: center;
+      color: var(--gold);
+      pointer-events: none;
+      text-shadow: 0 0 8px #000;
+    }
+    .warn .bar > i {
+      background: currentColor;
+      transition: none;
+    }
+    .warn.heavy {
+      color: var(--blood);
+      font-size: 1.25rem;
+    }
+    .warn.now {
+      color: #fff;
+    }
+    .banner {
+      position: absolute;
+      top: 33%;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 1.875rem;
+      text-shadow:
+        0 0 20px currentColor,
+        0 2px 4px #000;
+      pointer-events: none;
+      animation: slam 0.25s;
+    }
+    @keyframes slam {
+      from {
+        transform: scale(1.8);
+        opacity: 0;
+      }
+    }
+    .party {
+      list-style: none;
+      position: absolute;
+      left: 14px;
+      top: calc(122px + env(safe-area-inset-top));
+      margin: 0;
+      padding: 0;
+      width: 92px;
+      display: grid;
+      gap: 6px;
+      text-shadow: 0 1px 3px #000;
+    }
+    .party .bar {
+      height: 5px;
+    }
+    .down {
+      opacity: 0.4;
+    }
+    footer {
+      position: absolute;
+      inset: auto 0 0;
+      padding: 46px 14px calc(14px + env(safe-area-inset-bottom));
+      background: linear-gradient(0deg, rgba(7, 7, 15, 0.94) 55%, transparent);
+    }
+    .me .bar {
+      margin-top: 4px;
+    }
+    .me .hp {
+      height: 11px;
+    }
+    .me .mana {
+      height: 6px;
+    }
+    .mana > i {
+      background: #6f8dff;
+    }
+    .pad {
+      margin-top: 12px;
+      display: grid;
+      gap: 8px;
+      grid-template: 'p a b u' 66px 'd d h h' 82px / 0.62fr 1fr 1fr 1fr;
+    }
+    .act {
+      --c: var(--system);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid color-mix(in srgb, var(--c) 60%, transparent);
+      background: color-mix(in srgb, var(--c) 18%, #0b0d1c);
+      color: var(--ink);
+      font: 500 0.875rem/1.05 var(--head);
+      touch-action: none;
+    }
+    .act > * {
+      position: relative;
+    }
+    .act:active:not(:disabled) {
+      filter: brightness(1.5);
+    }
+    .act:disabled {
+      color: #8790b0;
+      border-color: #2c3352;
+    }
+    .act app-icon {
+      color: var(--c);
+    }
+    .act:disabled app-icon {
+      color: #69739a;
+    }
+    .cool,
+    .fill {
+      position: absolute !important;
+      inset: 0;
+      transform-origin: bottom;
+      background: rgba(4, 5, 14, 0.72);
+    }
+    .fill {
+      background: color-mix(in srgb, var(--c) 42%, transparent);
+    }
+    .ult.ready {
+      animation: pulse 0.9s infinite alternate;
+    }
+    @keyframes pulse {
+      to {
+        filter: brightness(1.7);
+      }
+    }
+    .potion {
+      --c: var(--life);
+    }
+    .dodge {
+      grid-area: d;
+      --c: #9fe0ff;
+      font-size: 1rem;
+    }
+    .dodge.urge {
+      background: #d9f4ff;
+      color: #06101c;
+    }
+    .dodge.urge app-icon {
+      color: #06101c;
+    }
+    .hit {
+      grid-area: h;
+      --c: var(--blood);
+      font-size: 1.125rem;
+      font-weight: 700;
+      background: linear-gradient(160deg, #8e2238, #3c0f1f);
+    }
+    .hit app-icon {
+      color: #fff;
+    }
+    .end {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgba(4, 4, 12, 0.6);
+      animation: fade 0.3s;
+    }
+    .end .win {
+      width: min(100%, 380px);
+      padding: 22px;
+    }
+    .end h1 {
+      font-size: 2.125rem;
+    }
+  `,
+})
+export class Fight implements AfterViewInit, OnDestroy {
+  private readonly game = inject(GameService);
+  private readonly geo = inject(GeoService);
+  private readonly router = inject(Router);
+  private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('c');
+  private readonly numbers = viewChild.required<ElementRef<HTMLElement>>('numbers');
+
+  protected readonly enc = this.game.encounter()!;
+  private readonly save = this.game.save()!;
+  protected readonly def = CLASSES[this.save.hero.cls];
+  protected readonly level = this.save.level;
+  protected readonly total = this.enc.foes.length;
+  protected readonly allies = this.enc.allies.map((a) => ({ name: a.hero.name }));
+  protected readonly label = {
+    monstruo: 'Combate',
+    emboscada: 'Emboscada',
+    rival: 'Duelo',
+    incursion: 'Incursión',
+  }[this.enc.kind];
+  protected readonly rank = RANKS[this.enc.rank];
+  protected readonly color = RANK_COLORS[this.enc.rank];
+  protected readonly fight = new Combat(
+    this.enc,
+    this.save.hero.cls,
+    this.game.derived()!,
+    this.level,
+    this.save.hp,
+    this.enc.allies.map((a) => ({
+      cls: a.hero.cls,
+      ...derive(a.hero.cls, a.level, allyStats(a.hero.cls, a.level), a.equip),
+    })),
+    this.save.potions,
+  );
+
+  private readonly frame = signal(0);
+  protected readonly h = computed(() => {
+    this.frame();
+    const f = this.fight;
+    return {
+      foe: f.foe.name,
+      foeLevel: f.foe.level,
+      foeHp: f.foeHp / f.foe.hp,
+      index: f.foeIndex,
+      hp: Math.ceil(f.party[0].hp),
+      party: f.party.map((p) => p.hp / p.max),
+      shield: Math.round(f.shield),
+      mana: Math.floor(f.mana),
+      ult: f.ult,
+      cd: f.skillCd,
+      dodgeCd: f.dodgeCd,
+      potions: f.potions,
+      potionCd: f.potionCd,
+      windup: f.windup > 0 ? f.windup / f.windupTotal : 0,
+      windupLeft: f.windup,
+      heavy: f.heavy,
+    };
+  });
+  protected readonly result = signal<{ win: boolean; loot?: Loot; overflow?: number } | null>(null);
+  protected readonly banner = signal<{ text: string; color: string } | null>(null);
+  protected readonly pain = signal(false);
+  protected holding = false;
+
+  private stage!: Stage;
+  private foe!: Actor;
+  private team: Actor[] = [];
+  private corpses: Actor[] = [];
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private slow = 0;
+  private hudClock = 0;
+
+  ngAfterViewInit() {
+    const s = (this.stage = new Stage(this.canvas().nativeElement, {
+      aura: this.enc.kind === 'incursion' ? this.color : '#5a6cff',
+    }));
+    this.team = [this.save, ...this.enc.allies].map((m, i) => {
+      const a = buildHunter(m.hero, m.equip);
+      a.root.position.copy(SEATS[i]);
+      a.root.rotation.y = Math.atan2(FOE.x - SEATS[i].x, FOE.z - SEATS[i].z);
+      s.scene.add(a.root);
+      return a;
+    });
+    this.nextFoe();
+    s.onFrame = (dt) => this.update(dt);
+    if (this.enc.kind !== 'monstruo')
+      this.say(this.enc.kind === 'incursion' ? 'Empieza la incursión' : this.enc.title, this.color);
+  }
+
+  private nextFoe() {
+    const f = this.fight.foe;
+    this.foe = f.monster
+      ? buildMonster(f.monster, f.boss)
+      : buildHunter(f.hunter!.hero, f.hunter!.equip);
+    this.foe.root.position.copy(FOE);
+    if (f.boss) this.foe.root.position.z -= 0.7;
+    this.foe.root.rotation.y = -0.12;
+    this.stage.scene.add(this.foe.root);
+    this.foe.play('roar');
+    if (f.boss) {
+      this.say(f.name, this.color);
+      this.stage.shake = 1;
+      this.stage.shockwave(this.foe.root.position, this.color, 2.4);
+    }
+  }
+
+  private update(dt: number) {
+    const s = this.stage;
+    this.slow = Math.max(0, this.slow - dt);
+    const g = this.slow > 0 ? dt * 0.3 : dt;
+    if (this.holding) this.fight.attack();
+    for (const e of this.fight.tick(g)) this.show(e);
+
+    // Portrait phones need more distance; large bosses push the camera back.
+    const tall = Math.max(this.foe.height, 1.9);
+    const narrow = Math.max(0, 0.62 - s.camera.aspect) * 13;
+    const z = 6.6 + (tall - 1.9) * 1.5 + narrow + (this.team.length > 1 ? 0.8 : 0);
+    const k = 1 - Math.exp(-dt * 3);
+    s.camera.position.lerp(
+      new Vector3(0.55, 2.3 + (tall - 1.9) * 0.3, z),
+      s.camera.position.lengthSq() ? k : 1,
+    );
+    s.look.lerp(new Vector3(0, 0.72 + (tall - 1.9) * 0.22, -0.9), k);
+
+    this.team.forEach((a) => a.update(g));
+    this.foe.update(g);
+    this.corpses.forEach((c) => c.update(g));
+    this.hudClock += dt;
+    if (this.hudClock > 0.05) {
+      this.hudClock = 0;
+      this.frame.update((n) => n + 1);
+    }
+  }
+
+  private chest(a: Actor, k = 0.62): Vector3 {
+    return a.root.position.clone().add(new Vector3(0, a.height * k, 0));
+  }
+
+  private show(e: CombatEvent) {
+    const s = this.stage;
+    const foeAt = this.chest(this.foe).add(new Vector3(0, 0, 0.4));
+    switch (e.t) {
+      case 'attack': {
+        const a = this.team[e.who];
+        const cls = e.who ? this.enc.allies[e.who - 1].hero : this.save.hero;
+        const basic = CLASSES[cls.cls].basic;
+        a.play(basic === 'slash' ? 'attack' : basic);
+        if (basic !== 'slash') this.later(90, () => s.bolt(this.chest(a), foeAt, cls.look.aura, 1));
+        break;
+      }
+      case 'skill': {
+        const me = this.team[0];
+        const k = e.skill;
+        me.play(k.anim === 'slash' ? 'attack' : k.anim);
+        s.flash(this.chest(me), k.color, e.ultimate ? 4 : 2);
+        if (e.ultimate) {
+          this.say(k.name, k.color);
+          this.slow = 0.45;
+          s.shockwave(me.root.position, k.color, 2);
+        }
+        if (k.heal || k.shield)
+          this.team.forEach((a) => !a.dead && s.pillar(a.root.position, k.color, 0.8));
+        for (let i = 0; i < k.hits; i++)
+          this.later(170 + i * 90, () => {
+            if (k.anim === 'shoot')
+              s.bolt(
+                k.hits > 3
+                  ? foeAt.clone().add(new Vector3((Math.random() - 0.5) * 2, 4, 0.5))
+                  : this.chest(me),
+                foeAt,
+                k.color,
+                e.ultimate ? 3 : 1.6,
+              );
+            else if (k.anim === 'cast')
+              i % 2 === 0
+                ? s.pillar(this.foe.root.position, k.color, e.ultimate ? 1.8 : 1.1)
+                : s.burst(foeAt, k.color, 14, 1.3);
+            else s.slash(foeAt, k.color, (e.ultimate ? 1.7 : 1.15) * (this.foe.height / 1.9));
+          });
+        if (e.ultimate) this.later(400, () => (s.shake = 1.2));
+        break;
+      }
+      case 'damage':
+        this.foe.hit();
+        if (e.who === 0 && !e.color && this.def.basic === 'slash')
+          s.slash(foeAt, this.save.hero.look.aura, 0.95);
+        s.burst(
+          foeAt,
+          e.color ?? (e.crit ? '#ffd257' : '#9fc4ff'),
+          e.crit ? 16 : 7,
+          e.crit ? 1.5 : 1,
+        );
+        if (e.crit) s.shake = Math.max(s.shake, 0.4);
+        this.number(
+          foeAt,
+          String(e.amount),
+          e.who ? '#9fb0d6' : e.crit ? '#ffd257' : '#ffffff',
+          e.crit && !e.who,
+        );
+        break;
+      case 'windup':
+        this.foe.play('windup');
+        s.flash(this.chest(this.foe, 0.85), e.heavy ? '#ff3b4f' : '#ffc94d', 1.6);
+        break;
+      case 'strike':
+        this.foe.play('strike');
+        s.shake = Math.max(s.shake, e.heavy ? 0.8 : 0.3);
+        if (e.heavy) s.shockwave(SEATS[0], '#ff4f6d', 1.4);
+        break;
+      case 'hurt': {
+        const a = this.team[e.who];
+        a.play('hurt');
+        if (!e.absorbed) a.hit();
+        s.slash(this.chest(a), e.absorbed ? '#7fd4ff' : '#ff4f6d', 0.8);
+        this.number(
+          this.chest(a, 0.9),
+          e.absorbed ? 'Bloqueado' : `-${e.amount}`,
+          e.absorbed ? '#7fd4ff' : '#ff7a8d',
+          false,
+        );
+        if (e.who === 0 && !e.absorbed) {
+          this.pain.set(true);
+          this.later(90, () => this.pain.set(false));
+          navigator.vibrate?.(40);
+        }
+        break;
+      }
+      case 'dodge':
+        this.team[0].play('dodge');
+        if (e.perfect) {
+          this.slow = 0.5;
+          this.say('Esquiva perfecta', '#9fe0ff');
+          s.flash(this.chest(this.team[0]), '#9fe0ff', 3);
+          navigator.vibrate?.(15);
+        }
+        break;
+      case 'heal':
+        this.number(this.chest(this.team[0], 0.9), `+${e.amount}`, '#4fe08f', false);
+        break;
+      case 'down':
+        this.team[e.who].die();
+        break;
+      case 'enrage':
+        this.foe.play('roar');
+        this.say('El jefe enfurece', '#ff4f6d');
+        s.shake = 1.2;
+        s.shockwave(this.foe.root.position, '#ff4f6d', 2.6);
+        break;
+      case 'foeDead':
+        this.foe.die();
+        this.corpses.push(this.foe);
+        s.burst(foeAt, this.color, 40, 2);
+        s.shockwave(this.foe.root.position, this.color, 1.6);
+        this.slow = 0.6;
+        break;
+      case 'nextFoe':
+        this.nextFoe();
+        break;
+      case 'end':
+        this.finish(e.win);
+    }
+  }
+
+  private finish(win: boolean) {
+    // Saved right away, so closing the app during the animation loses nothing.
+    const f = this.fight;
+    this.holding = false;
+    this.game.finishFight(this.enc, win, f.party[0].hp / f.party[0].max, f.potions);
+    let loot: Loot | undefined;
+    let overflow = 0;
+    if (win) {
+      const pos = this.geo.pos();
+      loot = rewards(
+        this.enc,
+        this.save.hero.cls,
+        this.level,
+        pos ? zoneAt(pos) : 'calma',
+        randomSeed(),
+      );
+      overflow = this.game.collect(loot);
+    }
+    this.later(1500, () => this.result.set({ win, loot, overflow }));
+  }
+
+  protected hold(e: PointerEvent) {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.holding = true;
+  }
+  protected flee() {
+    if (this.fight.over) return;
+    const p = this.fight.party[0];
+    this.game.retreat(p.hp / p.max, this.fight.potions);
+    this.leave();
+  }
+  protected leave() {
+    this.router.navigateByUrl('/mapa');
+  }
+
+  private say(text: string, color: string) {
+    const b = { text, color };
+    this.banner.set(b);
+    this.later(1300, () => this.banner() === b && this.banner.set(null));
+  }
+  private number(at: Vector3, text: string, color: string, crit: boolean) {
+    const p = this.stage.project(at);
+    const el = document.createElement('span');
+    el.className = crit ? 'n crit' : 'n';
+    el.textContent = text;
+    el.style.color = color;
+    el.style.left = `${p.x + (Math.random() - 0.5) * 70}px`;
+    el.style.top = `${p.y - 10 + (Math.random() - 0.5) * 40}px`;
+    this.numbers().nativeElement.append(el);
+    this.later(850, () => el.remove());
+  }
+  private later(ms: number, fn: () => void) {
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      fn();
+    }, ms);
+    this.timers.add(t);
+  }
+  ngOnDestroy() {
+    this.timers.forEach(clearTimeout);
+    this.game.encounter.set(null);
+    [...this.team, this.foe, ...this.corpses].forEach((a) => a?.dispose());
+    this.stage?.dispose();
+  }
+}
+
+function allyStats(cls: keyof typeof CLASSES, level: number) {
+  const d = CLASSES[cls];
+  const s = { ...d.base };
+  const pts = (level - 1) * 3;
+  s[d.main] += Math.round(pts * 0.5);
+  s.vitalidad += Math.round(pts * 0.35);
+  s.agilidad += Math.round(pts * 0.15);
+  return s;
+}
