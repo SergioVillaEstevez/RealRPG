@@ -314,7 +314,10 @@ export function buildHair(
         const s = t * scalp(u);
         const d = new Vector3(Math.sin(u), 0, Math.cos(u));
         if (s <= DOME) {
-          const p = onHead(slerp(new Vector3(0, 1, 0), d, s / DOME), 0.0065);
+          const p = onHead(
+            slerp(new Vector3(0, 1, 0), d, s / DOME),
+            0.0065 - 0.011 * (1 - ss(0.02, 0.085, s)),
+          );
           if (d.z > 0.3) p[2] = Math.max(p[2], face(p[0], p[1]) + 0.002);
           return p;
         }
