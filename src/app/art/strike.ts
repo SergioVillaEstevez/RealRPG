@@ -13,6 +13,7 @@ import {
   Vector3,
 } from 'three';
 import { ElementId, ELEMENTS } from '../core/elements';
+import { splash, swirl } from './aura';
 import { blaze, column, DRAWING } from './fx';
 import { debris, fangs, hull } from './spells';
 import { Stage } from './stage';
@@ -54,9 +55,9 @@ export function lightning(
     g.setIndex(idx);
     return g;
   };
-  // Line of ink, colour, and a heart of paper.
+  // Black lightning: its light outside, ink, and a thread that shines in the middle.
   const [edge, glow, core] = [make(), make(), make()];
-  const [z, a, b] = [ink('#0b0714'), ink(color), ink('#fffbea')];
+  const [z, a, b] = [ink(color), ink('#07050f'), ink('#ffffff')];
   const o = new Group().add(new Mesh(edge, z), new Mesh(glow, a), new Mesh(core, b));
   o.children.forEach((c, i) => {
     (c as Mesh).frustumCulled = false;
@@ -77,9 +78,9 @@ export function lightning(
         (0.65 + Math.random() * 0.7) *
         (l ? 1 - i / (N - 1) : 0.55 + 0.45 * Math.sin((i / (N - 1)) * Math.PI));
       for (const [g, m] of [
-        [edge, 1.75],
+        [edge, 1.6],
         [glow, 1],
-        [core, 0.45],
+        [core, 0.36],
       ] as const)
         for (const e of [0, 1])
           p.copy(q)
@@ -239,13 +240,15 @@ export function elemental(s: Stage, id: ElementId, at: Vector3, base: Vector3, s
       break;
     case 'sombra':
       for (let i = 0; i < 3; i++) s.slash(at, color, (1.1 + i * 0.25) * size, i * 2.1);
-      s.puff(at, '#3a1d63', 0.9 * size, 0.6);
+      s.puff(at, color, 0.9 * size, 0.6);
       s.gather(at, color, 20, 1.2);
   }
 }
 /** The last blow of a chain. */
 export function finisher(s: Stage, at: Vector3, base: Vector3, color: string, size = 1) {
   s.slash(at, color, 1.55 * size, 0.7);
+  swirl(s, at, color, 1.5 * size, { n: 3, life: 0.55 });
+  splash(s, base, color, 4.2 * size);
   s.gash(at, color, 5 * size, -0.75, 0.36);
   s.gash(at, color, 5 * size, 0.6, 0.42);
   s.impact(at, color, 2.6 * size);
@@ -254,6 +257,6 @@ export function finisher(s: Stage, at: Vector3, base: Vector3, color: string, si
   s.puff(at, color, 1.15 * size, 0.55);
   s.burst(at, color, 22, 1.6);
   debris(s, at, color, 9, 1.1, 0.075, true);
-  s.punch(at, color, { smear: 0.7, lines: 0.75 });
+  s.punch(at, color, { smear: 0.7, lines: 0.75, dark: 0.95 });
   s.shake = Math.max(s.shake, 0.55);
 }

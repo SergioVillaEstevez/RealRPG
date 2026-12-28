@@ -315,7 +315,8 @@ export class Stage {
     if (!this.jolt) return;
     this.felt.copy(at);
     const u = this.jolt.uniforms;
-    u['tint'].value.set(color);
+    // While the picture is ink, no other blow changes its colour.
+    if (u['ink'].value <= 0.02) u['tint'].value.set(color);
     // Those who asked for less motion only see it darken.
     const most = (n: string, v = 0) => (u[n].value = Math.max(u[n].value, v));
     most('dark', o.dark);
@@ -696,9 +697,9 @@ void main(){
   // Bristles along the way of the blade, more of them the older it is.
   float s=fract(sin(floor(p.y*19.)*91.7)*4375.5);
   float d=min(s*.8+p.y*.35-p.x*1.05,(o-p.x)*2.); if(d<0.) discard;
-  d=min(d,min(p.y,(1.-p.y)*1.3));
-  vec3 q=mix(deep,c,step(.3+p.x*.25,p.y)); q=mix(q,pale,step(.6+p.x*.25,p.y)); q=mix(q,paper,step(.86,p.y));
-  gl_FragColor=vec4(mix(ink,q,step(.05,d)),1.);
+  // Ink, a few lit hairs, and the edge of the blade in light.
+  vec3 q=mix(ink,neon,step(.72,s)*step(.2,p.y)); q=mix(q,neon,step(.8,p.y)); q=mix(q,paper,step(.92,p.y));
+  gl_FragColor=vec4(mix(neon,q,step(.05,d)),1.);
 }`,
     });
     const mesh = new Mesh(g, m);

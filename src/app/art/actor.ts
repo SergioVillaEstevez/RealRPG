@@ -1,4 +1,5 @@
 import { Group } from 'three';
+import { Flow } from './flow';
 import { Rig, V3 } from './kit';
 
 export type Anim =
@@ -56,7 +57,7 @@ export function turn(from: number, to: number, k: number) {
   return from + d * Math.min(1, k);
 }
 
-/** Anything alive on stage. Poses are targets the bones chase, which blends every clip for free. */
+/** Anything alive on stage. Poses are targets the joints chase, which blends every clip for free. */
 export class Actor {
   readonly root: Group;
   walking = 0;
@@ -90,6 +91,7 @@ export class Actor {
   private blink = 1.5;
   private fall = 0;
   private readonly at: V3 = [0, 0, 0];
+  private readonly flow: Flow;
   /** How closely the legs follow their steps: they would lag behind if eased like the rest. */
   private crisp = 7;
 
@@ -102,6 +104,7 @@ export class Actor {
   ) {
     this.root = rig.root;
     this.size = rig.root.scale.y;
+    this.flow = new Flow(rig, this.at);
     this.snap();
   }
 
@@ -130,6 +133,8 @@ export class Actor {
       this.clip = c[this.combo];
     } else this.clip = c;
     this.t = 0;
+    this.unwind();
+    this.flow.start();
     this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
   }
   /** Whether its legs bend, and so it can walk, trot and gallop. */
@@ -197,19 +202,13 @@ export class Actor {
       let t = this.t;
       const key = this.clip.keys.find(([d]) => (t -= d) < 0);
       if (key) {
-        pose = { ...pose, ...key[1] };
-        speed = key[2] ?? 18;
+        pose = this.flow.aim(this.clip, this.t, this.idle);
+        speed = Math.max(20, key[2] ?? 18);
+        this.flow.loose = 0.55;
       } else {
         this.clip = null;
         this.swinging = false;
-        // A full turn ends where it began, instead of unwinding.
-        for (const n of ['body', 'handR']) {
-          const r = this.rig.bones[n]?.rotation;
-          if (!r) continue;
-          r.y = Math.atan2(Math.sin(r.y), Math.cos(r.y));
-          r.z = Math.atan2(Math.sin(r.z), Math.cos(r.z));
-          if (n === 'body') r.x = Math.atan2(Math.sin(r.x), Math.cos(r.x));
-        }
+        this.unwind();
       }
     }
     if (!this.clip && !this.dead) this.motion(this, this.time, pose);
@@ -226,6 +225,14 @@ export class Actor {
       u.uDissolve.value = Math.min(1.01, Math.max(0, this.fall - 0.25) * 0.95);
       pose['at'] = [0, -0.06 * this.fall, -0.25];
     }
+    const { flow } = this;
+    flow.loose -= dt;
+    if (flow.loose > 0 && !this.dead) {
+      flow.chase(pose, speed, dt);
+      this.settle(flow.plant(dt, !!this.clip && !this.air));
+      return;
+    }
+    flow.calm();
     const k = 1 - Math.exp(-dt * speed);
     for (const [n, b] of Object.entries(this.rig.bones)) {
       const p = pose[n] ?? this.rig.rest[n];
@@ -234,9 +241,23 @@ export class Actor {
       b.rotation.z += (p[2] - b.rotation.z) * k;
     }
     const at = pose['at'] ?? [0, 0, 0];
-    const body = this.rig.bones['body'];
     for (let i = 0; i < 3; i++) this.at[i] += (at[i] - this.at[i]) * k;
-    if (body) body.position.set(this.at[0], this.rig.rest['bodyPos'][1] + this.at[1], this.at[2]);
+    this.settle(flow.plant(dt, false));
+  }
+  private settle(y: number) {
+    const body = this.rig.bones['body'];
+    if (body) body.position.set(this.at[0], this.rig.rest['bodyPos'][1] + y, this.at[2]);
+  }
+  /** A full turn ends where it began, instead of going back. */
+  private unwind() {
+    const short = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
+    const [body, hand] = [this.rig.bones['body']?.rotation, this.rig.bones['handR']?.rotation];
+    if (body) body.set(short(body.x), short(body.y), short(body.z));
+    if (hand) hand.set(hand.x, short(hand.y), short(hand.z));
+  }
+  /** The joints feel a blow, given or taken. */
+  jar(power = 1) {
+    if (!this.dead) this.flow.jar(power);
   }
   /** The same one again, that moves by itself. */
   double(): Actor {

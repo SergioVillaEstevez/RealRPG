@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, Mesh, Vector3 } from 'three';
 import { Actor } from '../art/actor';
 import { COVERED } from '../art/combos';
 import { arrow, double, echo, veil } from '../art/doubles';
+import { aura } from '../art/aura';
 import { castSpell, debris, hurl, POSE, spellOf } from '../art/spells';
 import { Stage } from '../art/stage';
 import { claws, elemental, finisher, geyser } from '../art/strike';
@@ -532,13 +533,16 @@ export class Brawl {
         const at = this.at(a);
         this.last = e.to;
         if (!e.proc) a.hit();
+        if (!e.proc) a.jar(e.crit || e.last ? 1.5 : 0.8);
         const own = !e.pet && !e.proc;
         if (own && !e.color && fight.melee) {
+          hero.jar(e.last ? 0.7 : 0.35);
           const size = Math.min(1.7, a.tall / 1.9);
           const now = fight.time;
           if (e.last && now - this.grand > 0.3) {
             this.grand = now;
             finisher(s, at, a.root.position, ring.hue(), size);
+            aura(s, hero.root.position, ring.hue(), hero.tall / 1.9, 0.8);
             this.slow = Math.max(this.slow, 0.13);
           } else {
             const light = fight.cls === 'asesino' && !fight.shape ? 0.8 : 1;
@@ -546,7 +550,7 @@ export class Brawl {
             if (fight.cls === 'guerrero' && !fight.shape)
               s.gash(at, ring.hue(), 2.6 * size, e.step ? 0.7 : 0.1, 0.3);
             s.impact(at, ring.hue(), (e.crit ? 2.2 : 1.25) * size * light);
-            this.slow = Math.max(this.slow, e.crit ? 0.09 : light < 1 ? 0.02 : 0.05);
+            this.slow = Math.max(this.slow, e.crit ? 0.07 : light < 1 ? 0.015 : 0.03);
           }
         }
         s.burst(

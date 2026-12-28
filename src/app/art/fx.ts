@@ -5,14 +5,15 @@ import {
   DoubleSide,
   RingGeometry,
   ShaderMaterial,
+  SRGBColorSpace,
   Vector2,
   Vector3,
 } from 'three';
 import { ElementId, ELEMENTS } from '../core/elements';
 
 /**
- * Effects as an animator would draw them: few drawings a second, an uneven line of ink around flat
- * tones, and every drawing a little different from the one before.
+ * Effects as in the great moments of a sports anime: masses of black ink that burn with neon at
+ * their edges, strands of a dry brush, needles, and few drawings a second, each one its own.
  */
 
 /** What a blow is made of. It is told by its colour, so nobody has to say it. */
@@ -34,8 +35,18 @@ float hand(float k,float seed){ return seed+floor(k*61.)*3.17; }
 /** Edge of a shape, one pixel soft. */
 float cover(float d){ return clamp(d/max(fwidth(d),1e-5)+.5,0.,1.); }`;
 const FLAT = `varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
-/** The tones of one colour: ink, shadow, its own, light, and paper. */
-export const TONES = `vec3 ink=c*vec3(.05,.03,.08)+vec3(.006,.003,.014), deep=c*vec3(.5,.3,.62), pale=min(c*1.15+vec3(.2,.17,.12)+c.brg*.12,vec3(.92)), paper=min(mix(c,vec3(1.),.84)+vec3(.04,.02,-.02),vec3(.92));`;
+/**
+ * The tones of one colour: black ink that keeps a little of it, its shadow, the neon of its edges,
+ * and the light of what burns. Dull colours, as those of dust, stay dull.
+ */
+export const TONES = `float top=max(c.r,max(c.g,c.b)); vec3 neon=c/max(top,.001); neon=max(mix(vec3(dot(neon,vec3(.333))),neon,1.35),0.);
+  neon=mix(c,neon*1.12,smoothstep(.5,.8,top));
+  vec3 ink=neon*.014+vec3(.003,.002,.008), deep=neon*.26, pale=mix(neon,vec3(1.),.3), paper=mix(neon,vec3(1.),.8)*mix(.7,1.2,smoothstep(.5,.8,top));`;
+/** Sharp tongues that climb: ridges of noise stretched along y. */
+const LICK = `float ridge(vec2 q){ return 1.-abs(n2(q)*2.-1.); }
+float lick(vec2 q,float t){ q.x+=(n2(vec2(q.x*1.3,q.y*1.1-t*1.4))-.5)*1.1; return ridge(vec2(q.x*1.6,q.y*.8-t*2.))*.62+ridge(vec2(q.x*3.7+5.,q.y*1.9-t*3.6))*.38; }
+/** Line of the pen along one level of a field. */
+float level(float v,float at,float w){ return 1.-smoothstep(w,w+fwidth(v)*1.2,abs(v-at)); }`;
 
 function material(uniforms: ShaderMaterial['uniforms'], fragment: string, vertex = FLAT) {
   return new ShaderMaterial({
@@ -44,7 +55,7 @@ function material(uniforms: ShaderMaterial['uniforms'], fragment: string, vertex
     side: DoubleSide,
     uniforms: { k: { value: 0 }, seed: { value: Math.random() * 50 }, ...uniforms },
     vertexShader: vertex,
-    fragmentShader: NOISE + fragment,
+    fragmentShader: NOISE + LICK + fragment,
   });
 }
 
@@ -65,7 +76,7 @@ export function moon(): BufferGeometry {
   }
   return g;
 }
-/** The stroke of a blade. It comes whole, then breaks into bristles and loose lines. */
+/** The stroke of a blade: black ink with a razor of light outside and burning tails inside. */
 export function stroke(color: string, style = styleOf(color)) {
   return material(
     { c: { value: new Color(color) }, e: { value: STYLES.indexOf(style) } },
@@ -73,57 +84,62 @@ export function stroke(color: string, style = styleOf(color)) {
 void main(){
   ${TONES}
   float s=hand(k,seed), x=p.x, y=p.y;
-  float head=min(1.,.5+k*4.), tail=max(0.,k-.16)/.84;
-  // The outline trembles from one drawing to the next.
-  float wob=(n2(vec2(x*7.,s))-.5)*.12;
-  float inner=.05+n2(vec2(x*5.,s+4.))*.22+wob;
-  if(e==1){ float a=fract(x*9.+s*.3); inner=.02+.55*pow(1.-abs(a*2.-1.),1.5)*n2(vec2(floor(x*9.+s*.3),s))+.1*n2(vec2(x*22.,s)); }
-  if(e==2){ float a=x*13.+s*.3; inner=.04+.5*h2(vec2(floor(a),s))*abs(fract(a)*2.-1.); }
-  if(e==3){ float a=abs(fract(x*8.+s)-.5)*2.; inner=.04+.4*a*h2(vec2(floor(x*8.+s),s)); }
-  if(e==4) inner=.1+.36*pow(abs(sin(x*19.+s)),.5)*n2(vec2(x*6.,s));
-  inner+=tail*tail*.5;
+  float head=min(1.,.55+k*4.), tail=max(0.,k-.2)/.8;
+  // The inner side goes back in long tongues, against the way of the blade.
+  float lean=x*7.+y*2.6;
+  float inner=.02+.62*pow(ridge(vec2(lean,s)),2.2)*(.35+.65*n2(vec2(x*3.,seed)))+.2*n2(vec2(x*19.+y*5.,s));
+  if(e==2){ float a=x*11.+y*2.+s*.3; inner=.04+.6*h2(vec2(floor(a),s))*abs(fract(a)*2.-1.); }
+  if(e==3){ float a=abs(fract(x*7.+y+s)-.5)*2.; inner=.04+.55*a*h2(vec2(floor(x*7.+y+s),s)); }
+  inner+=tail*tail*.7;
   float d=min((y-inner)*1.1,(1.-y)*1.4+.02);
   d=min(d,(head-x)*3.);
-  // Dry brush: the bristles part along the way, first at the tail.
-  float hair=n2(vec2(y*15.+seed,x*2.2+s*.02))*.72+n2(vec2(y*43.-seed,x*3.5))*.28;
-  float worn=tail*1.25-.1+(1.-x/head)*(.28+tail*.5)-y*.3;
-  d=min(d,(hair-worn*.82)*1.05);
+  // Strands: the brush opens at the tail until only a few hairs are left.
+  float w=y+(n2(vec2(x*4.,seed))-.5)*.16;
+  float hair=n2(vec2(w*11.+seed,x*1.5+s*.03))*.78+n2(vec2(w*31.-seed,x*2.2))*.22;
+  float worn=tail*1.2-.12+(1.-x/head)*(.34+tail*.5)-y*.26;
+  d=min(d,(hair-worn*.84)*1.05);
   float a=cover(d); if(a<=0.) discard;
-  float line=.055+.075*n2(vec2(x*9.,s+9.));
-  float q=(y-inner)/(1.-inner)+hair*.12;
-  vec3 o=mix(deep,c,step(.3,q)); o=mix(o,pale,step(.62,q)); o=mix(o,paper,step(.86,q));
-  // Lines of speed drawn inside, along the stroke.
-  float rail=n2(vec2(y*30.,floor(s)+x*1.3)); o=mix(o,deep,step(.74,rail)*step(q,.7)*step(.12,x));
-  o=mix(o,paper,step(.82,n2(vec2(y*24.+5.,x*1.1+s)))*step(.3,q)*step(q,.85));
-  if(e==6) o=mix(ink*.6,o,step(.7,q));
-  if(e==6) o=mix(o,c,step(.62,q)*step(q,.7));
-  if(e==5) o=mix(o,paper,step(.55,q));
-  o=mix(ink,o,step(line,d));
+  float strand=ridge(vec2(w*6.+seed,x*1.1+s*.05));
+  vec3 o=ink;
+  o=mix(o,deep,step(.7,hair)*step(.45,y));
+  // Two or three hairs that shine, no more.
+  o=mix(o,neon,step(.965-.03*y,strand)*step(.12,x)*step(.25,y));
+  // The razor.
+  float edge=1.-y+(hair-.5)*.05;
+  o=mix(o,neon,step(edge,.15*(.4+sin(min(1.,x)*3.14159))));
+  o=mix(o,paper,step(edge,.055*(.3+sin(min(1.,x)*3.14159))));
+  // What burns at the tips.
+  o=mix(o,neon,step(d,.028+.035*n2(vec2(x*9.,s)))*step(y,.86));
+  if(e==5) o=mix(o,paper,step(.8,strand)*step(.35,y));
   gl_FragColor=vec4(o,a);
 }`,
   );
 }
 
-/** A straight cut across everything: a thick and thin line with its heart of paper. */
+/** A straight cut across everything: a needle of light inside a tear of ink. */
 export function cut(color: string) {
   return material(
     { c: { value: new Color(color) } },
     `uniform vec3 c; uniform float k,seed; varying vec2 p;
 void main(){
   ${TONES}
-  float s=hand(k,seed), x=p.x, y=abs(p.y-.5)*2.;
-  float w=pow(sin(pow(x,.72)*3.14159),1.1)*(.82+.3*n2(vec2(x*9.,s)));
-  // It breaks in pieces as it goes.
-  w-=smoothstep(.35,1.,k)*(.35+n2(vec2(x*11.,s+3.))*.95);
-  float d=w-y; float a=cover(d); if(a<=0.) discard;
-  vec3 o=y<w*.34?paper:y<w*.58?pale:c;
-  o=mix(ink,o,step(.2+.14*n2(vec2(x*14.,s)),d));
+  float s=hand(k,seed), x=p.x, y=(p.y-.5)*2.;
+  float w=pow(sin(pow(x,.72)*3.14159),1.5);
+  // Ink flies off on both sides, always backwards.
+  float side=y>0.?0.:9., far=abs(y);
+  float torn=w*(.2+.8*pow(ridge(vec2(x*15.+far*3.5+side,s)),2.5));
+  torn-=smoothstep(.3,1.,k)*(.2+n2(vec2(x*12.+side,s+3.))*.9);
+  float d=torn-far; float a=cover(d); if(a<=0.) discard;
+  vec3 o=ink;
+  o=mix(o,neon,step(d,.09));
+  float core=w*(1.-k*.8)*(.75+.5*n2(vec2(x*8.,s)));
+  o=mix(o,neon,step(far,core*.34)); o=mix(o,paper,step(far,core*.17));
   gl_FragColor=vec4(o,a);
 }`,
   );
 }
 
-/** Star of spikes where a blow lands. Its first drawing is the negative of the others. */
+/** Needles where a blow lands: long and uneven, as glass that breaks. It opens in negative. */
 export function star(color: string, rays = 15) {
   return material(
     { c: { value: new Color(color) }, n: { value: rays } },
@@ -131,72 +147,63 @@ export function star(color: string, rays = 15) {
 void main(){
   ${TONES}
   vec2 u=p*2.-1.; float s=hand(k,seed), r=length(u);
-  float a=(atan(u.y,u.x)/6.28318+.5)*n+s;
-  float open=min(1.,.62+k*2.2), hole=k<.3?0.:(k-.3)*1.25;
+  float a=(atan(u.y,u.x)/6.28318+.5)*n;
+  float open=min(1.,.7+k*2.4), hole=k<.25?0.:(k-.25)*1.25;
   float i=mod(floor(a),n), h=h2(vec2(i,seed)), b=h2(vec2(i,s));
-  // Each spike leans its own way.
-  float side=abs(fract(a)-.5-(b-.5)*.3)*2.;
-  float far=(.34+.6*h*h+.1*b)*open;
-  float w=(1.-r/far)*(1.05-.55*k);
-  float d=min((w-side)*r*2.2,(r-hole)*2.);
-  // Jagged heart.
-  float core=(.27+.09*abs(fract(a*.5)*2.-1.)+.05*b)*open*(1.-k*1.7)-r;
-  d=max(d,core); float e=cover(d); if(e<=0.) discard;
-  vec3 o=core>.02?paper:side<w*.42?paper:side<w*.72?pale:c;
-  o=mix(ink,o,step(.022+.02*b,d));
-  if(k<.12) o=core>.03||side<w*.3?ink:paper;
+  float side=abs(fract(a)-.5-(b-.5)*.36)*2.;
+  // A few go very far and the rest stay close. All of them prefer one direction.
+  float way=.62+.38*abs(cos((i/n)*6.28318+seed));
+  float far=(.24+.8*h*h*h+.14*b)*open*way*1.15;
+  float w=(1.-r/far)*(.8-.5*k)*(.5+.5*h);
+  float d=min((w-side)*r*2.,(r-hole)*2.);
+  // Torn blot of ink in the middle.
+  float ang=atan(u.y,u.x);
+  float blot=(.17+.2*pow(ridge(vec2(cos(ang),sin(ang))*3.2+s),2.))*open*(1.-k*1.5)-r;
+  float all=max(d,blot); float e=cover(all); if(e<=0.) discard;
+  bool white=h2(vec2(i,seed+4.))>.6;
+  vec3 o=white?paper:ink;
+  if(d>blot) o=mix(o,white?paper:neon,step(d,.012+.03*r));
+  if(blot>=d) o=blot<.03?neon:ink;
+  if(blot>.1) o=paper;
+  if(k<.12) o=blot>.02?paper:white?ink:paper;
   gl_FragColor=vec4(o,e);
 }`,
   );
 }
 
 /**
- * Smoke as it is drawn by hand: a scalloped outline, one mass of light and one of shadow, a few
- * loose curls inside, and holes that eat it. `hot` makes it the ball of an explosion.
+ * Smoke of black ink that curls on itself, with its edges lit. `hot` makes it the heart of an
+ * explosion: the same ink, torn open by what burns inside.
  */
 export function cloud(color: string, hot = 0) {
+  // What the ground throws up is only dust.
+  if (new Color(color).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).s < 0.45) hot = -1;
   return material(
     { c: { value: new Color(color) }, hot: { value: hot } },
     `uniform vec3 c; uniform float k,seed,hot; varying vec2 p;
 void main(){
   ${TONES}
-  vec2 u=(p*2.-1.)*1.12; float s=hand(k,seed);
-  // The hand is never still.
-  u+=(vec2(n2(u*4.+s),n2(u*4.-s+7.))-.5)*.07;
-  float open=1.-pow(1.-min(1.,k*1.7+.3),3.);
-  float best=-9.,next=-9.; vec2 at=vec2(0.); float id=0.;
-  for(int i=0;i<10;i++){
-    float f=float(i), q=h2(vec2(f,seed)), a=f*2.39996+seed*5.+q*.7;
-    // Two great lobes in the middle, and small and middling ones around them.
-    float far=i<2?.17:.36+.3*q;
-    vec2 m=vec2(cos(a),sin(a)*.86)*far*open;
-    float z=(i<2?.44:.15+.23*h2(vec2(f+3.,seed)))*(.5+.5*open);
-    float d=z-length(u-m);
-    if(d>best){ next=best; best=d; at=(u-m)/z; id=q; } else next=max(next,d);
-  }
-  float body=best;
-  // Few holes, large and round, that leave curls behind.
-  float gone=smoothstep(hot>.5?.5:.36,1.,k)*1.12-.1;
-  for(int i=0;i<4;i++){
-    float f=float(i), a=f*1.9+seed*3.;
-    vec2 m=vec2(cos(a),sin(a))*(.12+.42*h2(vec2(f+9.,seed)))-vec2(0.,.12);
-    body=min(body,length(u-m)-gone*(.34+.36*h2(vec2(f+5.,seed))));
-  }
-  float e=cover(body); if(e<=0.) discard;
-  float line=.017+.02*n2(u*5.+s);
-  // Light over the whole of it, and only a little over each lobe.
-  float l=dot(u*.95+at*.42,vec2(-.42,.9));
-  vec3 dim=mix(vec3(.36,.33,.46),c,.48), lit=mix(vec3(.86,.83,.8),c,.26);
-  vec3 smoke=mix(dim,lit,step(-.2,l)); smoke=mix(smoke,vec3(.92,.91,.89),step(.52,l));
-  float heat=1.2-length(u+vec2(0.,.2))*1.12-k*1.15+at.y*.24+id*.1;
-  vec3 yolk=mix(c,vec3(1.,.84,.34),.72);
-  vec3 fire=mix(deep*.55,c,step(.06,heat)); fire=mix(fire,yolk,step(.4,heat)); fire=mix(fire,vec3(.92,.9,.78),step(.74,heat));
-  vec3 o=mix(smoke,fire,step(.5,hot));
-  // Short curls of the pen where one lobe goes behind another, on the side of the shadow.
-  float crease=best-next;
-  if(crease<line*.6&&next>.012&&hot<.5&&dot(at,vec2(.5,-.7))+n2(u*3.+seed)*.9<.42&&length(u)>.3) o=ink;
-  o=mix(ink,o,step(line,body));
-  gl_FragColor=vec4(o,e);
+  vec2 u=(p*2.-1.)*1.08; float s=hand(k,seed), r=length(u);
+  float open=1.-pow(1.-min(1.,k*1.8+.35),3.);
+  // Everything turns around the middle, more the closer it is.
+  float turn=(1.-r)*2.4+k*1.6+seed; vec2 q=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*u;
+  vec2 m=q*1.5+vec2(n2(q*1.7+s*.21),n2(q*1.7-s*.21+7.))*1.5+seed;
+  float f=ridge(m*.8)*.76+ridge(m*1.9+3.)*.24;
+  // Tongues rise from the top.
+  float up=max(0.,u.y)*.28*lick(vec2(u.x*2.4+seed,u.y),k*1.4);
+  float v=(open*.82-r+up)+(f-.62)*(.75+r*.5)-smoothstep(.3,1.,k)*(.35+f*.85);
+  float e=cover(v); if(e<=0.) discard;
+  vec3 o=ink;
+  o=mix(o,deep,step(.88,f)*step(.12,v));
+  o=mix(o,neon,level(f,.95,.01)*step(.1,v)*.8);
+  float heat=hot*(1.05-r*1.5-k*1.5+(f-.6)*1.1);
+  o=mix(o,neon,step(.12,heat)); o=mix(o,pale,step(.36,heat)); o=mix(o,paper,step(.55,heat));
+  // Black veins over the light.
+  o=mix(o,ink,step(.93,f)*step(.12,heat));
+  o=mix(o,neon,step(v,.022+.03*n2(u*4.+s)));
+  o=mix(o,paper,step(v,.02)*step(.15,dot(u,vec2(-.5,.8)))*step(.5,n2(u*3.+s)));
+  if(hot<0.){ o=mix(c*.62,c,step(.05,dot(u,vec2(-.4,.8))+(f-.6)*.8)); o=mix(o,c*.4,step(v,.02)); }
+  gl_FragColor=vec4(o,e*(hot<0.?.8:1.));
 }`,
     // Never in front of the eyes.
     `varying vec2 p; void main(){ p=uv; vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m;
@@ -204,7 +211,7 @@ void main(){
   );
 }
 
-/** Ring on the ground drawn with one turn of the brush. */
+/** Ring that runs over the ground with its tongues outwards. */
 export function crown(color: string) {
   return material(
     { c: { value: new Color(color) } },
@@ -212,21 +219,21 @@ export function crown(color: string) {
 void main(){
   ${TONES}
   vec2 u=p*2.-1.; float s=hand(k,seed), r=length(u), a=atan(u.y,u.x);
-  // The noise runs on a circle, or the ring would show its seam.
-  vec2 t=vec2(cos(a),sin(a));
-  float teeth=n2(t*3.4+s)*.6+n2(t*8.-s)*.4;
-  float rim=.97-teeth*.2*(1.-k*.5), wide=(.3*pow(1.-k,1.2)+.03)*(.55+.9*n2(t*1.7+seed));
-  float d=min(rim-r,r-(rim-wide));
-  d=min(d,(n2(t*5.+seed*2.)-k*k*.95)*.4);
+  // The noise runs on a circle, or the ring would show its seam. It bends as it goes out.
+  float b=a+r*1.6; vec2 t=vec2(cos(b),sin(b));
+  float fang=pow(ridge(t*4.2+s),3.)*.7+pow(ridge(t*10.-s),3.)*.3;
+  float from=.6-.05*n2(t*2.+seed), far=from+(.05+.36*fang)*(1.-k*.55);
+  float d=min(far-r,r-from);
+  d=min(d,(n2(t*4.+seed*2.)-k*k*.95)*.4);
   float e=cover(d); if(e<=0.) discard;
-  float y=(r-(rim-wide))/wide;
-  vec3 o=mix(deep,c,step(.3,y)); o=mix(o,pale,step(.6,y)); o=mix(o,paper,step(.84,y));
-  o=mix(ink,o,step(.012+.014*n2(t*6.+s),d));
+  float strand=ridge(vec2(r*26.+seed,a*1.5));
+  vec3 o=mix(ink,neon,step(.9,strand)*step(d,.08));
+  o=mix(o,neon,step(d,.013)); o=mix(o,neon,step(r-from,.03)); o=mix(o,paper,step(r-from,.014*(1.-k)));
   gl_FragColor=vec4(o,e);
 }`,
   );
 }
-/** Circle in the air made with a single line, thick on one side. */
+/** Circle in the air made with a few strands of the same brush. */
 export function hoop(color: string) {
   return material(
     { c: { value: new Color(color) } },
@@ -234,19 +241,24 @@ export function hoop(color: string) {
 void main(){
   ${TONES}
   vec2 u=p*2.-1.; float s=hand(k,seed), r=length(u), a=atan(u.y,u.x);
-  vec2 t=vec2(cos(a),sin(a));
-  float w=(.012+.05*pow(.5+.5*sin(a+seed),2.))*(1.-k*.75);
-  float m=.92+(n2(t*2.+s)-.5)*.045;
-  float d=w-abs(r-m); d=min(d,(n2(t*2.5+seed)-k*1.02+.15)*.2);
-  float e=cover(d); if(e<=0.) discard;
-  gl_FragColor=vec4(mix(ink,mix(c,paper,step(w*.62,d)),step(w*.3,d)),e);
+  float best=-1.; float who=0.;
+  for(int i=0;i<4;i++){
+    float f=float(i); vec2 t=vec2(cos(a+f*1.7),sin(a+f*1.7));
+    float m=.93-f*.055+(n2(t*1.6+s*.4+f)-.5)*.12;
+    float w=(.006+.034*pow(.5+.5*sin(a+seed+f*2.1),3.))*(1.-k*.6);
+    float d=min(w-abs(r-m),(n2(t*2.2+seed+f)-k*1.02+.12)*.2);
+    if(d>best){ best=d; who=f; }
+  }
+  float e=cover(best); if(e<=0.) discard;
+  vec3 o=who<.5?paper:who<1.5?ink:neon; if(who>.5&&who<1.5&&best<.008) o=neon;
+  gl_FragColor=vec4(o,e);
 }`,
   );
 }
 
 const SIDES = `varying vec2 p; varying float f; void main(){ p=uv; vec4 m=modelViewMatrix*vec4(position,1.);
   f=abs(dot(normalize(normalMatrix*normal),normalize(-m.xyz))); gl_Position=projectionMatrix*m; }`;
-/** Energy that climbs around a column in long licks. */
+/** Aura that climbs around a column in black tongues with lit edges. */
 export function column(color: string) {
   return material(
     { c: { value: new Color(color) }, t: { value: Math.random() * 9 } },
@@ -254,35 +266,105 @@ export function column(color: string) {
 void main(){
   ${TONES}
   float a=p.x*6.28318, y=p.y; vec2 ring=vec2(cos(a),sin(a));
-  float q=n2(ring*2.6+vec2(y*1.4-t*2.6,y*3.2-t*5.+seed))*.62+n2(ring*5.+vec2(seed,y*7.-t*9.))*.38;
-  float v=q*.78+smoothstep(1.,.0,y)*.44-k*.78-.5;
+  float w=y*2.2-t*3.4;
+  float q=ridge(ring*2.1+vec2(w*.6,w))*.6+ridge(ring*4.6+vec2(seed+w,w*1.7))*.4;
+  float v=q*.95+smoothstep(1.,.0,y)*.42-k*.85-.62;
+  // In front only a few threads, or it would hide who is inside.
+  if(gl_FrontFacing) v=min(v,q-.9);
   float e=cover(v); if(e<=0.) discard;
-  vec3 o=mix(c,pale,step(.14,v)); o=mix(o,paper,step(.27,v));
-  o=mix(ink,o,step(.035+.02*q,v));
-  gl_FragColor=vec4(o,e*(gl_FrontFacing?1.:.55));
+  vec3 o=mix(ink,deep,step(.88,q));
+  o=mix(o,neon,level(q,.8,.012)); o=mix(o,neon,step(v,.05)); o=mix(o,paper,step(v,.02)*step(y,.55));
+  o=mix(o,paper,step(.95,q)*step(y,.3));
+  gl_FragColor=vec4(o,e);
 }`,
     SIDES,
   );
 }
 
-/** Tongues of fire with their line, on a plane that faces the camera. */
+/** The aura: tall black flames with neon edges, on a plane that faces the camera. */
 export function blaze(color: string) {
   return material(
     { c: { value: new Color(color) }, t: { value: Math.random() * 9 } },
     `uniform vec3 c; uniform float k,seed,t; varying vec2 p;
+/** One tongue: wide below, a point above, and it whips more the higher it gets. */
+float tongue(vec2 q,float at,float tall,float wide,float id){
+  float h=q.y/tall; if(h>1.) return -1.;
+  float sway=sin(h*5.2-t*7.+id*2.3)*.13*h*h+(h*h)*at*.34+sin(h*11.-t*11.+id)*.03*h;
+  float w=wide*pow(1.-h,1.25)*(1.+.35*sin(h*8.-t*9.+id*4.)*(1.-h))*smoothstep(-.12,.1,h);
+  return (w-abs(q.x-at-sway))*(1.-h*.3);
+}
 void main(){
   ${TONES}
-  float x=(p.x-.5)*2., y=p.y;
-  x+=sin(y*5.-t*9.+seed)*.16*y;
-  // Tall licks side by side, and bits that come loose at the top.
-  float q=n2(vec2(x*2.4+seed,y*1.5-t*3.2))*.68+n2(vec2(x*5.5-seed,y*3.6-t*6.))*.32;
-  float body=(1.-abs(x)*(1.02+y*1.05))*(1.12-y*.98);
-  float v=body+(q-.5)*1.35*smoothstep(0.,.3,y)-pow(k,1.6)*1.1-.17-smoothstep(.7,1.,y)*.9-smoothstep(.1,0.,y)*(.1+abs(x)*.9);
+  vec2 q=vec2((p.x-.5)*2.,p.y);
+  float v=-1., inside=-1., fade=1.-pow(k,1.7);
+  for(int i=0;i<9;i++){
+    float f=float(i), z=h2(vec2(f,seed)), at=(f-4.)*.125;
+    // It beats: every tongue grows and shrinks at its own pace.
+    float tall=(1.-abs(at)*1.05)*(.62+.36*z)*(.86+.14*sin(t*8.+f*2.1))*fade+.001;
+    float d=tongue(q,at,tall,.135+.05*z,f+seed); v=max(v,d);
+    if(i%2==1) inside=max(inside,tongue(q,at*.8+.02,tall*.66,.045,f+seed+3.));
+  }
+  // Scraps that come off.
+  for(int i=0;i<4;i++){
+    float f=float(i), l=fract(t*.9+h2(vec2(f,seed+2.))); vec2 m=vec2((h2(vec2(f,seed+5.))-.5)*1.1+sin(l*7.+f)*.05,.45+l*.5);
+    vec2 g=(q-m)*vec2(1.,.38); v=max(v,(.03*(1.-l)*fade-length(g)));
+  }
+  // Round below, so that no straight edge shows on the ground.
+  v=min(v,q.y-.03-.22*q.x*q.x);
   float e=cover(v); if(e<=0.) discard;
-  vec3 yolk=mix(c,vec3(1.,.86,.36),.7);
-  vec3 o=mix(deep,c,step(.12,v)); o=mix(o,yolk,step(.33,v)); o=mix(o,vec3(.92,.9,.78),step(.58,v));
-  o=mix(ink,o,step(.045+.03*q,v));
+  vec3 o=ink;
+  o=mix(o,neon,step(0.,inside)); o=mix(o,ink,step(.012,inside));
+  o=mix(o,neon,step(v,.02)); o=mix(o,paper,step(v,.008));
   gl_FragColor=vec4(o,e);
+}`,
+  );
+}
+
+/** A band of the brush that runs along a path: `p.x` goes from its tail to its head. */
+export function ribbon(color: string) {
+  return material(
+    { c: { value: new Color(color) } },
+    `uniform vec3 c; uniform float k,seed; varying vec2 p;
+void main(){
+  ${TONES}
+  float s=hand(k,seed), x=p.x, y=p.y;
+  float head=min(1.,k*2.6), back=max(0.,k*1.9-.75);
+  float in1=(head-x)*3., out1=(x-back)*1.4;
+  float w=y+(n2(vec2(x*6.,seed))-.5)*.25;
+  float hair=n2(vec2(w*6.+seed,x*2.4))*.75+n2(vec2(w*17.-seed,x*4.))*.25;
+  float d=min(min(y,1.-y)*1.6-.06*n2(vec2(x*20.,s)),min(in1,(hair*.9-.28+out1*1.6)));
+  if(out1<0.) d=-1.;
+  float e=cover(d); if(e<=0.) discard;
+  float strand=ridge(vec2(w*7.+seed,x*2.));
+  vec3 o=mix(ink,neon,step(.965,strand));
+  o=mix(o,neon,step(y,.2)); o=mix(o,paper,step(y,.1)); o=mix(o,neon,step(d,.05));
+  gl_FragColor=vec4(o,e);
+}`,
+  );
+}
+
+/** Splash of ink on the ground, with drops around and its edge lit. */
+export function stain(color: string) {
+  return material(
+    { c: { value: new Color(color) } },
+    `uniform vec3 c; uniform float k,seed; varying vec2 p;
+void main(){
+  ${TONES}
+  vec2 u=p*2.-1.; float r=length(u), a=atan(u.y,u.x); vec2 t=vec2(cos(a),sin(a));
+  float open=1.-pow(1.-min(1.,k*7.),3.);
+  float arm=pow(ridge(t*3.1+seed),4.)*.5+pow(ridge(t*7.3+seed),5.)*.22;
+  float v=(.38+arm)*open-r;
+  // Drops that flew further.
+  vec2 g=u*7.+seed, cell=floor(g); float z=h2(cell+seed);
+  vec2 m=cell+.5+(vec2(h2(cell+3.),h2(cell+9.))-.5)*.6;
+  if(z>.62&&r>.35&&r<open*.95) v=max(v,((z-.62)*.9-length(g-m))*.16);
+  float swirl=a*1.5+log(r+.05)*4.-k*7.;
+  float f=ridge(vec2(sin(swirl),cos(swirl))*1.5+r*3.+seed);
+  v-=smoothstep(.45,1.,k)*(.2+f*.6);
+  float e=cover(v); if(e<=0.) discard;
+  vec3 o=mix(ink,neon,level(f,.86,.02)*step(.05,v)*(1.-k));
+  o=mix(o,neon,step(v,.022)); 
+  gl_FragColor=vec4(o,e*.9);
 }`,
   );
 }
@@ -324,7 +406,7 @@ export function sparks(
     },
     `uniform vec3 c; uniform float k; varying vec2 p;
 void main(){ ${TONES} float y=abs(p.y), w=p.x*(1.15-p.x*.35); float d=w-y; if(d<0.) discard;
-  gl_FragColor=vec4(d<w*.34?ink:y<w*.3?paper:c,1.); }`,
+  gl_FragColor=vec4(d<w*.3?neon:y<w*.45?paper:pale,1.); }`,
     `attribute vec3 end; uniform vec3 at; uniform float k,size,inward; varying vec2 p;
 vec3 way(float t){ return at+position*(1.-exp(-t*3.4))/3.4-vec3(0.,t*t*2.2*(1.-inward),0.); }
 void main(){
@@ -335,7 +417,7 @@ void main(){
   float asp=projectionMatrix[1][1]/projectionMatrix[0][0];
   vec2 d=b.xy/b.w-a.xy/a.w; d.x*=asp; d=length(d)>1e-5?normalize(d):vec2(0.,1.);
   vec4 q=end.x>.5?b:a;
-  vec2 s=vec2(-d.y,d.x)*end.y*.03*size*end.z*(1.-k*.85)*projectionMatrix[1][1]; s.x/=asp;
+  vec2 s=vec2(-d.y,d.x)*end.y*.022*size*end.z*(1.-k*.85)*projectionMatrix[1][1]; s.x/=asp;
   q.xy+=s; gl_Position=q;
 }`,
   );
@@ -371,26 +453,44 @@ void main(){
     o=mix(o,s/4.,smoothstep(.08,.35,length(d)));
   }
   vec2 q=vec2(d.x*aspect,d.y); float r=length(q);
-  if(dark>.003){ float m=max(o.r,max(o.g,o.b)); o*=mix(1.,.24+.76*smoothstep(.78,.97,m)*(1.-smoothstep(.75,1.3,r)),dark); o+=tint*.05*dark; }
+  float peak=max(tint.r,max(tint.g,tint.b)); vec3 neon=tint/max(peak,.001);
+  neon=max(mix(vec3(dot(neon,vec3(.333))),neon,1.4),0.);
+  if(dark>.003){
+    // The world falls to black and to one colour; only what burns keeps its own.
+    float m=max(o.r,max(o.g,o.b)), l=dot(o,vec3(.3,.55,.15));
+    vec3 deepest=mix(vec3(.012,.02,.075),neon*.03,.35), moon=mix(vec3(.09,.17,.5),neon*.3,.5);
+    vec3 night=mix(deepest*.35,moon,smoothstep(.1,.9,l))*(1.-smoothstep(.45,1.25,r)*.75);
+    o=mix(o,mix(night,o,smoothstep(.86,1.02,m)),min(1.,dark));
+  }
   if(ink>.02){
-    // A panel of a comic: first the negative, then ink on paper with its shadows hatched.
-    float l=lum(p), w=.0016; vec2 e=vec2(w/aspect,w);
-    float edge=abs(lum(p+vec2(e.x,0.))-lum(p-vec2(e.x,0.)))+abs(lum(p+vec2(0.,e.y))-lum(p-vec2(0.,e.y)));
-    float line=step(.14,edge);
-    vec3 black=vec3(.02,.01,.05), sheet=mix(tint,vec3(1.),.86);
-    float m=l<.2?1.:l<.36?max(pen(q,.75,70.,.62),pen(q,-.8,70.,.35)):l<.55?pen(q,.75,70.,.42):0.;
-    vec3 a=mix(sheet,black,max(m,line));
-    if(ink>.8) a=mix(black,sheet,max(step(.74,l),line*.9));
-    o=mix(o,a,step(.18,ink));
+    // The picture breaks as glass, and what is left is black with its outline in neon.
+    float n=13., a=(atan(q.y,q.x)/6.28318+.5)*n, rr=r*4.5, j=floor(rr), b0=floor(a+.5), ray=mod(b0,n);
+    // Each crack goes straight and changes its mind now and then.
+    float off=(mix(h2(vec2(ray,j)),h2(vec2(ray,j+1.)),fract(rr))-.5)*.62, gap=a-b0-off;
+    float i=mod(gap<0.?b0-1.:b0,n), out0=r*(2.6+h2(vec2(i,2.))*1.6)*(1.+.12*sin(a*6.28318)), ring=floor(out0);
+    vec2 cell=vec2(i,ring); float broken=min(1.,ink)*smoothstep(.08,.3,r);
+    vec2 z=p+(vec2(h2(cell),h2(cell+7.))-.5)*.07*broken;
+    float crack=step(abs(gap)*r,.004+.005*h2(vec2(ray,j+4.)));
+    crack=max(crack,step(.484,abs(fract(out0)-.5))*step(.45,h2(cell+3.)))*broken;
+    float l=lum(z); vec2 e=vec2(.0018/aspect,.0018);
+    float edge=abs(lum(z+vec2(e.x,0.))-lum(z-vec2(e.x,0.)))+abs(lum(z+vec2(0.,e.y))-lum(z-vec2(0.,e.y)));
+    float line=step(.13,edge), out1=1.-smoothstep(.5,1.3,r);
+    vec3 black=neon*.02+vec3(.003,.002,.01), white=mix(neon,vec3(1.),.85);
+    vec3 b=mix(black,neon,line);
+    // First only outlines, then the lights come back in two flat tones.
+    if(ink<.8){ b=mix(b,neon*.5,step(.4,l)*pen(q,.75,64.,.5)*out1); }
+    b=mix(b,white,step(.8,l)*out1);
+    b=mix(b,white,crack);
+    o=mix(o,b,step(.18,ink));
   }
   if(lines>.003){
-    // Focus lines, inked by hand: in bunches, and different in every drawing.
-    float n=96., a=(atan(q.y,q.x)/6.28318+.5)*n, i=floor(a);
+    // Focus lines: needles of ink with a thread of light, in bunches and new in every drawing.
+    float n=110., a=(atan(q.y,q.x)/6.28318+.5)*n, i=floor(a);
     float h=h2(vec2(i,tick)), g=n2(vec2(i*.17,tick)), s=abs(fract(a)-.5-(h-.5)*.4)*2.;
-    float from=mix(.92,.36,h*g*1.5)+(1.-lines)*.4;
-    float w=smoothstep(from,from+.7,r)*step(.34,g)*1.5;
-    vec3 col=ink>.8?mix(tint,vec3(1.),.86):ink>.18?vec3(.02,.01,.05):mix(tint,vec3(1.),.82);
-    if(w>0.) { o=mix(o,vec3(.03,.02,.07),step(s,w+.12)*step(ink,.18)*.75); o=mix(o,col,step(s,w)); }
+    float from=mix(.95,.34,h*g*1.6)+(1.-lines)*.4;
+    float w=smoothstep(from,from+.7,r)*step(.32,g)*1.6;
+    float lit=step(.6,h2(vec2(i,tick+5.)));
+    if(w>0.){ o=mix(o,neon*.012+vec3(.003,.002,.01),step(s,w)); o=mix(o,mix(neon,vec3(1.),.35),step(s,w*.3)*lit); }
   }
   gl_FragColor=vec4(o,1.);
 }`,
