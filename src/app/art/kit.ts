@@ -6,6 +6,7 @@ import {
   CatmullRomCurve3,
   Color,
   CanvasTexture,
+  DataArrayTexture,
   DataTexture,
   DoubleSide,
   Euler,
@@ -44,8 +45,17 @@ export interface Paint {
   kind?: 'skin' | 'hair';
   /** Painting that covers the piece, from `Rig.cloth`. Transparent parts are cut out. */
   map?: Patch;
+  /** Painted surface that repeats over the piece: a layer of `tiles()`. */
+  tile?: Tile;
   /** Hair only: colour the lock fades to. */
   tip?: string;
+}
+export interface Tile {
+  layer: number;
+  /** Metres that the painting covers. */
+  size: number;
+  /** Runs along the longest side of the piece, like the grain of wood. */
+  along?: boolean;
 }
 /** A place in the texture shared by all the garments of one actor. */
 export interface Patch {
@@ -346,6 +356,8 @@ export const spike = (len: number, w: number, bend = 0, sides = 4) =>
   );
 
 /* ---------- material ---------- */
+/** Even noise over the screen, to let things through dot by dot. */
+export const GRAIN = `float grain(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(.06711056, .00583715)))); }`;
 const VERT = /* glsl */ `
 attribute vec3 onorm;
 attribute vec3 tint;
@@ -379,15 +391,19 @@ const FRAG = /* glsl */ `
 ${SHADE_GLSL}
 uniform vec3 uKey, uRimA, uRimB, uFlashColor;
 uniform vec3 uFog;
-uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge, uShade;
+uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge, uShade, uFade;
+uniform sampler2DArray uTiles;
 uniform vec3 uHue, uTone;
 uniform sampler2D uMap;
 uniform vec2 uMapSize;
 varying vec3 vN, vW, vC, vP, vS;
 varying vec2 vFx, vM;
+${GRAIN}
 float h1(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
 float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 void main() {
+  // Comes into view little by little, dot by dot.
+  if (uFade < 1. && grain(gl_FragCoord.xy) >= uFade) discard;
   // Air in the distance, only outdoors.
   float far = length(cameraPosition - vW) * uHaze;
   float haze = 1. - exp(-far * far);
@@ -411,6 +427,11 @@ void main() {
     gl_FragColor = vec4(mix(mix(line + vec3(.004, .003, .01), vC * 1.2, vFx.x * .6), uFog, haze), 1.);
     #include <colorspace_fragment>
     return;
+  }
+  // Walls, roofs and boards: painted tiles that repeat, in metres of the piece itself.
+  if (vS.z > .5 && vFx.y > -.5) {
+    vec3 t = texture(uTiles, vec3(vS.xy, vS.z - 1.)).rgb;
+    base *= t * t * 1.22;
   }
   vec3 v = normalize(cameraPosition - vW);
   vec3 n = normalize(vN);
@@ -494,6 +515,8 @@ void main() {
 
 const BLANK = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 BLANK.needsUpdate = true;
+const PLAIN = new DataArrayTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 1);
+PLAIN.needsUpdate = true;
 
 /** Light of the hour outdoors, shared by everything that is drawn. White anywhere else. */
 export const TONE = { value: new Color(1, 1, 1) };
@@ -518,6 +541,9 @@ export class Skin {
     uHaze: { value: 0 },
     uHole: { value: 0 },
     uGhost: { value: 0 },
+    /** From unseen (0) to solid (1). */
+    uFade: { value: 1 },
+    uTiles: { value: PLAIN as DataArrayTexture },
     uTinge: { value: 0 },
     /** Metres of itself that throw no shadow on it; zero indoors, where there are none. */
     uShade: { value: 0 },
@@ -634,9 +660,10 @@ export class Rig {
     const seed = Math.random();
     const strand = new Float32Array(g.attributes['position'].count * 3);
     if (uv) for (let i = 0; i < uv.count; i++) strand.set([uv.getX(i), uv.getY(i), seed], i * 3);
-    g.setAttribute('strand', new BufferAttribute(strand, 3));
     const s = at.s ?? 1;
     const scale = typeof s === 'number' ? new Vector3(s, s, s) : new Vector3(...s);
+    if (paint.tile) lay(g, paint.tile, scale, strand);
+    g.setAttribute('strand', new BufferAttribute(strand, 3));
     const m = new Matrix4().compose(
       new Vector3(...(at.p ?? [0, 0, 0])),
       new Quaternion().setFromEuler(new Euler(...(at.r ?? [0, 0, 0]))),
@@ -720,6 +747,31 @@ export class Rig {
     this.root.removeFromParent();
     this.root.traverse((o) => (o as Mesh).geometry?.dispose());
     this.skin.dispose();
+  }
+}
+
+/** Coordinates of a tile over each face, upright and in metres, before the piece is placed. */
+function lay(g: BufferGeometry, t: Tile, scale: Vector3, out: Float32Array) {
+  const p = g.attributes['position'];
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  const [n, u, v] = [new Vector3(), new Vector3(), new Vector3()];
+  g.computeBoundingBox();
+  const box = g.boundingBox!.getSize(new Vector3()).multiply(scale);
+  const lying = !!t.along && Math.max(box.x, box.z) > box.y;
+  // No two pieces show the same part of the painting.
+  const [ox, oy] = [Math.random(), t.along ? Math.random() : 0];
+  for (let i = 0; i < p.count; i += 3) {
+    const all = [a, b, c].map((q, k) => q.fromBufferAttribute(p, i + k).multiply(scale));
+    n.subVectors(b, a).cross(v.subVectors(c, a)).normalize();
+    if (Math.abs(n.y) > 0.95) u.set(1, 0, 0);
+    else u.set(n.z, 0, -n.x).normalize();
+    v.crossVectors(n, u);
+    // On top of a board that lies along z the grain follows it.
+    const side = lying && !(Math.abs(n.y) > 0.95 && box.z > box.x);
+    all.forEach((q, k) => {
+      const [x, y] = [q.dot(u) / t.size, q.dot(v) / t.size];
+      out.set([(side ? y : x) + ox, (side ? x : y) + oy, t.layer + 1], (i + k) * 3);
+    });
   }
 }
 

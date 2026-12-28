@@ -353,6 +353,11 @@ export abstract class Arena implements Playable {
     if (this.shape()) {
       // Monsters have their own way of walking.
       h.pace = Math.max(0.8, v / 3.4 / Math.sqrt(h.tall / 1.9));
+      if (h.nimble) {
+        const spin = Math.atan2(Math.sin(this.face - before), Math.cos(this.face - before)) / dt;
+        h.tread(v, dt, spin);
+        h.air = !b.aloft ? null : b.vy > 0 ? 'sube' : 'baja';
+      }
       this.worked += v * dt;
       const step = this.worked > 1.7;
       if (step) this.worked = 0;
@@ -418,7 +423,7 @@ export abstract class Arena implements Playable {
     }
     b.feats.length = 0;
   }
-  private puff(at: Vector3, color: string, size: number, way?: number) {
+  protected puff(at: Vector3, color: string, size: number, way?: number) {
     const m = new Mesh(
       PUFF,
       new MeshBasicMaterial({ color, transparent: true, opacity: 0.34, depthWrite: false }),
@@ -533,11 +538,15 @@ export abstract class Arena implements Playable {
         r.face = b.face;
       }
       const { x, z } = r ?? this.beside(b, k);
+      const old = a.root.position;
+      const went3 = Math.hypot(x - old.x, z - old.z);
       a.root.position.set(x, this.ground.height(x, z), z);
       a.root.rotation.y = r?.face ?? b.face;
       const rush = hunting && r.state === 'golpe' && r.blow === 'embestida';
       const walks = !busy && (rush || (hunting ? r.moved : went) > 0.001);
-      a.walking += ((walks ? 1 : 0) - a.walking) * Math.min(1, dt * 8);
+      // Just built or brought from afar, it has not walked all that way.
+      if (a.nimble) a.tread(walks && went3 < 1 ? went3 / Math.max(dt, 1e-3) : 0, dt);
+      else a.walking += ((walks ? 1 : 0) - a.walking) * Math.min(1, dt * 8);
       a.pace = rush ? 2.2 : 1;
       if (r?.foe.boss) {
         // The angrier, the redder.

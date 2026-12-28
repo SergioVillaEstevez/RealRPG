@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 
-export type Level = 'baja' | 'media' | 'alta';
+export type Level = 'baja' | 'media' | 'alta' | 'ultra';
 export interface Quality {
   /** Most pixels drawn for each point of the screen. */
   pixels: number;
@@ -13,13 +13,37 @@ export interface Quality {
   reach: number;
   /** Metres up to which trees keep every leaf. */
   detail: number;
+  /** Metres at which trees and rocks begin to show, and up to which they carry an ink line. */
+  sight: number;
+  inked: number;
+  /** The same for monsters and people. */
+  crowd: number;
+  /** Metres of land, and how thick the air is over it. */
+  land: number;
+  air: number;
+  /** Half the side of the land where things throw shadows. */
+  sun: number;
 }
 export const QUALITY: Record<Level, Quality> = {
-  baja: { pixels: 1.1, shadow: 0, every: 1, grass: 2600, reach: 13, detail: 0 },
-  media: { pixels: 1.5, shadow: 1024, every: 2, grass: 8000, reach: 19, detail: 20 },
-  alta: { pixels: 1.75, shadow: 2048, every: 1, grass: 17000, reach: 26, detail: 32 },
+  baja: {
+    ...{ pixels: 1.1, shadow: 0, every: 1, grass: 2600, reach: 13, detail: 0 },
+    ...{ sight: 62, inked: 30, crowd: 40, land: 185, air: 0.0125, sun: 30 },
+  },
+  media: {
+    ...{ pixels: 1.5, shadow: 1024, every: 2, grass: 8000, reach: 19, detail: 20 },
+    ...{ sight: 84, inked: 42, crowd: 48, land: 185, air: 0.0125, sun: 30 },
+  },
+  alta: {
+    ...{ pixels: 1.75, shadow: 2048, every: 1, grass: 17000, reach: 26, detail: 32 },
+    ...{ sight: 112, inked: 60, crowd: 60, land: 195, air: 0.0118, sun: 32 },
+  },
+  // For computers: the land opens up to the horizon.
+  ultra: {
+    ...{ pixels: 2, shadow: 4096, every: 1, grass: 36000, reach: 38, detail: 48 },
+    ...{ sight: 160, inked: 85, crowd: 82, land: 240, air: 0.0098, sun: 48 },
+  },
 };
-export const LEVELS: Level[] = ['baja', 'media', 'alta'];
+export const LEVELS: Level[] = ['baja', 'media', 'alta', 'ultra'];
 const KEY = 'realrpg.quality';
 
 function read(): string | null {
@@ -34,9 +58,9 @@ const stored = read();
 export const wanted = signal<Level | 'auto'>(
   LEVELS.includes(stored as Level) ? (stored as Level) : 'auto',
 );
-/** What is being used. A phone starts in the middle. */
+/** What is being used. A phone starts in the middle and a computer at the top. */
 const first = (): Level =>
-  typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches ? 'alta' : 'media';
+  typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches ? 'ultra' : 'media';
 export const level = signal<Level>(wanted() === 'auto' ? first() : (wanted() as Level));
 
 export function choose(l: Level | 'auto') {
@@ -62,7 +86,8 @@ export class Pulse {
     const mean = this.sum / this.n;
     this.n = this.sum = 0;
     const i = LEVELS.indexOf(level());
-    if (mean < 27 || !i) return false;
+    // The top level is only worth it when it runs smoothly.
+    if (mean < (level() === 'ultra' ? 21 : 27) || !i) return false;
     level.set(LEVELS[i - 1]);
     return true;
   }

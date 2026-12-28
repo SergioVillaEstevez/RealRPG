@@ -7,7 +7,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { Mesh, MeshBasicMaterial, Sprite, Vector3 } from 'three';
+import { Euler, Mesh, MeshBasicMaterial, Quaternion, Sprite, Vector3 } from 'three';
 import { Actor, turn } from '../art/actor';
 import { buildHoard } from '../art/camp';
 import { buildChest, glow } from '../art/dungeon-world';
@@ -102,8 +102,8 @@ import { Spirits } from './spirits';
 import { Stable } from './stable';
 
 /** Metres at which monsters are built, and at which they are forgotten. */
-const NEAR = 40;
-const FAR = 62;
+const NEAR = () => QUALITY[level()].crowd;
+const FAR = () => NEAR() + 22;
 /** Times the size of the lord of their kind that colossi have. */
 const HUGE = 1.9;
 
@@ -743,8 +743,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     for (const p of this.people) {
       if (!p.actor) continue;
       const far = this.gap(p);
-      p.actor.root.visible = far < 45;
-      if (far > 45) continue;
+      const edge = NEAR() * 0.9;
+      p.actor.root.visible = far < edge;
+      this.emerge(p.actor, far, edge, dt);
+      if (far > edge) continue;
       const to = far < 5 ? Math.atan2(this.at.x - p.x, this.at.z - p.z) : 0;
       if (far < 5) p.actor.root.rotation.y = turn(p.actor.root.rotation.y, to, dt * 5);
       p.actor.update(dt);
@@ -760,6 +762,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const held = !!c.camp && shut && this.guards(c.camp) > 0;
       if (c.camp) c.rig.bones['chains'].visible = held;
       c.halo.visible = shut && !held;
+      const seen = c.rig.skin.u.uFade;
+      seen.value = Math.min(1, seen.value + dt * 1.6);
+      c.halo.scale.setScalar(seen.value);
     }
     this.hero.update(dt);
     this.world.update(dt, this.at, this.frames > 1 && !made);
@@ -784,12 +789,17 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (this.mount && this.mounted()) {
       const [up, on] = mountOf(this.game.save()!).seat;
       this.mount.a.root.position.set(x, y, z);
-      this.mount.a.root.rotation.y = this.face;
-      this.hero.root.position.set(
-        x + Math.sin(this.face) * on,
-        y + up - 0.92,
-        z + Math.cos(this.face) * on,
-      );
+      const m = this.mount.a;
+      m.root.rotation.y = this.face;
+      // On the back of the mount, wherever its steps take it.
+      const [k, high] = [m.root.scale.y, m.rig.rest['bodyPos'][1]];
+      const back = m.rig.bones['torso'];
+      const seat = back.localToWorld(new Vector3(0, up / k - high, on / k));
+      const tip = back.getWorldQuaternion(new Quaternion());
+      const lie = new Euler().setFromQuaternion(tip, 'YXZ');
+      const { root } = this.hero;
+      root.rotation.set(lie.x * 0.45, this.face, lie.z * 0.8, 'YXZ');
+      root.position.copy(seat).sub(new Vector3(0, 0.92, 0).applyEuler(root.rotation));
     }
     if (this.flight) return this.fly(k);
     const { sprinting, gliding } = this.body;
@@ -937,9 +947,31 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     }
 
     if (!mount) return;
-    mount.a.walking = this.hero.walking;
-    mount.a.pace = 0.75 + (v / RUN) * 0.35;
-    mount.a.update(dt);
+    const m = mount.a;
+    const spin = Math.atan2(Math.sin(this.face - this.course), Math.cos(this.face - this.course));
+    this.course = this.face;
+    const before = m.gait?.phase ?? 0;
+    m.tread(v, dt, spin / Math.max(dt, 1e-3));
+    m.air = !b.aloft ? null : b.vy > 0 ? 'sube' : 'baja';
+    m.update(dt);
+    if (level() === 'alta' || level() === 'ultra')
+      this.stage.rush = b.sprinting && !b.aloft ? Math.max(0, m.gait!.run - 1.2) : 0;
+    const beat = Math.floor(before / Math.PI) !== Math.floor(m.gait!.phase / Math.PI);
+    if (beat && !b.aloft && m.gait!.run > 1.3) this.kick(v);
+  }
+  /** Where the mount was heading. */
+  private course = 0;
+  /** What the paws throw back at a gallop: dust from the roads, and grass elsewhere. */
+  private kick(v: number) {
+    const { dust, bare } = this.soil();
+    const back = this.face + Math.PI;
+    const at = new Vector3(
+      this.at.x + Math.sin(back) * 0.7,
+      this.body.y + 0.15,
+      this.at.z + Math.cos(back) * 0.7,
+    );
+    if (bare) for (const s of [-0.5, 0.5]) this.puff(at, dust, 0.5 + v * 0.035, back + s);
+    else debris(this.stage, at, LANDS[this.region()].grass, 5, 0.75, 0.07);
   }
   /** From the top of a tower one comes down on the wings. */
   private leave(s: Site) {
@@ -958,7 +990,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   /** Who and what is around now. */
   private survey() {
     const now = Date.now();
-    const list = roamers(this.at, FAR - 6, now).filter((g) => !this.used(g.key));
+    const list = roamers(this.at, FAR() - 6, now).filter((g) => !this.used(g.key));
     for (const g of list) {
       // At dusk and dawn those in sight stay a while, instead of changing before one's eyes.
       const twin = g.unique === undefined && (g.night ? g.key.slice(0, -1) : g.key + 'n');
@@ -983,7 +1015,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     }
     for (const [k, b] of this.beasts)
       if (
-        this.gap(b) > FAR ||
+        this.gap(b) > FAR() ||
         (!b.g.until && b.state !== 'caza') ||
         (this.used(k) && performance.now() - b.gone > 1900)
       ) {
@@ -1044,6 +1076,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const halo = glow('#ffd98a', 2.6);
       halo.position.set(c.x, y + 0.12, c.z);
       this.stage.scene.add(rig.root, halo);
+      rig.skin.u.uFade.value = 0;
       this.chests.set(c.key, { c, rig, halo, open: 0 });
     }
     for (const [k, c] of this.chests)
@@ -1075,6 +1108,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     halo.position.set(x, y + 0.2, z);
     this.stage.scene.add(rig.root, halo);
     const c = { key, x, z, until, rank: camp.rank, seed: Math.floor(until / 6e4) + camp.id * 7919 };
+    rig.skin.u.uFade.value = 0;
     this.chests.set(key, { c, camp, rig, halo, open: 0 });
   }
   /** People lost today come and go; everybody shows whether they want something. */
@@ -1139,11 +1173,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   /** Builds at most one figure. True when it did. */
   private raise(): boolean {
     if (this.call()) return true;
-    const who = this.people.find((p) => !p.actor && this.gap(p) < 32);
+    const who = this.people.find((p) => !p.actor && this.gap(p) < NEAR() * 0.85);
     if (who) {
       const rng = new Rng(who.name.length * 977 + who.name.charCodeAt(0));
       const h = randomHunter(rng, 12 + (who.rank ?? TOWNS[who.town].rank) * 7);
       const a = (who.actor = buildHunter(h.hero, h.equip));
+      a.rig.skin.u.uFade.value = 0;
       this.settle(a, 1.5);
       a.root.position.set(who.x, who.town < 0 ? heightAt(who.x, who.z) : 0.04, who.z);
       const tag = (who.tag = label(who.name, '#ffffff', 0.62));
@@ -1153,7 +1188,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       return true;
     }
     const need = [...this.beasts.values()]
-      .filter((b) => b.actors.length < b.enc.foes.length && this.gap(b) < NEAR)
+      .filter((b) => b.actors.length < b.enc.foes.length && this.gap(b) < NEAR())
       .sort((a, b) => this.gap(a) - this.gap(b))[0];
     if (!need) return false;
     const unique = need.g.unique !== undefined;
@@ -1161,6 +1196,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const pool = this.spare.get(need.g.monster + (lord ? '*' : ''));
     const old = pool?.pop();
     const a = old ?? buildMonster(need.g.monster, lord);
+    a.rig.skin.u.uFade.value = 0;
     if (!old) {
       this.settle(a, lord ? 3 : 1.9);
       this.stage.scene.add(a.root);
@@ -1181,6 +1217,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     return !old;
   }
 
+  /** Figures come out of the haze little by little, and go back into it. */
+  private emerge(a: Actor, far: number, edge: number, dt: number) {
+    const u = a.rig.skin.u.uFade;
+    u.value = Math.min(Math.max(0, Math.min(1, (edge - far) / 10)), u.value + dt * 1.8);
+  }
   /** Built as the lord of its kind. */
   private lord(g: Roamer) {
     return g.unique !== undefined || !!g.chief;
@@ -1240,8 +1281,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       }
       b.face = turn(b.face, Math.atan2(dx, dz), dt * 7);
     }
-    const shown = far < NEAR + 8;
-    b.actors.forEach((a) => (a.root.visible = shown));
+    const shown = far < NEAR() + 8;
+    b.actors.forEach((a) => {
+      a.root.visible = shown;
+      this.emerge(a, far, NEAR() + 7, dt);
+    });
     if (shown) this.parade(b, moved, busy, dt);
     // Its name is already at the top of the screen.
     if (b.tag) b.tag.visible = b.state !== 'caza';
@@ -1815,14 +1859,19 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       this.mount = { id: m.id, a };
     }
     this.mount.a.root.visible = true;
-    this.hero.riding = true;
+    this.hero.horse = this.mount.a;
+    this.course = this.face;
     this.mounted.set(true);
+    this.mount.a.free();
+    this.mount.a.play('roar');
     this.stage.burst(this.spot3(this.at, 0.5), m.hue ?? '#bcd0ff', 26, 1.2);
   }
   protected override dismount() {
     if (!this.mounted()) return;
     this.mounted.set(false);
-    this.hero.riding = false;
+    this.stage.rush = 0;
+    this.hero.horse = null;
+    this.hero.root.rotation.set(0, this.face, 0);
     this.mount!.a.root.visible = false;
     this.stage.burst(this.spot3(this.at, 0.5), '#bcd0ff', 16, 1);
   }
@@ -1848,7 +1897,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       this.stage.paused = false;
       this.saddle();
     }
-    this.hero.riding = this.mounted();
+    this.hero.horse = this.mounted() ? this.mount!.a : null;
     this.muster();
     this.renew();
     this.world.wake();

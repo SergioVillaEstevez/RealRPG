@@ -1,6 +1,6 @@
 import { IcosahedronGeometry, OctahedronGeometry, SphereGeometry } from 'three';
 import { Item, MonsterId, Rank } from '../core/models';
-import { Actor, Clip, Pose } from './actor';
+import { Actor, Clip, paceOf, Pose } from './actor';
 import { addWeapon } from './gear';
 import { HUMAN_CLIPS, humanBody, humanBones, humanMotion } from './hunter';
 import { facet, loft, lock, Paint, Rig, Skin, spike, V3 } from './kit';
@@ -387,10 +387,12 @@ export const beastMotion = (a: Actor, t: number, pose: Pose) => {
   for (let i = 0; i < 8; i++) add('leg' + i, 0, 0, Math.sin(t * 5 + i * 1.7) * 0.035);
   const at = pose['at'] ?? [0, 0, 0];
   pose['at'] = [at[0], at[1] + (a.flies ? beat * -0.12 : b * 0.015), at[2]];
+  if (a.nimble) return canter(a, t, pose);
+  if (a.gait && a.rig.bones['wingL'] && !a.flies) return soar(a, t, pose);
   if (a.walking < 0.05 || a.flies) return;
   // Opposite legs together, as animals trot.
   const w = a.walking;
-  const p = t * 9.5 * a.pace;
+  const p = a.gait?.phase ?? t * 9.5 * a.pace;
   const [s, c] = [Math.sin(p) * w, Math.cos(p) * w];
   add('legFL', s * 0.75);
   add('legBR', s * 0.7);
@@ -402,13 +404,154 @@ export const beastMotion = (a: Actor, t: number, pose: Pose) => {
   add('armR', s * 0.3);
   add('torso', c * 0.05);
   for (let i = 0; i < 8; i++) {
-    const k = Math.sin(p * 1.3 + (i % 2) * Math.PI + (i >> 1) * 0.9) * w;
-    add('leg' + i, 0, k * 0.3, Math.abs(k) * 0.12);
+    // Four on the ground while the other four reach forward.
+    const at = p * 1.3 + (i % 2) * Math.PI + (i >> 2) * Math.PI + (i % 4) * 0.35;
+    const side = i < 4 ? 1 : -1;
+    add('leg' + i, 0, Math.sin(at) * 0.42 * w * side, Math.max(0, Math.cos(at)) * 0.42 * w);
   }
   pose['at'] = [at[0], at[1] + Math.abs(s) * 0.05, at[2]];
 };
 
-function wolf(boss: boolean): Actor {
+/** On four legs: walks, trots and gallops, leaps, and shifts its weight when it stands still. */
+function canter(a: Actor, t: number, pose: Pose) {
+  const add = (n: string, x: number, y = 0, z = 0) => {
+    if (!a.rig.bones[n]) return;
+    const p = pose[n] ?? a.rig.rest[n];
+    pose[n] = [p[0] + x, p[1] + y, p[2] + z];
+  };
+  const leg = (n: string, hip: number, knee: number, paw: number) => {
+    add(n, hip);
+    add(n + 'k', knee);
+    add(n + 'p', paw);
+  };
+  const at = pose['at'] ?? [0, 0, 0];
+  if (a.air) {
+    const up = a.air === 'sube';
+    pose['body'] = [up ? -0.36 : 0.24, 0, a.lean];
+    add('torso', up ? -0.14 : 0.1);
+    add('rump', up ? 0.2 : -0.24);
+    add('head', up ? 0.12 : -0.3);
+    add('tail', up ? -0.3 : 0.5);
+    for (const [s, k] of [
+      ['L', 0],
+      ['R', 0.22],
+    ] as const) {
+      if (up) {
+        leg('legF' + s, -0.75 - k, 1.7 - k, 0.9);
+        leg('legB' + s, 0.95 - k, 0.1, 0.5);
+      } else {
+        leg('legF' + s, -0.72 + k, 0.15, -0.2);
+        leg('legB' + s, -0.65 + k, 0.9, 0.2);
+      }
+    }
+    return;
+  }
+  const w = a.walking;
+  // Still: the weight goes from one side to the other, and now and then it paws at the ground.
+  const rest = 1 - w;
+  if (rest > 0.05) {
+    const sway = Math.sin(t * 0.55) * rest;
+    const paw = Math.max(0, Math.sin(t * 0.42) - 0.86) * 7 * rest;
+    add('body', 0, 0, sway * 0.022);
+    add('rump', 0, sway * 0.03);
+    add('head', paw * 0.35, Math.sin(t * 0.31) * 0.34 * rest);
+    add('legFL', -paw * (0.5 + Math.sin(t * 9) * 0.28));
+    add('legFLk', paw * 0.9);
+    add('legBR', sway > 0 ? -sway * 0.1 : 0);
+    add('legBRk', sway > 0 ? sway * 0.22 : 0);
+    add('tail', 0, Math.sin(t * 3.1) * 0.22 * rest);
+  }
+  if (w < 0.03) return;
+  const run = a.gait?.run ?? Math.min(2, a.pace * 0.8);
+  const p = (a.gait?.phase ?? t * 9.5 * a.pace) / (Math.PI * 2);
+  const { swing, duty, bend } = paceOf(run);
+  const [trot, fast] = [Math.min(1, run), Math.max(0, Math.min(1, run - 1))];
+  const lerp = (x: number, y: number, z: number) =>
+    run < 1 ? x + (y - x) * trot : y + (z - y) * fast;
+  // When each leg comes down, as a part of the whole step.
+  const beats: Record<string, number> = {
+    legBL: 0,
+    legBR: lerp(0.5, 0.5, 0.1),
+    legFL: lerp(0.25, 0.5, 0.52),
+    legFR: lerp(0.75, 1, 0.64),
+  };
+  for (const [n, beat] of Object.entries(beats)) {
+    const back = n[3] === 'B';
+    const c = p - beat - Math.floor(p - beat);
+    const far = swing * (back ? 0.92 : 1);
+    if (c < duty) {
+      // On the ground: pushes it back, giving a little under the weight.
+      const k = c / duty;
+      const give = Math.sin(k * Math.PI) * 0.16;
+      leg(n, w * (-far + 2 * far * k - give * 0.5), w * give * 1.6, w * (k - 0.6) * 0.5);
+    } else {
+      // In the air: folds, comes forward and stretches before landing.
+      const k = (c - duty) / (1 - duty);
+      const go = 0.5 - Math.cos(k * Math.PI) / 2;
+      const fold = Math.sin(Math.min(1, k * 1.25) * Math.PI) ** 0.8;
+      leg(
+        n,
+        w * (far - 2 * far * go - fold * 0.18),
+        w * fold * bend * (back ? 0.85 : 1),
+        w * (fold * bend * 0.55 - (k > 0.8 ? (k - 0.8) * 1.5 : 0)),
+      );
+    }
+  }
+  const wave = (lag: number, n = 1) => Math.cos((p - lag) * Math.PI * 2 * n);
+  // The back closes and opens like a bow; in the trot the body only bounces.
+  const bow = wave(0.9) * fast * w;
+  const pitch = -wave(0.16) * (0.02 + fast * 0.13) * w - a.surge;
+  add('body', pitch, 0, a.lean + wave(0, 1) * 0.03 * (1 - fast) * w);
+  add('torso', bow * 0.17);
+  add('rump', -bow * 0.32, wave(0.25) * 0.05 * (1 - fast) * w);
+  add(
+    'head',
+    -pitch * 0.8 - bow * 0.15 + fast * 0.2 + wave(0.1, 2) * 0.05 * (1 - fast),
+    0,
+    -a.lean * 0.6,
+  );
+  add('jaw', fast * (0.22 + wave(0.3) * 0.12));
+  add('tail', -0.1 * trot - bow * 0.3 - fast * 0.25, wave(0.4) * 0.22);
+  pose['at'] = [
+    at[0],
+    at[1] +
+      w *
+        (wave(0.1, 2) * 0.022 * (1 - fast) * (0.4 + trot) +
+          fast * (wave(0.9) * 0.085 + wave(0.42, 2) * 0.02)),
+    at[2] + fast * wave(0.45) * 0.05,
+  ];
+}
+/** A dragon runs on its legs, and once it is fast enough it flies close to the ground. */
+function soar(a: Actor, t: number, pose: Pose) {
+  const add = (n: string, x: number, y = 0, z = 0) => {
+    if (!a.rig.bones[n]) return;
+    const p = pose[n] ?? a.rig.rest[n];
+    pose[n] = [p[0] + x, p[1] + y, p[2] + z];
+  };
+  const w = a.walking;
+  const { phase, run } = a.gait!;
+  const fly = a.air ? 1 : Math.max(0, Math.min(1, (run - 1.1) * 1.6));
+  const [s, c] = [Math.sin(phase), Math.cos(phase)];
+  const step = w * (1 - fly);
+  add('legL', s * 0.75 * step + fly * 0.95);
+  add('legR', -s * 0.75 * step + fly * 0.85);
+  add('armL', fly * 0.6);
+  add('armR', fly * 0.6);
+  // The way down is fast and strong, and the way up slow.
+  const b = t * 7.5;
+  const beat = Math.sin(b + Math.sin(b) * 0.45);
+  add('wingL', 0, fly * -0.25, beat * 0.72 * fly + s * 0.1 * step);
+  add('wingR', 0, fly * 0.25, -beat * 0.72 * fly - s * 0.1 * step);
+  add('body', fly * 0.1 - a.surge, 0, a.lean * 1.5 + s * 0.05 * step);
+  add('torso', fly * 0.12 + c * 0.05 * step);
+  add('head', -fly * 0.16 + Math.sin(t * 1.4) * 0.05, -a.lean * 0.8);
+  add('tail', -fly * 0.22 + Math.cos(b) * 0.1 * fly, a.lean + s * 0.16 * step);
+  add('tail2', Math.cos(b - 0.8) * 0.16 * fly, a.lean);
+  const at = pose['at'] ?? [0, 0, 0];
+  pose['at'] = [at[0], at[1] + fly * (0.62 - beat * 0.11) + Math.abs(s) * 0.07 * step, at[2]];
+}
+
+function wolf(boss: boolean, ridden = false): Actor {
   const eye = boss ? '#46c8ff' : '#ffb347';
   const fur = boss ? '#2c3a58' : '#565a6e';
   const dark = boss ? '#121a2e' : '#2b2c3a';
@@ -418,13 +561,29 @@ function wolf(boss: boolean): Actor {
   rig.bone('torso', 'body', [0, 0, 0]);
   rig.bone('head', 'torso', [0, 0.2, 0.55]);
   rig.bone('jaw', 'head', [0, -0.03, 0.05]);
-  rig.bone('tail', 'torso', [0, 0.08, -0.5]);
+  // The hind part moves on its own, so that the back can bend.
+  rig.bone('rump', 'body', [0, 0, -0.1]);
+  rig.bone('tail', 'rump', [0, 0.08, -0.4]);
   rig.add(
-    'torso',
+    'rump',
     loft(
       [
         [-0.55, 0.08, 0.09, -0.02],
         [-0.35, 0.13, 0.16],
+        [-0.05, 0.146, 0.186],
+        [0.12, 0.13, 0.17],
+      ],
+      12,
+      3,
+    ),
+    M(fur, 0.2),
+    { r: [Math.PI / 2, 0, 0], p: [0, 0, 0.1] },
+  );
+  rig.add(
+    'torso',
+    loft(
+      [
+        [-0.2, 0.125, 0.165],
         [0, 0.15, 0.19],
         [0.3, 0.2, 0.26, 0.02],
         [0.55, 0.14, 0.17, -0.1],
@@ -508,11 +667,12 @@ function wolf(boss: boolean): Actor {
     ),
     M(dark, 0.1),
   );
-  // Mane.
-  for (let i = 0; i < 26; i++) {
+  // Mane; with a rider on its back, only around the neck.
+  const lay = ridden ? 0.55 : 1;
+  for (let i = 0; i < (ridden ? 18 : 26); i++) {
     const a = -1.7 + ((i % 9) / 8) * 3.4;
     const row = Math.floor(i / 9);
-    const z = 0.42 - row * 0.2;
+    const z = 0.42 - row * 0.2 * lay;
     const x = Math.sin(a) * 0.17,
       y = Math.cos(a) * 0.17 + 0.08;
     rig.add(
@@ -520,8 +680,8 @@ function wolf(boss: boolean): Actor {
       lock(
         [
           [x, y, z],
-          [x * 1.4, y * 1.35 + 0.05, z - 0.14],
-          [x * 1.5, y * 1.4 + 0.07, z - 0.32],
+          [x * 1.4, y * 1.35 + 0.05, z - 0.14 * lay],
+          [x * 1.5, y * 1.4 + 0.07, z - 0.32 * lay],
         ],
         0.05,
       ),
@@ -534,29 +694,72 @@ function wolf(boss: boolean): Actor {
     ['legBL', 0.12, -0.4, 1],
     ['legBR', -0.12, -0.4, 1],
   ] as const) {
-    rig.bone(n, 'body', [x, -0.02, z]);
+    rig.bone(n, back ? 'rump' : 'body', [x, -0.02, back ? z + 0.1 : z]);
+    const paint = M(back ? dark : fur, 0.2);
+    // Thigh, shin and paw, each one inside the next at the joint.
+    const [hock, heel] = back ? [-0.09, -0.03] : [-0.01, 0.01];
+    rig.bone(n + 'k', n, [0, -0.34, hock]);
+    rig.bone(n + 'p', n + 'k', [0, -0.27, heel - hock]);
     rig.add(
       n,
       loft(
         [
           [0.1, 0.06, 0.09],
-          [-0.1, back ? 0.075 : 0.06, back ? 0.11 : 0.075],
-          [-0.34, 0.036, 0.042, back ? -0.09 : -0.01],
-          [-0.6, 0.03, 0.034, back ? -0.03 : 0.01],
-          [-0.68, 0.046, 0.066, 0.03],
-          [-0.715, 0.045, 0.07, 0.035],
+          [-0.1, back ? 0.078 : 0.062, back ? 0.115 : 0.08],
+          [-0.3, 0.043, back ? 0.056 : 0.048, hock * 0.8],
+          [-0.37, 0.034, 0.038, hock],
         ],
         9,
         2,
       ),
-      M(back ? dark : fur, 0.2),
+      paint,
+    );
+    rig.add(
+      n + 'k',
+      loft(
+        [
+          [0.04, 0.034, 0.04],
+          [-0.02, 0.038, 0.045],
+          [-0.24, 0.03, 0.034, heel - hock],
+          [-0.3, 0.034, 0.04, heel - hock],
+        ],
+        9,
+        2,
+      ),
+      paint,
+    );
+    rig.add(
+      n + 'p',
+      loft(
+        [
+          [0.03, 0.03, 0.034],
+          [-0.05, 0.046, 0.066, 0.02],
+          [-0.105, 0.047, 0.074, 0.028],
+        ],
+        9,
+        2,
+      ),
+      paint,
+    );
+    // Tufts behind the elbows and hocks.
+    rig.add(
+      n,
+      lock(
+        [
+          [0, -0.12, hock - 0.05],
+          [0, -0.24, hock - 0.09],
+          [0, -0.36, hock - 0.12],
+        ],
+        0.034,
+      ),
+      M(dark, 0.2),
     );
     for (let i = 0; i < 3; i++)
       rig.add(
-        n,
+        n + 'p',
         spike(0.05, 0.009),
         { color: '#e8e2d0' },
-        { p: [(i - 1) * 0.026, -0.7, 0.09], r: [1.75, 0, 0] },
+        { p: [(i - 1) * 0.026, -0.09, 0.09 - heel], r: [1.75, 0, 0] },
       );
   }
   for (let i = 0; i < 6; i++)
@@ -1296,7 +1499,8 @@ export function tri(a: V3, b: V3, c: V3) {
   return facet(g);
 }
 
-export function buildMonster(id: MonsterId, boss: boolean): Actor {
+/** `ridden` leaves room on its back for a rider. */
+export function buildMonster(id: MonsterId, boss: boolean, ridden = false): Actor {
   switch (id) {
     case 'goblin':
       return brute(boss ? '#4f8a3c' : '#6f9a4a', boss ? '#ff5a2e' : '#ffe14a', boss, 'goblin');
@@ -1305,7 +1509,7 @@ export function buildMonster(id: MonsterId, boss: boolean): Actor {
     case 'caballero':
       return knight(boss);
     case 'lobo':
-      return wolf(boss);
+      return wolf(boss, ridden);
     case 'arana':
       return spider(boss);
     case 'golem':

@@ -10,7 +10,6 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
-  Euler,
   FogExp2,
   Group,
   IcosahedronGeometry,
@@ -18,7 +17,6 @@ import {
   MeshBasicMaterial,
   OctahedronGeometry,
   PlaneGeometry,
-  Quaternion,
   RepeatWrapping,
   ShaderMaterial,
   SphereGeometry,
@@ -32,13 +30,11 @@ import {
   GONE,
   stuffOf,
   At,
-  Camp,
   CAMP,
   camps,
   EDGE,
   heightAt,
   heights,
-  House,
   Prop,
   propsNear,
   regionAt,
@@ -53,23 +49,22 @@ import {
   SPAN,
   stonesOf,
   STEP,
-  Town,
   TOWNS,
   townAt,
   WATER,
 } from '../core/realm';
 import { Rng } from '../core/rng';
-import { surface } from './dungeon-world';
 import { duskAt, hourAt, nightAt, Weather, weatherAt } from '../core/sky';
 import { buildCamp } from './camp';
 import { Fall } from './weather';
-import { ball, bedOf, Garden, rowOf, WIND } from './flora';
-import { AIR, facet, loft, Paint, Rig, Skin, TONE, spike, V3 } from './kit';
+import { bedOf, Garden, rowOf, WIND } from './flora';
+import { AIR, facet, loft, Paint, Rig, Skin, TONE, spike } from './kit';
 import { LANDS } from './lands';
 import { Meadow } from './meadow';
 import { level, QUALITY } from './quality';
 import { casts, SHADE, SHADE_GLSL, Shade, SUN } from './shade';
 import { paint, sigil, Stage } from './stage';
+import { buildTown, pavement, SIGNS, STYLES } from './town';
 
 export { LANDS } from './lands';
 
@@ -79,7 +74,8 @@ export class Sky {
   private readonly dome: Mesh<SphereGeometry, ShaderMaterial>;
   readonly haze = new Color();
   private readonly fall: Fall;
-  private readonly thick: number;
+  /** How thick the air is on a clear day. */
+  thick: number;
   constructor(
     private readonly stage: Stage,
     rank: Rank,
@@ -225,39 +221,6 @@ function strokes(): CanvasTexture {
   return t;
 }
 
-/* ---------- towns ---------- */
-const STYLES = [
-  { wall: '#f4ead6', beam: '#8a5a3c', roof: '#3f78d8', stone: '#c3c6d4', lamp: '#ffd98a' },
-  { wall: '#dfe8f4', beam: '#5d6f94', roof: '#f7fbff', stone: '#a9bdd8', lamp: '#8fe6ff' },
-  { wall: '#f0cfa0', beam: '#7c4230', roof: '#c8402f', stone: '#d39a6c', lamp: '#ffb45c' },
-  { wall: '#b9a6b4', beam: '#4a3544', roof: '#5b3f8a', stone: '#8a7a8c', lamp: '#ff9a4c' },
-  { wall: '#d8dcb8', beam: '#4c5a44', roof: '#2f8f7a', stone: '#8fa592', lamp: '#b8ffb0' },
-  { wall: '#c3b8ea', beam: '#3a2f70', roof: '#2b2358', stone: '#8f82cc', lamp: '#ff8fd0' },
-];
-const SIGNS: Partial<Record<House['kind'], [string, string]>> = {
-  herrero: ['Herrero', '#ff9a4c'],
-  alquimista: ['Alquimista', '#6fe0a0'],
-  taberna: ['Taberna', '#ffd257'],
-  hogar: ['Tu casa', '#ff9ac2'],
-};
-/** Roof with two slopes and the ridge along x. */
-function gable(w: number, h: number, d: number): BufferGeometry {
-  const [a, b, c, e]: V3[] = [
-    [-w, 0, d],
-    [w, 0, d],
-    [w, 0, -d],
-    [-w, 0, -d],
-  ];
-  const [l, r]: V3[] = [
-    [-w * 0.86, h, 0],
-    [w * 0.86, h, 0],
-  ];
-  const f = [a, b, r, a, r, l, c, e, l, c, l, r, e, a, l, b, c, r, a, e, c, a, c, b];
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(f.flat()), 3));
-  g.computeVertexNormals();
-  return g;
-}
 /** The four stones of the ruins. */
 export const SYMBOLS = [
   { name: 'Sol', color: '#ffd257' },
@@ -284,169 +247,6 @@ export function label(text: string, color: string, size = 1): Sprite {
   return s;
 }
 
-function buildTown(t: Town, style: (typeof STYLES)[number], haze: Color): Rig {
-  const skin = new Skin(style.lamp, 0.004);
-  skin.u.uFog.value = haze;
-  skin.u.uHaze = AIR;
-  skin.u.uKey.value.set(0.4, 0.75, 0.5);
-  const rig = new Rig(skin);
-  rig.bone('all', null, [0, 0, 0]);
-  const P = (color: string, metal = 0): Paint => ({ color, metal });
-  const glow: Paint = { color: style.lamp, glow: 1, ink: false };
-  const crate = (w: number, h: number, d: number) => facet(new BoxGeometry(w, h, d));
-
-  for (const h of t.houses) {
-    const [c, s] = [Math.cos(h.face), Math.sin(h.face)];
-    const put = (
-      g: BufferGeometry,
-      p: Paint,
-      [x, y, z]: V3,
-      r: V3 = [0, 0, 0],
-      k: number | V3 = 1,
-    ) => {
-      // Turned as a whole with the house.
-      const q = new Quaternion()
-        .setFromEuler(new Euler(0, h.face, 0))
-        .multiply(new Quaternion().setFromEuler(new Euler(...r)));
-      const e = new Euler().setFromQuaternion(q);
-      rig.add('all', g, p, {
-        p: [h.x - t.x + x * c + z * s, y, h.z - t.z - x * s + z * c],
-        r: [e.x, e.y, e.z],
-        s: k,
-      });
-    };
-    if (h.kind === 'torre') {
-      put(
-        facet(
-          loft(
-            [
-              [0, 3.3, 3.3],
-              [1.2, 3, 3],
-              [15, 2.3, 2.3],
-              [15.4, 3, 3],
-              [17.4, 3, 3],
-            ],
-            10,
-            1,
-          ),
-        ),
-        P(style.stone),
-        [0, 0, 0],
-      );
-      put(facet(new ConeGeometry(3.5, 7.5, 10)), P(style.roof), [0, 21.1, 0]);
-      put(new OctahedronGeometry(0.7), glow, [0, 25.6, 0], [0, 0, 0], [0.8, 1.7, 0.8]);
-      for (let i = 0; i < 4; i++)
-        put(crate(0.6, 1.4, 0.2), glow, [0, 4 + i * 3.2, 2.95 - i * 0.17]);
-      put(crate(1.5, 2.3, 0.3), P(style.beam), [0, 1.15, 3.05]);
-      continue;
-    }
-    const tall = h.kind === 'taberna' ? 3.5 : 2.5;
-    put(crate(h.w * 2.08, 0.5, h.d * 2.08), P(style.stone), [0, 0.25, 0]);
-    put(crate(h.w * 2, tall, h.d * 2), P(style.wall), [0, tall / 2 + 0.2, 0]);
-    for (const x of [-1, 1])
-      put(crate(0.2, tall, 0.2), P(style.beam), [x * h.w * 0.97, tall / 2 + 0.2, h.d * 0.98]);
-    put(crate(h.w * 2.05, 0.2, 0.16), P(style.beam), [0, tall + 0.1, h.d]);
-    put(gable(h.w * 1.22, 2, h.d * 1.3), P(style.roof), [0, tall + 0.15, 0]);
-    put(crate(0.45, 1.5, 0.45), P(style.stone), [h.w * 0.55, tall + 1.5, -h.d * 0.3]);
-    put(crate(1, 1.8, 0.14), P(style.beam), [0, 1.05, h.d]);
-    put(crate(0.12, 0.12, 0.1), P('#ffd257', 1), [0.32, 1.05, h.d + 0.1]);
-    for (const x of [-1, 1]) {
-      put(crate(0.78, 0.86, 0.12), P(style.beam), [x * h.w * 0.62, 1.65, h.d]);
-      put(crate(0.6, 0.68, 0.16), glow, [x * h.w * 0.62, 1.65, h.d]);
-      if (tall > 3) put(crate(0.6, 0.6, 0.16), glow, [x * h.w * 0.4, 3, h.d]);
-    }
-    const sign = SIGNS[h.kind];
-    if (!sign) continue;
-    // Awning and a lamp of its colour, to tell the shops from the houses.
-    put(crate(h.w * 1.7, 0.12, 1.15), P(sign[1]), [0, 2.28, h.d + 0.5], [0.3, 0, 0]);
-    for (const x of [-1, 1]) {
-      put(crate(0.1, 2.1, 0.1), P(style.beam), [x * h.w * 0.8, 1.05, h.d + 0.95]);
-      put(
-        ball(0),
-        { color: sign[1], glow: 1, ink: false },
-        [x * h.w * 0.8, 2.3, h.d + 1],
-        [0, 0, 0],
-        0.14,
-      );
-    }
-    if (h.kind === 'herrero') {
-      put(crate(0.5, 0.45, 0.4), P('#5a5a6a', 1), [h.w + 0.55, 0.23, h.d]);
-      put(crate(0.95, 0.24, 0.42), P('#7a7a8e', 1), [h.w + 0.55, 0.55, h.d]);
-    } else
-      for (const x of [0.5, 1])
-        put(
-          loft(
-            [
-              [0, 0.26, 0.26],
-              [0.35, 0.34, 0.34],
-              [0.7, 0.26, 0.26],
-            ],
-            9,
-            2,
-          ),
-          P(h.kind === 'taberna' ? '#a8713f' : '#4f9c8a'),
-          [h.w + 0.3, 0, h.d - x],
-        );
-  }
-
-  // Wall in short straight pieces, with battlements.
-  const n = Math.round((Math.PI * 2 * t.r) / 3);
-  const gap = (a: number) =>
-    Math.min(...t.gates.map((g) => Math.abs(Math.atan2(Math.sin(a - g), Math.cos(a - g))))) * t.r;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    if (gap(a) < 3.7) continue;
-    const at = (r: number, y: number, off = 0): V3 => [
-      Math.sin(a) * r + Math.cos(a) * off,
-      y,
-      Math.cos(a) * r - Math.sin(a) * off,
-    ];
-    rig.add('all', crate(3.15, 2.7, 0.9), P(style.stone), { p: at(t.r, 1.35), r: [0, a, 0] });
-    for (const k of [-0.8, 0.8])
-      rig.add('all', crate(0.85, 0.6, 1), P(style.stone), { p: at(t.r, 2.95, k), r: [0, a, 0] });
-  }
-  for (const g of t.gates)
-    for (const s of [-1, 1]) {
-      const a = g + (s * 3.35) / t.r;
-      const [x, z] = [Math.sin(a) * t.r, Math.cos(a) * t.r];
-      rig.add('all', facet(new CylinderGeometry(0.95, 1.15, 4.2, 8)), P(style.stone), {
-        p: [x, 2.1, z],
-      });
-      rig.add('all', facet(new ConeGeometry(1.35, 1.9, 8)), P(style.roof), { p: [x, 5.1, z] });
-      rig.add('all', ball(0), glow, {
-        p: [Math.sin(a) * (t.r + 1.1), 3.2, Math.cos(a) * (t.r + 1.1)],
-        s: 0.22,
-      });
-    }
-
-  // Travel crystal in the middle of the square.
-  rig.add('all', facet(new CylinderGeometry(1.3, 1.5, 0.4, 8)), P(style.stone), { p: [0, 0.2, 0] });
-  rig.add('all', facet(new CylinderGeometry(0.9, 1.1, 0.4, 8)), P(style.stone), {
-    p: [0, 0.55, 0],
-  });
-  rig.add(
-    'all',
-    new OctahedronGeometry(0.8),
-    { color: '#3fa8f0', glow: 0.4, metal: 1 },
-    {
-      p: [0, 2.4, 0],
-      s: [0.75, 1.7, 0.75],
-    },
-  );
-  for (let i = 0; i < 4; i++)
-    rig.add(
-      'all',
-      new OctahedronGeometry(0.2),
-      { color: '#bdeaff', glow: 1 },
-      {
-        p: [Math.cos(i * 1.57) * 0.95, 1.6 + (i % 2) * 0.8, Math.sin(i * 1.57) * 0.95],
-        s: [0.8, 1.6, 0.8],
-      },
-    );
-  rig.bake();
-  return rig;
-}
-
 /* ---------- the world ---------- */
 /** How much grass grows in each region. */
 const LUSH = [1, 0.3, 0.55, 1, 0.34, 0.72];
@@ -461,11 +261,11 @@ const GREY: Partial<Record<Weather, number>> = {
   esquirlas: 0.2,
 };
 /** The ground: colours of the land, strokes, and the shadows that fall on it. */
-const soilOf = (map: CanvasTexture, haze: Color, times = 1) =>
+const soilOf = (map: CanvasTexture, haze: Color) =>
   new ShaderMaterial({
     uniforms: { ...SHADE, map: { value: map }, fog: { value: haze }, k: AIR, tone: TONE },
     vertexShader: `attribute vec3 color; varying vec3 c,w; varying vec2 u; varying float d;
-void main(){ c=color; u=uv*${times.toFixed(2)}; w=(modelMatrix*vec4(position,1.)).xyz; vec4 v=viewMatrix*vec4(w,1.); d=length(v.xyz); gl_Position=projectionMatrix*v; }`,
+void main(){ c=color; u=uv; w=(modelMatrix*vec4(position,1.)).xyz; vec4 v=viewMatrix*vec4(w,1.); d=length(v.xyz); gl_Position=projectionMatrix*v; }`,
     fragmentShader: `uniform sampler2D map; uniform vec3 fog,tone; uniform float k; varying vec3 c,w; varying vec2 u; varying float d;
 ${SHADE_GLSL}
 void main(){
@@ -475,9 +275,8 @@ void main(){
 }`,
   });
 
-/** Cells on each side of a piece of land, and metres at which it is still drawn. */
+/** Cells on each side of a piece of land. */
 const TILE = 17;
-const SEEN = 185;
 /** The triangles of a piece, the same for all. */
 function weave(): BufferAttribute {
   const idx: number[] = [];
@@ -555,8 +354,10 @@ export class RealmWorld {
   /** Shadows and grass for what the phone can take. */
   tune() {
     const q = QUALITY[level()];
+    this.sky.thick = q.air;
+    this.garden.range(q.detail, q.sight, q.inked);
     this.shade?.dispose();
-    this.shade = q.shadow ? new Shade(q.shadow, q.every, 30) : undefined;
+    this.shade = q.shadow ? new Shade(q.shadow, q.every, q.sun) : undefined;
     this.meadow?.dispose();
     this.meadow = new Meadow(this.stage, this.sky.haze, this.turf, q.grass, q.reach);
     this.stage.sharpness(q.pixels);
@@ -591,7 +392,7 @@ export class RealmWorld {
     this.shade?.draw(
       this.stage.renderer,
       this.stage.scene,
-      new Vector3(at.x, y, at.z).addScaledVector(ahead, 14),
+      new Vector3(at.x, y, at.z).addScaledVector(ahead, QUALITY[level()].sun * 0.47),
       (1 - night * 0.35) * dim,
     );
   }
@@ -658,6 +459,7 @@ export class RealmWorld {
   private lay(at: At, most: number) {
     const size = TILE * STEP;
     const half = SPAN / 2;
+    const SEEN = QUALITY[level()].land;
     for (const [k, l] of this.land) {
       const far = Math.hypot(l.x - at.x, l.z - at.z);
       l.m.visible = far < SEEN;
@@ -1019,6 +821,8 @@ void main(){
       door.rotation.y = Math.atan2(cam.x - g.position.x, cam.z - g.position.z);
       g.getObjectByName('seal')!.rotation.z = this.time * 0.4;
     }
+    const q = QUALITY[level()];
+    this.garden.stand(at.x, at.z);
     this.lay(at, this.land.size ? 2 : 999);
     // Only what is in view is planted, with room to spare on both sides, and what is at hand.
     const lens = this.stage.camera;
@@ -1037,13 +841,22 @@ void main(){
       this.planted = { ...at };
       this.way = way;
       this.garden.plant([
-        ...propsNear(at, 62)
+        ...propsNear(at, q.sight + 3)
+          .flatMap((p) => {
+            // Bushes are too small to be seen from afar.
+            const far = Math.hypot(p.x - at.x, p.z - at.z);
+            if (p.kind === 'mata' && far > Math.min(90, q.sight)) return [];
+            // While one shape gives way to the other, both are there.
+            return [false, true]
+              .filter((x) => (x ? far > q.detail - 9 : far < q.detail + 4))
+              .map((x) => ({ ...p, x: p.x, far: x }));
+          })
           .filter((p) => seen(p) && (GONE.has(p.key) || !this.held.some((h) => h.key === p.key)))
           .map((p) => ({
             ...p,
             y: heightAt(p.x, p.z) - 0.06,
             bed: !GONE.has(p.key)
-              ? rowOf(p, Math.hypot(p.x - at.x, p.z - at.z) > QUALITY[level()].detail)
+              ? rowOf(p, p.far)
               : stuffOf(p) === 'madera'
                 ? 'x:tocon'
                 : 'x:cascote',
@@ -1058,52 +871,69 @@ void main(){
           })),
       ]);
     }
+    // Nothing appears at once: it comes out of the haze dot by dot.
+    const edge = q.land - 12;
     for (const p of this.spots) {
       const far = Math.hypot(p.s.x - at.x, p.s.z - at.z);
-      if (!p.rig && build && far < 110) {
+      if (!p.rig && build && far < edge) {
         p.rig = this.erect(p.s);
+        p.rig.skin.u.uFade.value = 0;
         casts(p.rig.root, p.rig.skin.ink);
         p.rig.skin.u.uShade.value = 0.5;
         build = false;
       }
       if (!p.rig) continue;
-      p.rig.root.visible = far < 170;
+      this.reveal(p.rig, far, edge, dt);
       p.rig.skin.u.uTime.value = this.time;
       p.rig.skin.u.uHole.value = eye;
     }
     for (const p of this.tents) {
       const far = Math.hypot(p.c.x - at.x, p.c.z - at.z);
-      if (!p.rig && build && far < 95) {
+      if (!p.rig && build && far < edge) {
         p.rig = buildCamp(p.c, this.sky.haze);
+        p.rig.skin.u.uFade.value = 0;
         casts(p.rig.root, p.rig.skin.ink);
         p.rig.skin.u.uShade.value = 0.6;
         this.stage.scene.add(p.rig.root);
         build = false;
-      } else if (p.rig && far > 220) {
+      } else if (p.rig && far > edge + 60) {
         p.rig.dispose();
         p.rig = undefined;
       }
       if (!p.rig) continue;
-      p.rig.root.visible = far < 170;
+      this.reveal(p.rig, far, edge, dt);
       p.rig.skin.u.uTime.value = this.time;
       p.rig.skin.u.uHole.value = eye;
       const f = p.rig.bones['fire'];
       f.scale.set(1, 1 + Math.sin(this.time * 9) * 0.12 + Math.sin(this.time * 15) * 0.08, 1);
       f.rotation.y = this.time * 1.4;
     }
-    for (const n of this.names) n.s.visible = Math.hypot(n.at.x - at.x, n.at.z - at.z) < 13;
+    for (const n of this.names) {
+      const far = Math.hypot(n.at.x - at.x, n.at.z - at.z);
+      n.s.visible = far < 14;
+      n.s.material.opacity = Math.min(1, (14 - far) / 3);
+    }
     for (const g of this.gems.values()) g.rotation.y = this.time * 0.8;
     TOWNS.forEach((t, i) => {
       const s = this.towns[i];
       const far = Math.hypot(t.x - at.x, t.z - at.z);
-      if (!s.rig && build && far < 120) this.raise(i);
+      if (!s.rig && build && far < edge) this.raise(i);
       if (!s.rig) return;
-      s.rig.root.visible = far < 160;
+      this.reveal(s.rig, far, edge, dt);
       s.rig.skin.u.uTime.value = this.time;
       s.rig.skin.u.uHole.value = eye;
       s.seal!.rotation.z = this.time * 0.25;
-      s.signs.forEach((x) => (x.visible = far < 45));
+      s.signs.forEach((x) => {
+        x.visible = far < 45;
+        x.material.opacity = Math.min(1, (45 - far) / 8);
+      });
     });
+  }
+  private reveal(rig: Rig, far: number, edge: number, dt: number) {
+    const u = rig.skin.u.uFade;
+    rig.root.visible = far < edge + 8;
+    const want = Math.max(0, Math.min(1, (edge + 6 - far) / 14));
+    u.value = far < 30 ? 1 : Math.min(want, u.value + dt * 1.4);
   }
   private raise(i: number) {
     const t = TOWNS[i];
@@ -1114,20 +944,8 @@ void main(){
     s.rig.skin.u.uShade.value = 0.5;
     s.rig.root.position.set(t.x, 0, t.z);
     this.stage.scene.add(s.rig.root);
-    const map = surface(false, 60 + i);
-    const disc = new CircleGeometry(t.r, 48);
-    const c = new Color(style.stone);
-    const n = disc.attributes['position'].count;
-    disc.setAttribute(
-      'color',
-      new BufferAttribute(
-        new Float32Array(n * 3).map((_, k) => [c.r, c.g, c.b][k % 3]),
-        3,
-      ),
-    );
-    const square = new Mesh(disc, soilOf(map, this.sky.haze, t.r / 2));
-    square.rotation.x = -Math.PI / 2;
-    square.position.set(t.x, 0.04, t.z);
+    s.rig.skin.u.uFade.value = 0;
+    const square = pavement(t, style, (map) => soilOf(map, this.sky.haze));
     s.seal = new Mesh(
       new PlaneGeometry(7, 7),
       new MeshBasicMaterial({

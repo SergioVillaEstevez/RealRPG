@@ -35,6 +35,15 @@ export type Clips = Partial<Record<Anim, Clip | Clip[]>>;
 export const strideOf = (run: number) =>
   1.3 + Math.min(1, run) * 1.65 + Math.max(0, run - 1) * 0.75;
 
+/** Of a beast on four legs, walking (0), trotting (1) or galloping (2): how far each leg swings, how
+ * much of the time it is on the ground, how much it bends, and the metres covered, for a leg of one. */
+export function paceOf(run: number) {
+  const [i, k] = run < 1 ? [0, run] : [1, Math.min(1, run - 1)];
+  const at = (l: number[]) => l[i] + (l[i + 1] - l[i]) * k;
+  const [swing, duty] = [at([0.42, 0.56, 0.92]), at([0.62, 0.48, 0.3])];
+  return { swing, duty, bend: at([0.75, 1.05, 1.5]), stride: (2 * Math.sin(swing)) / duty };
+}
+
 /** Turns towards an angle by the short way. */
 export function turn(from: number, to: number, k: number) {
   const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -53,8 +62,10 @@ export class Actor {
   air: 'sube' | 'baja' | 'planea' | null = null;
   /** Leans into a turn. */
   lean = 0;
-  /** Sitting on a mount. */
-  riding = false;
+  /** Sitting on a mount: it goes up and down with it. */
+  horse: Actor | null = null;
+  /** Tips back when braking and forward when it sets off. */
+  surge = 0;
   dead = false;
   /** Never touches the ground. */
   flies = false;
@@ -112,6 +123,28 @@ export class Actor {
     this.t = 0;
     this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
   }
+  /** Whether its legs bend, and so it can walk, trot and gallop. */
+  get nimble() {
+    return !!this.rig.bones['legFLk'];
+  }
+  /** Goes at `v` metres per second: the steps cover the ground that is covered. */
+  tread(v: number, dt: number, turning = 0) {
+    const k = Math.min(1, dt * 7);
+    const g = (this.gait ??= { phase: 0, run: 0 });
+    const leg = 0.71 * this.root.scale.y;
+    const lim = (x: number) => Math.max(0, Math.min(1, x));
+    const run = lim((v / leg - 1.4) / 2.4) + lim((v / leg - 4.6) / 2.6);
+    g.run += (run - g.run) * k;
+    this.walking += (Math.min(1, v / 0.9) - this.walking) * Math.min(1, dt * 10);
+    // Not faster than legs can go.
+    g.phase += Math.min(2.7, v / paceOf(g.run).stride / leg) * dt * Math.PI * 2;
+    const lean = Math.max(-0.34, Math.min(0.34, -turning * v * 0.02));
+    this.lean += (lean - this.lean) * k;
+    const push = Math.max(-0.22, Math.min(0.22, (v - this.last) / dt / 90));
+    this.last = v;
+    this.surge += (push - this.surge) * Math.min(1, dt * 5);
+  }
+  private last = 0;
   /** Drops the pose it was holding. */
   free() {
     this.clip = null;
@@ -170,8 +203,9 @@ export class Actor {
     }
     if (!this.clip && !this.dead) this.motion(this, this.time, pose);
     const steps = this.gait && this.walking > 0.05 && !this.clip && !this.dead && !this.air;
-    this.crisp = steps && !this.riding ? Math.min(70, this.crisp + dt * 260) : 7;
+    this.crisp = steps && !this.horse ? Math.min(70, this.crisp + dt * 260) : 7;
     if (steps) speed = Math.max(speed, this.crisp);
+    if (this.horse && !this.clip) speed = 20;
     if (this.dead) {
       this.fall += dt;
       u.uDissolve.value = Math.min(1.01, Math.max(0, this.fall - 0.25) * 0.95);

@@ -4,6 +4,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   Color,
+  CylinderGeometry,
   DoubleSide,
   FogExp2,
   Group,
@@ -14,7 +15,6 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Points,
-  RingGeometry,
   Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -30,7 +30,9 @@ import {
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { column, crown, moon, PUNCH, sparks, star, stroke } from './fx';
 import { facet, loft } from './kit';
 import { IcosahedronGeometry } from 'three';
 
@@ -131,6 +133,12 @@ export class Stage {
   paused = false;
   private composer?: EffectComposer;
   private bloom?: UnrealBloomPass;
+  private shine = 0;
+  private jolt?: ShaderPass;
+  /** Where the last blow that was felt landed. */
+  private readonly felt = new Vector3();
+  /** Lines of speed at the edges, from none to all. */
+  rush = 0;
   private raf = 0;
   private last = 0;
   private time = 0;
@@ -163,10 +171,13 @@ export class Stage {
       const rt = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.shine = opts.bloom ?? 0.6;
       this.composer.addPass(
-        (this.bloom = new UnrealBloomPass(new Vector2(4, 4), opts.bloom ?? 0.6, 0.5, 0.88)),
+        (this.bloom = new UnrealBloomPass(new Vector2(4, 4), this.shine, 0.5, 0.88)),
       );
       this.composer.addPass(new OutputPass());
+      this.composer.addPass((this.jolt = new ShaderPass(PUNCH)));
+      this.jolt.enabled = false;
     }
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(canvas.parentElement!);
@@ -226,10 +237,57 @@ export class Stage {
       this.camera.rotation.z += Math.sin(this.time * 70) * 0.012 * this.shake;
       this.camera.rotation.x += Math.cos(this.time * 83) * 0.012 * this.shake;
     }
+    this.settle(dt);
     this.beforeDraw?.();
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
   };
+
+  /** The picture calms down after a blow. While nothing happens the pass costs nothing. */
+  private settle(dt: number) {
+    if (!this.jolt) return;
+    const u = this.jolt.uniforms;
+    const down = (n: string, v: number) => (u[n].value = Math.max(0, u[n].value - dt * v));
+    down('smear', 3.4);
+    down('ink', 9);
+    down('dark', 1.5);
+    this.lines = Math.max(0, this.lines - dt * 3);
+    const lines = (u['lines'].value = Math.max(this.lines, this.rush * 0.55));
+    // The great blows already fill the picture: less glow, so that their colour stays.
+    this.bloom!.strength = this.shine * (1 - 0.6 * Math.min(1, u['smear'].value));
+    this.jolt.enabled =
+      u['smear'].value > 0.003 || u['ink'].value > 0.02 || u['dark'].value > 0.003 || lines > 0.003;
+    if (!this.jolt.enabled) return;
+    u['t'].value = this.time;
+    u['aspect'].value = this.camera.aspect;
+    // Lines of speed alone open from the middle.
+    if (this.lines > 0 || u['dark'].value > 0) {
+      const p = this.felt.clone().project(this.camera);
+      if (p.z < 1) u['c'].value.set((p.x + 1) / 2, (p.y + 1) / 2);
+    } else {
+      u['c'].value.set(0.5, 0.52);
+      u['tint'].value.set('#ffffff');
+    }
+  }
+  private lines = 0;
+  /** A blow that is felt in the whole picture: it stretches, darkens or turns to ink. */
+  punch(
+    at: Vector3,
+    color: string,
+    o: { smear?: number; lines?: number; ink?: number; dark?: number },
+  ) {
+    if (!this.jolt) return;
+    this.felt.copy(at);
+    const u = this.jolt.uniforms;
+    u['tint'].value.set(color);
+    // Those who asked for less motion only see it darken.
+    const most = (n: string, v = 0) => (u[n].value = Math.max(u[n].value, v));
+    most('dark', o.dark);
+    if (this.calm) return;
+    most('smear', o.smear);
+    most('ink', o.ink);
+    this.lines = Math.max(this.lines, o.lines ?? 0);
+  }
 
   /* ---------- backdrop ---------- */
   setAura(color: string) {
@@ -401,40 +459,90 @@ export class Stage {
     });
   }
 
-  /** A crescent that runs along its own edge: hot rim, torn tail. */
+  /** The stroke of a blade over what it hits. */
   slash(at: Vector3, color: string, size = 1, angle = Math.random() * Math.PI) {
-    const g = new RingGeometry(0.42, 1, 44, 1, 0, Math.PI * 1.2);
-    const p = g.attributes['position'];
-    const uv = g.attributes['uv'];
-    for (let i = 0; i <= 44; i++) {
-      const k = Math.sin((i / 44) * Math.PI);
-      // Pinched at both ends.
-      const r = 1 - 0.5 * k;
-      p.setXY(i, p.getX(i + 45) * r, p.getY(i + 45) * r);
-      uv.setXY(i, i / 44, 0);
-      uv.setXY(i + 45, i / 44, 1);
-    }
-    const m = new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: DoubleSide,
-      blending: AdditiveBlending,
-      uniforms: { c: { value: new Color(color) }, k: { value: 0 } },
-      vertexShader: `varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-      fragmentShader: `uniform vec3 c; uniform float k; varying vec2 p;
-void main(){ float x=p.x-k*1.5; float a=smoothstep(.02,-.04,x-.1)*smoothstep(-1.,-.1,x);
-  float s=.65+.35*sin(p.y*46.+p.x*5.); float e=pow(p.y,1.7);
-  gl_FragColor=vec4(mix(c*1.15,vec3(1.05),smoothstep(.8,.98,p.y)),a*e*mix(s,1.,p.y)*(1.-k*k)*.72); }`,
-    });
-    const o = new Mesh(g, m);
+    const m = stroke(color);
+    const o = new Mesh(moon(), m);
     o.position.copy(at);
     o.lookAt(this.camera.position);
     o.rotateZ(angle);
     o.rotateX(0.5);
-    this.spawn(o, 0.3, (k) => {
-      o.scale.setScalar(size * (0.85 + k * 0.35));
+    o.scale.x = Math.random() < 0.5 ? -1 : 1;
+    const flip = o.scale.x;
+    this.spawn(o, 0.34, (k) => {
+      const z = size * (0.92 + k * 0.3);
+      o.scale.set(z * flip, z, z);
       m.uniforms['k'].value = k;
     });
+  }
+  /** The way a blade takes around the one who wields it. `roll` is its tilt. */
+  sweep(at: Vector3, face: number, color: string, size: number, roll: number, back = false) {
+    const m = stroke(color);
+    const o = new Mesh(moon(), m);
+    o.position.copy(at);
+    o.rotation.set(0, face, 0);
+    o.rotateZ(roll);
+    o.rotateX(Math.PI / 2);
+    this.spawn(o, 0.32, (k) => {
+      const z = size * (0.9 + (1 - (1 - k) ** 2) * 0.22);
+      o.scale.set(back ? -z : z, z, z);
+      m.uniforms['k'].value = k;
+    });
+  }
+  /** Long thin cut across everything. */
+  gash(at: Vector3, color: string, size: number, angle: number, life = 0.42) {
+    const g = new PlaneGeometry(1, 1, 24, 1);
+    const p = g.attributes['position'];
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (1 - (p.getX(i) * 2) ** 2) ** 1.6);
+    const mat = (c: string, k: number) => {
+      const x = new MeshBasicMaterial({
+        color: c,
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+        fog: false,
+      });
+      x.color.multiplyScalar(k);
+      return x;
+    };
+    // Dark edge, colour, and a white heart.
+    const all = [mat(color, 0.3), mat(color, 1.15), mat('#ffffff', 1.05)];
+    const o = new Group();
+    all.forEach((m, i) => {
+      const x = new Mesh(g, m);
+      x.scale.set(1 - i * 0.03, [1.5, 1, 0.45][i], 1);
+      x.renderOrder = i;
+      o.add(x);
+    });
+    o.position.copy(at).addScaledVector(this.camera.position.clone().sub(at).normalize(), 0.7);
+    o.lookAt(this.camera.position);
+    o.rotateZ(angle);
+    this.spawn(o, life, (k) => {
+      const w = Math.min(0.34, size * 0.055);
+      o.scale.set(size * Math.min(1, k * 8), Math.max(0.001, w * (1 - k) ** 1.7), 1);
+      all.forEach((m) => (m.opacity = Math.min(1, (1 - k) * 4)));
+    });
+  }
+  /** Star of spikes where a blow lands. */
+  impact(at: Vector3, color: string, size = 1, life = 0.3) {
+    const m = star(color, 11 + Math.floor(Math.random() * 7));
+    const o = new Mesh(new PlaneGeometry(2, 2), m);
+    o.position.copy(at).addScaledVector(this.camera.position.clone().sub(at).normalize(), 0.55);
+    o.renderOrder = 2;
+    const turn = Math.random() * 6;
+    this.spawn(o, life, (k) => {
+      o.quaternion.copy(this.camera.quaternion);
+      o.rotateZ(turn);
+      o.scale.setScalar(size * 0.62 * (0.8 + k * 0.4));
+      m.uniforms['k'].value = k;
+    });
+  }
+  /** Light that comes from all around to one point. */
+  gather(at: Vector3, color: string, count = 26, size = 1) {
+    const { g, m } = sparks(at, color, count, size, { inward: true, size: 0.8 });
+    const o = new Mesh(g, m);
+    o.frustumCulled = false;
+    this.spawn(o, 0.36, (k) => (m.uniforms['k'].value = k));
   }
   /** Ribbon behind a weapon. It draws only while `on` says so. */
   trail(o: Object3D, y0: number, y1: number, color: string, on: () => boolean): () => void {
@@ -454,11 +562,16 @@ void main(){ float x=p.x-k*1.5; float a=smoothstep(.02,-.04,x-.1)*smoothstep(-1.
       transparent: true,
       depthWrite: false,
       side: DoubleSide,
-      blending: AdditiveBlending,
       uniforms: { c: { value: new Color(color) }, o: { value: 0 } },
       vertexShader: `varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
       fragmentShader: `uniform vec3 c; uniform float o; varying vec2 p;
-void main(){ float a=(1.-p.x)*(1.-p.x)*p.y*o; gl_FragColor=vec4(mix(c,vec3(1.),smoothstep(.8,1.,p.y)*.8),a*.8); }`,
+void main(){
+  // Bristles along the way of the blade, more of them the older it is.
+  float s=fract(sin(floor(p.y*22.)*91.7)*4375.5);
+  if(s*.8+p.y*.35<p.x*1.05||p.x>o) discard;
+  vec3 q=mix(c*vec3(.5,.35,.6),c*1.15,step(.22+p.x*.3,p.y)); q=mix(q,mix(c*1.1,vec3(1.),.3),step(.66+p.x*.3,p.y)); q=mix(q,vec3(1.02),step(.92,p.y));
+  gl_FragColor=vec4(q,.92);
+}`,
     });
     const mesh = new Mesh(g, m);
     mesh.frustumCulled = false;
@@ -495,37 +608,12 @@ void main(){ float a=(1.-p.x)*(1.-p.x)*p.y*o; gl_FragColor=vec4(mix(c,vec3(1.),s
       this.free(mesh);
     };
   }
+  /** Sparks in every direction. */
   burst(at: Vector3, color: string, count = 14, power = 1) {
-    const n = count;
-    const pos = new Float32Array(n * 3);
-    const vel = Array.from({ length: n }, () =>
-      new Vector3(Math.random() - 0.5, Math.random() * 0.8 - 0.15, Math.random() - 0.5)
-        .normalize()
-        .multiplyScalar(power * (1.2 + Math.random() * 3)),
-    );
-    for (let i = 0; i < n; i++) pos.set([at.x, at.y, at.z], i * 3);
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(pos, 3));
-    const m = new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
-      uniforms: { c: { value: new Color(color) }, k: { value: 0 }, map: { value: dot() } },
-      vertexShader: `uniform float k; void main(){ vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m; gl_PointSize=(1.-k)*150./-m.z; }`,
-      fragmentShader: `uniform vec3 c; uniform float k; uniform sampler2D map; void main(){ gl_FragColor=vec4(c*1.8+.2,texture2D(map,gl_PointCoord).a*(1.-k)); }`,
-    });
-    const o = new Points(g, m);
+    const { g, m } = sparks(at, color, count, power);
+    const o = new Mesh(g, m);
     o.frustumCulled = false;
-    this.spawn(o, 0.55, (k, dt) => {
-      const p = g.attributes['position'] as BufferAttribute;
-      vel.forEach((v, i) => {
-        v.multiplyScalar(1 - dt * 3);
-        v.y -= dt * 2.5;
-        p.setXYZ(i, p.getX(i) + v.x * dt, p.getY(i) + v.y * dt, p.getZ(i) + v.z * dt);
-      });
-      p.needsUpdate = true;
-      m.uniforms['k'].value = k;
-    });
+    this.spawn(o, 0.55, (k) => (m.uniforms['k'].value = k));
   }
   flash(at: Vector3, color: string, size = 1) {
     const s = new Sprite(
@@ -547,12 +635,13 @@ void main(){ float a=(1.-p.x)*(1.-p.x)*p.y*o; gl_FragColor=vec4(mix(c,vec3(1.),s
     });
   }
   shockwave(at: Vector3, color: string, size = 1) {
-    const o = new Mesh(new RingGeometry(0.82, 1, 48), this.glow(color));
+    const m = crown(color);
+    const o = new Mesh(new PlaneGeometry(2, 2), m);
     o.rotation.x = -Math.PI / 2;
     o.position.set(at.x, this.floor(at.x, at.z) + (this.open ? 0.25 : 0.05), at.z);
-    this.spawn(o, 0.55, (k) => {
-      o.scale.setScalar(size * (0.2 + (1 - (1 - k) ** 3) * 2.4));
-      (o.material as MeshBasicMaterial).opacity = (1 - k) * 0.9;
+    this.spawn(o, 0.5, (k) => {
+      o.scale.setScalar(size * (0.3 + (1 - (1 - k) ** 3) * 2.4));
+      m.uniforms['k'].value = k;
     });
   }
   bolt(from: Vector3, to: Vector3, color: string, size = 1, time = 0.16) {
@@ -581,26 +670,15 @@ void main(){ float a=(1.-p.x)*(1.-p.x)*p.y*o; gl_FragColor=vec4(mix(c,vec3(1.),s
     this.spawn(o, time, (k) => o.position.lerpVectors(from, to, k));
   }
   pillar(at: Vector3, color: string, size = 1) {
-    const g = loft(
-      [
-        [0, 0.5, 0.5],
-        [0.3, 0.42, 0.42],
-        [6, 0.36, 0.36],
-      ],
-      20,
-      1,
-    );
-    const o = new Group();
-    o.add(new Mesh(g, this.glow(color, 0.35)), new Mesh(g, this.glow('#ffffff', 0.2)));
-    o.children[1].scale.set(0.45, 1, 0.45);
+    const m = column(color);
+    const g = new CylinderGeometry(0.42, 0.55, 1, 24, 1, true).translate(0, 0.5, 0);
+    const o = new Mesh(g, m);
     o.position.set(at.x, this.floor(at.x, at.z), at.z);
-    this.spawn(o, 0.6, (k) => {
-      const w = size * Math.sin(Math.min(1, k * 1.15) * Math.PI);
-      o.scale.set(Math.max(0.01, w), 1, Math.max(0.01, w));
-      o.children.forEach(
-        (c, i) =>
-          (((c as Mesh).material as MeshBasicMaterial).opacity = (1 - k) * (i ? 0.2 : 0.35)),
-      );
+    this.spawn(o, 0.7, (k, dt) => {
+      const w = size * (0.6 + 0.6 * Math.min(1, k * 4)) * (1 - k ** 3 * 0.6);
+      o.scale.set(w, 5.5 * (1 - (1 - Math.min(1, k * 4)) ** 3) + 0.01, w);
+      m.uniforms['k'].value = k * 0.9;
+      m.uniforms['t'].value += dt;
     });
   }
 

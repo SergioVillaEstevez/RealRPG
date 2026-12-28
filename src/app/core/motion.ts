@@ -163,8 +163,16 @@ export class Body {
       const [x, z] = [this.at.x + dx, this.at.z + dz];
       const far = Math.max(1, Math.hypot(x, z) / EDGE);
       this.at = { x: x / far, z: z / far };
-    } else if (Math.hypot(dx, dz) > 1e-5 || !this.aloft)
-      this.at = this.ground.move(this.at, dx, dz, wish.mount ? 0.45 : 0.32);
+    } else if (Math.hypot(dx, dz) > 1e-5 || !this.aloft) {
+      const old = this.at;
+      this.at = this.ground.move(old, dx, dz, wish.mount ? 0.45 : 0.32);
+      // Against a wall or the shore the legs stop too.
+      const done = Math.hypot(this.at.x - old.x, this.at.z - old.z) / Math.hypot(dx, dz);
+      if (!this.aloft && this.roll <= 0 && this.shoved <= 0 && done < 0.3) {
+        this.vx *= 0.3;
+        this.vz *= 0.3;
+      }
+    }
 
     const floor = this.ground.height(this.at.x, this.at.z);
     if (this.aloft) {

@@ -16,6 +16,7 @@ import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
 import { castSpell, POSE, spellOf, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
+import { elemental } from '../art/strike';
 import { edgeTrail } from '../art/tools';
 import { Combat, CombatEvent } from '../core/combat';
 import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
@@ -1060,7 +1061,11 @@ export class Fight implements AfterViewInit, OnDestroy {
           e.crit ? 16 : 7,
           e.crit ? 1.5 : 1,
         );
-        if (e.crit) s.shake = Math.max(s.shake, 0.4);
+        if (!e.proc && e.who >= 0) s.impact(foeAt, e.color ?? this.mine, e.crit ? 2.2 : 1.2);
+        if (e.crit) {
+          s.shake = Math.max(s.shake, 0.4);
+          if (!e.who) s.punch(foeAt, '#ffd257', { smear: 0.5, lines: 0.45 });
+        }
         this.number(
           foeAt,
           String(e.amount) + (e.match === 1 && !e.proc ? '!' : ''),
@@ -1077,23 +1082,13 @@ export class Fight implements AfterViewInit, OnDestroy {
         );
         break;
       case 'element': {
-        const el = ELEMENTS[e.element];
-        const base = this.foe.root.position;
-        if (e.element === 'rayo') {
-          s.bolt(
-            foeAt.clone().add(new Vector3((Math.random() - 0.5) * 1.5, 4, 0)),
-            foeAt,
-            el.color,
-            2.2,
-            0.1,
-          );
-          s.flash(foeAt, el.color, 1.6);
-        } else if (e.element === 'hielo') {
-          s.shockwave(base, el.color, 1.1);
-          s.burst(foeAt, '#dff8ff', 26, 1.1);
-        } else if (e.element === 'fuego') s.pillar(base, el.color, 0.8);
-        else if (e.element === 'veneno') s.burst(this.chest(this.foe, 0.3), el.color, 12, 0.7);
-        else s.slash(foeAt, el.color, 1.3);
+        elemental(
+          s,
+          e.element,
+          foeAt,
+          this.foe.root.position,
+          Math.min(1.6, this.foe.height / 1.9),
+        );
         break;
       }
       case 'echo':

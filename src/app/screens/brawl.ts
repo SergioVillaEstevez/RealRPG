@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, Mesh, Vector3 } from 'three';
 import { Actor } from '../art/actor';
 import { castSpell, debris, POSE, spellOf } from '../art/spells';
 import { Stage } from '../art/stage';
+import { claws, elemental, finisher } from '../art/strike';
 import { Telegraph } from '../art/telegraph';
 import { CLASSES, Skill } from '../core/data';
 import { AFFINITY, ElementId, ELEMENTS } from '../core/elements';
@@ -146,6 +147,8 @@ export class Brawl {
     );
     this.swing = hit.last ? 0.42 : 0.32;
     if (hit.to) this.face = this.way(hit.to);
+    this.last3 = hit.last;
+    if (fight.melee && !fight.shape) this.arc(hit.last);
     if (fight.melee) {
       // Each blow takes a step towards the foe, but never through it.
       const gap = hit.to ? this.far(hit.to) - hit.to.r - 1 : 0.35;
@@ -168,6 +171,28 @@ export class Brawl {
           );
       });
     }
+  }
+  /** Whether the blow being given is the last of its chain, and which hand comes next. */
+  private last3 = false;
+  private hand = 0;
+  /** The way of the blade around the hunter, whether it finds someone or not. */
+  private arc(last: boolean) {
+    const { ring } = this;
+    const hero = ring.hero();
+    const step = last ? 2 : this.hand++ % 2;
+    if (last) this.hand = 0;
+    ring.later(last ? 120 : 75, () => {
+      const face = this.face ?? hero.root.rotation.y;
+      const size = hero.tall * (last ? 1.12 : 0.92);
+      ring.stage.sweep(
+        this.at(hero, 0.55),
+        face,
+        ring.hue(),
+        size,
+        [0.38, -0.42, Math.PI / 2 - 0.15][step],
+        step === 1,
+      );
+    });
   }
   cast(slot: 0 | 1 | 'ult') {
     const { ring, fight } = this;
@@ -350,9 +375,14 @@ export class Brawl {
         if (!e.proc) a.hit();
         const own = !e.pet && !e.proc;
         if (own && !e.color && fight.melee) {
-          s.slash(at, ring.hue(), e.crit ? 1.5 : 1.05);
+          const size = Math.min(1.7, a.tall / 1.9);
+          if (this.last3) finisher(s, at, a.root.position, ring.hue(), size);
+          else {
+            s.slash(at, ring.hue(), (e.crit ? 1.5 : 1.15) * size);
+            s.impact(at, ring.hue(), (e.crit ? 2.2 : 1.25) * size);
+          }
           // The blade bites: time holds its breath for an instant.
-          this.slow = Math.max(this.slow, e.crit ? 0.07 : 0.035);
+          this.slow = Math.max(this.slow, this.last3 ? 0.13 : e.crit ? 0.09 : 0.04);
         }
         s.burst(
           at,
@@ -360,7 +390,11 @@ export class Brawl {
           e.crit ? 16 : 7,
           e.crit ? 1.5 : 1,
         );
-        if (e.crit && own) s.shake = Math.max(s.shake, 0.4);
+        if (own && !e.color && !fight.melee) s.impact(at, ring.hue(), e.crit ? 1.9 : 1.1);
+        if (e.crit && own) {
+          s.shake = Math.max(s.shake, 0.4);
+          s.punch(at, '#ffd257', { smear: 0.5, lines: 0.45 });
+        }
         this.number(
           at,
           String(e.amount) + (e.match === 1 && !e.proc ? '!' : ''),
@@ -372,22 +406,7 @@ export class Brawl {
       case 'element': {
         const a = ring.view(e.to);
         if (!a) break;
-        const [el, at, base] = [ELEMENTS[e.element], this.at(a), a.root.position];
-        if (e.element === 'rayo') {
-          s.bolt(
-            at.clone().add(new Vector3((Math.random() - 0.5) * 1.5, 4, 0)),
-            at,
-            el.color,
-            2.2,
-            0.1,
-          );
-          s.flash(at, el.color, 1.6);
-        } else if (e.element === 'hielo') {
-          s.shockwave(base, el.color, 1.1);
-          s.burst(at, '#dff8ff', 26, 1.1);
-        } else if (e.element === 'fuego') s.pillar(base, el.color, 0.8);
-        else if (e.element === 'veneno') s.burst(at, el.color, 12, 0.7);
-        else s.slash(at, el.color, 1.3);
+        elemental(s, e.element, this.at(a), a.root.position, Math.min(1.8, a.tall / 1.9));
         break;
       }
       case 'windup': {
@@ -428,10 +447,17 @@ export class Brawl {
           s.burst(at, this.spit(e.by), 24, 1.4);
           s.shockwave(at, this.spit(e.by), 0.7);
         } else if (e.by.blow === 'brutal') {
-          s.slash(this.front(a, 1.3), '#ff4f6d', 2, 1.6);
+          s.sweep(this.at(a, 0.5), a.root.rotation.y, '#ff4f6d', a.tall * 1.05, 1.4);
           s.shake = Math.max(s.shake, 0.4);
-        } else if (e.by.blow === 'furia') s.slash(this.front(a, 1.2), '#ff7a1f', 1.7, 1.3);
-        else if (e.by.blow === 'zarpazo') s.slash(this.front(a, 1), '#ffb066', 1.2);
+        } else if (e.by.blow === 'furia')
+          s.sweep(
+            this.at(a, 0.5),
+            a.root.rotation.y,
+            '#ff7a1f',
+            a.tall * 0.95,
+            Math.random() - 0.5,
+          );
+        else if (e.by.blow === 'zarpazo') claws(s, this.front(a, 1), '#ffb066', 1.1);
         break;
       }
       case 'broken': {

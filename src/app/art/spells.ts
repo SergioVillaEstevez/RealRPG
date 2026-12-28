@@ -23,6 +23,8 @@ import {
 import { Skill } from '../core/data';
 import { Anim } from './actor';
 import { facet, spike } from './kit';
+import { claws, flames, geyser, lightning } from './strike';
+import { moon, stroke, styleOf } from './fx';
 import { paint, sigil, Stage } from './stage';
 
 /** The families of effects a skill can have. */
@@ -273,7 +275,7 @@ export function debris(
   });
 }
 /** Points that break out of the ground and then crumble. */
-function fangs(
+export function fangs(
   s: Stage,
   at: Vector3,
   color: string,
@@ -395,22 +397,6 @@ function halo(
   s.spawn(o, life, (k) => {
     o.scale.setScalar(size * (shrink ? 1 - k * 0.95 : 0.15 + (1 - (1 - k) ** 2)));
     m.opacity = shrink ? k * 0.8 : (1 - k) ** 1.6;
-  });
-}
-/** Thin cut across everything. */
-function gash(s: Stage, at: Vector3, color: string, size: number, angle: number) {
-  const g = new PlaneGeometry(1, 1, 24, 1);
-  const p = g.attributes['position'];
-  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (1 - (p.getX(i) * 2) ** 2));
-  const [a, b] = [s.glow(color), s.glow('#ffffff')];
-  const o = new Group().add(new Mesh(g, a), new Mesh(g, b));
-  o.children[1].scale.y = 0.4;
-  o.position.copy(at).addScaledVector(s.camera.position.clone().sub(at).normalize(), 0.7);
-  o.lookAt(s.camera.position);
-  o.rotateZ(angle);
-  s.spawn(o, 0.42, (k) => {
-    o.scale.set(size * Math.min(1, k * 7), Math.max(0.001, 0.3 * (1 - k) ** 2), 1);
-    a.opacity = b.opacity = 1 - k * k;
   });
 }
 /** Lights that climb in a spiral. */
@@ -558,6 +544,37 @@ export interface Cast {
 }
 /** Starts a skill. Its first blow lands 170 ms later; what comes back is called on each one. */
 export function castSpell(s: Stage, c: Cast): (i: number) => void {
+  const { color, hits, mult } = c.skill;
+  const { big, foe, me, base } = c;
+  const w = (big ? 1.25 : 1) * Math.min(1.35, c.size);
+  // Energy comes to the hands before it goes out.
+  s.gather(me, color, big ? 46 : 24, big ? 1.5 : 1);
+  if (big) s.punch(foe, color, { dark: 1.15, lines: 0.5 });
+  const land = shape(s, c);
+  return (i) => {
+    land(i);
+    if (!mult) return;
+    const last = i === hits - 1;
+    s.impact(
+      last ? foe : foe.clone().add(V(rand(1), rand(0.9), 0.2)),
+      color,
+      (last ? 2.7 : 1.4) * w,
+      last ? 0.36 : 0.24,
+    );
+    if (!last) return;
+    // The last blow of an ultimate leaves the world in two inks for a moment.
+    s.punch(foe, color, big ? { smear: 1.3, lines: 1, ink: 1.25 } : { smear: 0.75, lines: 0.7 });
+    if (big) {
+      geyser(s, base, color, 1.2 * w, 9, 0.8);
+      s.shockwave(base, color, 2.4 * w);
+      s.burst(foe, color, 60, 2.6);
+    }
+    if (styleOf(color) === 'rayo')
+      for (let n = 0; n < 4; n++)
+        lightning(s, foe, foe.clone().add(V(rand(5), rand(3), rand(5))), color, 0.9, 0.3);
+  };
+}
+function shape(s: Stage, c: Cast): (i: number) => void {
   const { kind, me, foe, base, size, big } = c;
   const { color, hits } = c.skill;
   const w = (big ? 1.25 : 1) * Math.min(1.2, size);
@@ -578,25 +595,28 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
         debris(s, V(base.x, low + 0.4, base.z), color, 10, 1.4, 0.06, true);
         s.shockwave(base, color, 1.7 * w);
         s.shockwave(base, '#ffffff', 1.1 * w);
+        geyser(s, base, color, 1.15 * w, 4.2, 0.55);
         s.slash(foe, color, 1.9 * w, 1.6);
         s.shake = Math.max(s.shake, big ? 1.3 : 0.9);
       };
     case 'blades':
       return (i) => {
         s.slash(off(0.9), color, w * (0.75 + Math.random() * 0.4), i * 2.1);
-        if (i % 2) gash(s, off(0.6), color, 2.6 * w, rand(3));
+        s.gash(off(0.8), color, 3.6 * w, rand(3), 0.34);
         if (!last(i)) return;
         s.slash(foe, color, 1.6 * w, 0.7);
         s.slash(foe, color, 1.6 * w, 2.4);
+        for (let n = 0; n < 6; n++) s.gash(off(0.5), color, 6 * w, n * 0.52 + rand(0.3), 0.5);
         s.burst(foe, color, 34, 2);
-        s.shake = Math.max(s.shake, 0.6);
+        s.shake = Math.max(s.shake, 0.8);
       };
     case 'cut':
       return (i) => {
-        gash(s, foe, color, 9 * w, hits > 1 ? -0.6 + i * 0.75 : -0.5);
+        s.gash(foe, color, 9 * w, hits > 1 ? -0.6 + i * 0.75 : -0.5);
         setTimeout(() => {
           s.slash(foe, color, 1.7 * w, i * 1.4);
           s.burst(foe, color, 20, 1.8);
+          claws(s, foe, color, 1.9 * w, 0.8 - i * 0.8);
           halo(s, foe, s.camera.position, color, 1.6 * w);
         }, 130);
         s.shake = Math.max(s.shake, 0.5);
@@ -604,21 +624,29 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
     case 'wave':
       return () => {
         const o = new Group();
-        const g = new RingGeometry(0.8, 1, 30, 1, 0.5, Math.PI - 1).rotateX(-Math.PI / 2);
-        o.add(new Mesh(g, s.glow(color)), new Mesh(g, s.glow('#ffffff', 0.8)));
-        o.children[1].scale.setScalar(0.94);
+        // Two moons, one inside the other, standing across the way they go.
+        const tilt = rand(0.9);
+        const inks = [1, 0.72].map((k, n) => {
+          const m = stroke(n ? '#ffffff' : color, n ? 'puro' : styleOf(color));
+          const x = new Mesh(moon(), m);
+          x.scale.setScalar(k);
+          x.rotation.set(Math.PI / 2, 0, 0);
+          x.position.z = n * -0.2;
+          o.add(x);
+          return m;
+        });
         const from = me.clone();
         o.position.copy(from);
         o.lookAt(foe);
-        // The arc opens towards where it goes.
-        o.rotateY(Math.PI);
-        o.rotateZ(rand(1.6));
+        o.rotateZ(tilt);
         let done = false;
-        s.spawn(o, 0.2, (k) => {
+        s.spawn(o, 0.24, (k) => {
+          inks.forEach((m) => (m.uniforms['k'].value = 0.22 + k * 0.16));
           o.position.lerpVectors(from, foe, k);
           o.scale.setScalar(w * (0.6 + k * 1.1));
           if (k < 1 || done) return;
           done = true;
+          s.slash(foe, color, 1.7 * w);
           s.burst(foe, color, 22, 1.7);
           halo(s, foe, s.camera.position, color, 1.7 * w);
           s.shockwave(base, color, 1.1 * w);
@@ -650,6 +678,8 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
           blast(s, at, color, r * 1.55);
           debris(s, at, color, one ? 22 : 7, one ? 1.4 : 0.9, 0.09, true);
           s.shockwave(at, color, r * 2.6);
+          flames(s, at, color, r * 2.1, one ? 1.1 : 0.6, one ? 5 : 2);
+          s.impact(at, color, r * 3.4);
           if (one) decal(s, base, cracks(), color, 4.4 * w, 1.6);
           s.shake = Math.max(s.shake, one ? 1.2 : 0.4);
         });
@@ -671,6 +701,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
       return (i) => {
         const at = V(base.x + (hits > 1 ? rand(0.9) : 0), low, base.z + rand(0.4));
         beam(s, at, at.clone().add(V(0, 7, 0)), color, (last(i) ? 0.5 : 0.24) * w, 0.55);
+        geyser(s, at, color, (last(i) ? 0.95 : 0.5) * w, last(i) ? 7 : 5, 0.5);
         s.burst(foe, color, 14, 1.5);
         s.shockwave(at, color, (last(i) ? 1.5 : 0.8) * w);
         if (last(i)) s.flash(foe, color, 2.4 * w);
@@ -694,6 +725,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
         s.bolt(at.clone().add(V(-1.6 + rand(1), 5, 0.6)), at, color, 2.1 * w, 0.11);
         setTimeout(() => {
           s.burst(at, color, 10, 1.3);
+          s.impact(at, color, 1.1 * w, 0.22);
           halo(s, at, s.camera.position, color, 0.6);
         }, 110);
         if (last(i)) s.shockwave(base, color, 1.5 * w);
@@ -742,6 +774,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
             blast(s, at, color, 0.75 * w),
           );
         }
+        flames(s, base, color, 1.3 * w, 0.6, 2);
         if (last(i)) decal(s, base, cracks(), color, 4 * w, 1.4);
         s.shake = Math.max(s.shake, 0.4);
       };
@@ -757,4 +790,10 @@ export function warmUp(s: Stage) {
   debris(s, at, '#000000', 1, 0, 0.001);
   s.slash(at, '#000000', 0.01);
   s.burst(at, '#000000', 1);
+  s.gather(at, '#000000', 1);
+  s.impact(at, '#000000', 0.01);
+  s.gash(at, '#000000', 0.01, 0);
+  s.shockwave(at, '#000000', 0.01);
+  s.pillar(at, '#000000', 0.01);
+  flames(s, at, '#000000', 0.01, 0.1, 1);
 }

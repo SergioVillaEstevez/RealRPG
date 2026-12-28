@@ -16,12 +16,14 @@ import {
   Quaternion,
   ShaderMaterial,
   TorusGeometry,
+  Vector2,
   Vector3,
+  Vector4,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Prop, Source } from '../core/realm';
 import { hash, Rng } from '../core/rng';
-import { AIR, facet, loft, smoothNormals, spike, TONE, V3 } from './kit';
+import { AIR, facet, GRAIN, loft, smoothNormals, spike, TONE, V3 } from './kit';
 import { LANDS } from './lands';
 import { casts, SHADE, SHADE_GLSL } from './shade';
 import { Stage } from './stage';
@@ -89,7 +91,7 @@ function carve(parts: Part[]): { fill: BufferGeometry; ink: BufferGeometry } {
 /** Time and strength of the wind, shared by all that grows. */
 export const WIND = { value: new Vector3(0, 1, 0) };
 /** Flat tones with a leafy edge between light and shadow, and air in the distance. */
-function brush(line: boolean, haze: Color): ShaderMaterial {
+function brush(line: boolean, haze: Color, band: Vector4, me: Vector2): ShaderMaterial {
   return new ShaderMaterial({
     side: line ? BackSide : DoubleSide,
     uniforms: {
@@ -99,10 +101,16 @@ function brush(line: boolean, haze: Color): ShaderMaterial {
       tone: TONE,
       hero: { value: 0 },
       wind: WIND,
+      band: { value: band },
+      me: { value: me },
     },
-    vertexShader: `attribute vec3 tint, kind; uniform vec3 wind; varying vec3 c,n,w,v; varying vec2 q; varying float up;
+    vertexShader: `attribute vec3 tint, kind; uniform vec3 wind; uniform vec4 band; uniform vec2 me; varying vec2 gone; varying vec3 c,n,w,v; varying vec2 q; varying float up;
 void main(){
   mat4 m=modelMatrix*instanceMatrix;
+  // Shows from the first distance to the second, and leaves from the third to the fourth.
+  float far=distance(m[3].xz,me);
+  gone=vec2(1.-smoothstep(band.x,band.y,far),1.-smoothstep(band.z,band.w,far));
+  if(gone.x>=1.||gone.y<=0.){ gl_Position=vec4(0.,0.,2.,1.); return; }
   vec4 p=m*vec4(position,1.);
   up=position.y;
   // Crowns rock as a whole and each leaf shivers on its own.
@@ -112,14 +120,16 @@ void main(){
   w=p.xyz; c=tint; q=kind.xy; n=normalize(mat3(m)*normal);
   p=viewMatrix*p; v=p.xyz; gl_Position=projectionMatrix*p;
 }`,
-    fragmentShader: `uniform vec3 fog,tone; uniform float k,hero; varying vec3 c,n,w,v; varying vec2 q; varying float up;
+    fragmentShader: `uniform vec3 fog,tone; uniform float k,hero; varying vec3 c,n,w,v; varying vec2 q,gone; varying float up;
 ${SHADE_GLSL}
+${GRAIN}
 float h(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5); }
 float noise(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
   mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
 void main(){
   float d=-v.z;
+  if(gone.x>0.||gone.y<1.){ float g=grain(gl_FragCoord.xy); if(g<gone.x||g>=gone.y) discard; }
   // Leaves on top of the camera are out of the way.
   if(hero>0.&&q.y>.5&&d<min(hero-.6,3.4)) discard;
   // Opens a hole when something stands between the camera and the hunter.
@@ -947,30 +957,64 @@ export const rowOf = (p: Prop, far = false) =>
   `${p.region}:${p.kind}:${hash(p.key) % SHAPES}${far ? '~' : ''}`;
 export const bedOf = (s: Source) =>
   s.kind === 'planta' && s.rare ? 'flor' : s.kind === 'veta' && s.rare ? 'mana' : s.kind;
+interface Look {
+  band: Vector4;
+  fill: ShaderMaterial;
+  ink: ShaderMaterial;
+}
 /** Everything that grows near the hunter, drawn in a handful of calls. */
 export class Garden {
   private readonly beds = new Map<string, InstancedMesh[]>();
-  private readonly fill: ShaderMaterial;
-  private readonly ink: ShaderMaterial;
-  private readonly room = 260;
+  /** Seen from up close, from afar, what can be gathered, and those on their own. */
+  private readonly looks: Record<'near' | 'far' | 'find' | 'one', Look>;
+  private readonly me = new Vector2();
+  private readonly room = 420;
+  /** Metres up to which there is an ink line. */
+  private inked = 60;
   constructor(
     private readonly stage: Stage,
     haze: Color,
   ) {
-    this.fill = brush(false, haze);
-    this.ink = brush(true, haze);
+    const look = (...b: [number, number, number, number]): Look => {
+      const band = new Vector4(...b);
+      return {
+        band,
+        fill: brush(false, haze, band, this.me),
+        ink: brush(true, haze, band, this.me),
+      };
+    };
+    this.looks = {
+      near: look(-2, -1, 28, 32),
+      far: look(28, 32, 90, 100),
+      find: look(-2, -1, 50, 56),
+      one: look(-2, -1, 1e5, 2e5),
+    };
+  }
+  /** How far one sees, and where a tree changes from one shape to the other. */
+  range(detail: number, sight: number, inked: number) {
+    const { near, far } = this.looks;
+    near.band.set(-2, -1, detail - 5, detail);
+    if (detail) far.band.set(detail - 5, detail, sight * 0.84, sight);
+    else far.band.set(-2, -1, sight * 0.84, sight);
+    this.inked = inked;
+  }
+  /** Where the hunter is. */
+  stand(x: number, z: number) {
+    this.me.set(x, z);
   }
   /** Distance to the hunter, who must always be in sight. */
   clear(hero: number) {
-    this.fill.uniforms['hero'].value = this.ink.uniforms['hero'].value = hero;
+    for (const l of Object.values(this.looks))
+      l.fill.uniforms['hero'].value = l.ink.uniforms['hero'].value = hero;
   }
   private bed(key: string, parts: () => Part[], line: boolean): InstancedMesh[] {
     let b = this.beds.get(key);
     if (b) return b;
     const { fill, ink } = carve(parts());
-    b = [new InstancedMesh(fill, this.fill, this.room)];
+    const look = this.looks[key.startsWith('x:') ? 'find' : key.endsWith('~') ? 'far' : 'near'];
+    b = [new InstancedMesh(fill, look.fill, this.room)];
     if (!key.includes('hierba') && !key.includes('pesca')) casts(b[0]);
-    if (line) b.push(new InstancedMesh(ink, this.ink, this.room));
+    if (line) b.push(new InstancedMesh(ink, look.ink, this.room));
     else ink.dispose();
     for (const m of b) {
       m.frustumCulled = false;
@@ -983,11 +1027,11 @@ export class Garden {
   /** One of them on its own, to be shaken or thrown down. */
   single(bed: string): Group {
     const o = new Group();
-    for (const m of this.bed(bed, partsOf(bed), true)) {
-      const one = new InstancedMesh(m.geometry, m.material, 1);
+    for (const [i, m] of this.bed(bed, partsOf(bed), true).entries()) {
+      const one = new InstancedMesh(m.geometry, i ? this.looks.one.ink : this.looks.one.fill, 1);
       one.setMatrixAt(0, new Matrix4());
       one.frustumCulled = false;
-      if (m.material === this.fill) casts(one);
+      if (!i) casts(one);
       o.add(one);
     }
     return o;
@@ -995,6 +1039,9 @@ export class Garden {
   plant(list: { x: number; y: number; z: number; size: number; turn: number; bed: string }[]) {
     const m = new Matrix4();
     const groups = new Map<string, typeof list>();
+    // Those at hand go first: only they carry a line.
+    const far = (p: (typeof list)[number]) => Math.hypot(p.x - this.me.x, p.z - this.me.y);
+    list.sort((a, b) => far(a) - far(b));
     for (const p of list) {
       const g = groups.get(p.bed);
       if (g) g.push(p);
@@ -1003,8 +1050,13 @@ export class Garden {
     for (const [bed, all] of groups) {
       const kind = bed.split(':')[1];
       const parts = partsOf(bed);
-      for (const mesh of this.bed(bed, parts, kind !== 'hierba' && kind !== 'pesca')) {
-        mesh.count = Math.min(all.length, this.room);
+      const lined = all.findIndex((p) => far(p) > this.inked);
+      for (const [j, mesh] of this.bed(
+        bed,
+        parts,
+        kind !== 'hierba' && kind !== 'pesca',
+      ).entries()) {
+        mesh.count = Math.min(j && lined >= 0 ? lined : all.length, this.room);
         for (let i = 0; i < mesh.count; i++) {
           const p = all[i];
           m.makeRotationY(p.turn)

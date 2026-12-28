@@ -213,7 +213,7 @@ import { wide } from '../ui/wide';
                     <app-icon name="eye" [size]="28" />
                     <span class="grow">
                       <b>Gráficos: {{ quality() }}</b>
-                      <span>En automática se adapta a tu teléfono. Toca para cambiar</span>
+                      <span>En automática se adapta a tu dispositivo. Toca para cambiar</span>
                     </span>
                     <app-icon name="next" />
                   </button>

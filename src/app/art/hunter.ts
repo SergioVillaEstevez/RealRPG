@@ -1121,19 +1121,38 @@ export function humanMotion(a: Actor, t: number, pose: Pose) {
     const p = pose[b] ?? a.rig.rest[b];
     pose[b] = [p[0] + x, p[1] + y, p[2] + z];
   };
-  if (a.riding) {
-    const b = Math.sin(t * 11) * a.walking;
+  if (a.horse) {
+    const { gait, walking: w, air, surge, lean } = a.horse;
+    const run = gait?.run ?? 0;
+    const fast = Math.max(0, run - 1) * w;
+    // The body gives a moment after the back of the mount, and the hands follow its neck.
+    const b = Math.sin((gait?.phase ?? t * 11) - 0.7) * w * (0.35 + run * 0.5);
+    if (air) {
+      const up = air === 'sube';
+      pose['thighL'] = [up ? -0.8 : -1.15, 0.1, 0.5];
+      pose['thighR'] = [up ? -0.8 : -1.15, -0.1, -0.5];
+      pose['shinL'] = pose['shinR'] = [1.35, 0, 0];
+      pose['torso'] = [up ? 0.62 : 0.05, 0, 0];
+      pose['head'] = [up ? -0.4 : -0.05, 0, 0];
+      pose['armL'] = [-0.95, 0, 0.14];
+      pose['foreL'] = [-0.55, 0, 0];
+      pose['armR'] = [up ? -0.3 : -0.75, 0, up ? -0.4 : -0.9];
+      pose['foreR'] = [-0.55, 0, 0];
+      pose['at'] = [0, up ? 0.08 : 0.03, 0];
+      return;
+    }
     pose['thighL'] = [-1.05, 0.1, 0.52];
     pose['thighR'] = [-1.05, -0.1, -0.52];
     pose['shinL'] = [1.25, 0, 0];
     pose['shinR'] = [1.25, 0, 0];
-    pose['torso'] = [0.12 + a.walking * 0.22 + b * 0.03, 0, 0];
-    pose['head'] = [-0.05 - a.walking * 0.16, 0, 0];
-    pose['armL'] = [-0.62 + b * 0.05, 0, 0.12];
-    pose['foreL'] = [-0.6, 0, 0];
-    pose['armR'] = [-0.1, 0, -0.35];
+    pose['torso'] = [0.1 + w * 0.12 + fast * 0.36 + b * 0.11 + surge, 0, lean * -0.35];
+    pose['head'] = [-0.05 - w * 0.08 - fast * 0.3 - b * 0.08, lean * -0.6, 0];
+    pose['armL'] = [-0.62 - fast * 0.3 + b * 0.16, 0, 0.12];
+    pose['foreL'] = [-0.6 + fast * 0.1 - b * 0.12, 0, 0];
+    pose['armR'] = [-0.1 + fast * 0.5 + b * 0.12, 0, -0.35 - fast * 0.12];
     pose['foreR'] = [-0.5, 0, 0];
-    pose['at'] = [0, b * 0.03, 0];
+    pose['at'] = [0, w * 0.02 + fast * 0.07 + b * 0.028, fast * 0.03];
+    if (w < 0.1) pose['head'] = [-0.05, Math.sin(t * 0.5) * 0.3, 0];
   } else if (a.air) {
     const f = Math.sin(t * 5) * 0.05;
     if (a.air === 'planea') {
