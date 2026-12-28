@@ -7,6 +7,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { SPEC_LEVEL } from '../core/specs';
 import { className, Skill } from '../core/data';
 import { GameService } from '../core/game.service';
 import { respecCost } from '../core/rules';
@@ -29,7 +31,7 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
 
 @Component({
   selector: 'app-skills',
-  imports: [Icon],
+  imports: [Icon, RouterLink],
   template: `
     @if (game.save(); as s) {
       <div class="screen page">
@@ -49,6 +51,14 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
               </button>
             }
           </div>
+          <a class="path" routerLink="/especialidad" [style.--c]="game.spec()?.color ?? '#8f6bff'">
+            <app-icon [name]="game.spec()?.icon ?? (s.level < min ? 'lock' : 'star')" />
+            <b class="grow">{{
+              game.spec()?.name ??
+                (s.level < min ? 'Especialidad en nivel ' + min : 'Elige tu especialidad')
+            }}</b>
+            <app-icon name="next" [size]="18" />
+          </a>
           <div class="names">
             @for (b of tree(); track b.name) {
               <p class="head" [style.color]="b.color">{{ b.name }}</p>
@@ -217,6 +227,18 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
     .slots app-icon {
       grid-row: span 2;
       color: var(--c);
+    }
+    .path {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 46px;
+      margin-bottom: 10px;
+      padding: 0 18px;
+      color: #fff;
+      text-decoration: none;
+      background: linear-gradient(100deg, color-mix(in srgb, var(--c) 70%, #0b0d1c), #1a1f42);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
     }
     .names {
       display: grid;
@@ -439,6 +461,7 @@ export class Skills implements AfterViewInit {
   protected readonly game = inject(GameService);
   private readonly scroll = viewChild<ElementRef<HTMLElement>>('scroll');
   protected readonly height = H;
+  protected readonly min = SPEC_LEVEL;
   protected readonly root = ROOT;
   protected readonly selected = signal<string | null>(null);
   protected readonly choosing = signal<0 | 1 | null>(null);

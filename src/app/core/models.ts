@@ -50,6 +50,15 @@ export interface Hero {
   look: Look;
 }
 
+/** A fallen monster that now follows the player. */
+export interface Shadow {
+  key: string;
+  monster: MonsterId;
+  boss: boolean;
+  name: string;
+  rank: Rank;
+}
+
 /** A board of missions: its goals count from the numbers in `base`. */
 export interface Round {
   id: string;
@@ -76,7 +85,8 @@ export type CountId =
   | 'raidRank'
   | 'dungeons'
   | 'rifts'
-  | 'uniques';
+  | 'uniques'
+  | 'shadows';
 
 export interface Save {
   v: 1;
@@ -87,6 +97,10 @@ export interface Save {
   stats: Stats;
   /** Ranks bought in the skill tree, by node. */
   skills?: Record<string, number>;
+  /** Speciality chosen for the class, and the creatures it has bound. */
+  spec?: string;
+  shadows?: Shadow[];
+  squad?: string[];
   /** Skills in the two fight buttons. */
   loadout?: string[];
   gold: number;

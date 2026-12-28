@@ -5,6 +5,7 @@ import { AFFINITY, ElementId, ELEMENTS } from './elements';
 import { Kit, noBonus } from './skills';
 
 export type CombatEvent =
+  /** Negative numbers are the player's creatures, from -1 down. */
   | { t: 'attack'; who: number }
   | { t: 'skill'; skill: Skill; ultimate: boolean }
   | {
@@ -87,6 +88,8 @@ export class Combat {
   private dot = 0;
   private revived = false;
   private readonly rng: Rng;
+  /** Time until each creature attacks again. They take no damage. */
+  private readonly pets: { atk: number; cd: number }[];
 
   constructor(
     readonly enc: Encounter,
@@ -107,6 +110,7 @@ export class Combat {
       cd: 1,
       cls: c,
     });
+    this.pets = (kit.pets ?? []).map((p, i) => ({ atk: me.atk * p, cd: 1 + i * 0.45 }));
     this.party = [fighter(me, cls, hpFraction), ...allies.map((a) => fighter(a, a.cls))];
     this.foeHp = Math.round(this.foe.hp * (1 - (enc.opening ?? 0)));
     this.ult = Math.min(100, kit.bonus.opener * 100);
@@ -148,7 +152,8 @@ export class Combat {
   }
 
   cast(slot: 0 | 1 | 'ult'): boolean {
-    const s = slot === 'ult' ? CLASSES[this.cls].ultimate : this.kit.skills[slot];
+    const s =
+      slot === 'ult' ? (this.kit.ultimate ?? CLASSES[this.cls].ultimate) : this.kit.skills[slot];
     const bonus = this.kit.bonus;
     if (this.busy || this.dodging > 0 || this.level < s.level) return false;
     if (slot === 'ult') {
@@ -234,6 +239,13 @@ export class Combat {
         this.events.push({ t: 'heal', amount: heal });
       } else this.hitFoe(i, 0.75, '');
     }
+    this.pets.forEach((p, i) => {
+      p.cd -= dt;
+      if (p.cd > 0 || this.foeFell) return;
+      p.cd = this.rng.range(1.2, 1.6);
+      this.events.push({ t: 'attack', who: -1 - i });
+      this.hitFoe(-1 - i, 1, '');
+    });
     if (this.foeFell) return this.foeDown();
     this.foeTurn(dt);
   }
@@ -371,7 +383,7 @@ export class Combat {
   }
 
   private hitFoe(who: number, mult: number, color: string, from: Source = 'basic', sure = false) {
-    const f = this.party[who];
+    const f = who < 0 ? { atk: this.pets[-1 - who].atk, hp: 1, max: 1 } : this.party[who];
     const mine = who === 0;
     const proc = from === 'proc';
     const b = this.kit.bonus;

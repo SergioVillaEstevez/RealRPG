@@ -24,6 +24,7 @@ import {
   xpNeeded,
 } from './rules';
 import { Rng } from './rng';
+import { SPECS } from './specs';
 import { ElementId, ELEMENT_IDS, elementOf } from './elements';
 import {
   bonusOf,
@@ -185,6 +186,45 @@ describe('combat balance', () => {
       const [good, bad] = [rate(0.85), rate(0)];
       console.log(`dungeon ${rank} L${level}: good ${good} | bad ${bad}`);
       expect(good.filter((x) => x.startsWith('win')).length).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it('specialities make one stronger, and none is far ahead', () => {
+    const shadows = (['lobo', 'golem', 'orco'] as const).map((monster) => ({
+      key: monster + '*',
+      monster,
+      boss: true,
+      name: '',
+      rank: 3 as const,
+    }));
+    const gain = SPECS.map((p) => {
+      const learned = train(p.cls, 25);
+      // Damage per second against something that never falls, with and without it.
+      const dps = (spec?: string) => {
+        const hero = { cls: p.cls };
+        const s = { hero, equip: {}, skills: learned, spec, shadows };
+        let sum = 0;
+        for (let seed = 1; seed < 7; seed++) {
+          const enc = single(25, seed);
+          enc.foes[0] = { ...enc.foes[0], hp: 1e7, atk: 0 };
+          const { cls, ...stats } = build(p.cls, 25, 2);
+          const k = 1 + bonusOf(p.cls, learned, spec).atk;
+          const me = { ...stats, atk: stats.atk * k };
+          const c = new Combat(enc, cls, me, 25, 1, [], 0, kitOf(s));
+          while (c.time < 60) {
+            if (!c.cast('ult') && !c.cast(0) && !c.cast(1)) c.attack();
+            c.tick(1 / 30);
+          }
+          sum += 1e7 - c.foeHp;
+        }
+        return sum;
+      };
+      return { id: p.id, k: dps(p.id) / dps() };
+    });
+    console.log(gain.map((g) => `${g.id} ${g.k.toFixed(2)}`).join(' | '));
+    for (const g of gain) {
+      expect(g.k).toBeGreaterThan(1);
+      expect(g.k).toBeLessThan(1.6);
     }
   });
 

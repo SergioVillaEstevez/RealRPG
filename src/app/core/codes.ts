@@ -60,6 +60,7 @@ function unlockAll(s: Save): Save {
     'dungeons',
     'rifts',
     'uniques',
+    'shadows',
   ];
   for (const k of COUNTS) counts[k] = Math.max(counts[k] ?? 0, goal(k));
   counts.bestPlus = 10;

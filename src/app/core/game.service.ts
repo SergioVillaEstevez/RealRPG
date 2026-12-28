@@ -10,6 +10,7 @@ import {
   Rank,
   Run,
   Save,
+  Shadow,
   Slot,
   Spot,
   StatId,
@@ -36,6 +37,7 @@ import {
 import { ElementId, elementOf } from './elements';
 import { bonusOf, canLearn, cleanLearned, equippedSkills, freePoints, TREES } from './skills';
 import { randomSeed, Rng } from './rng';
+import { SPEC_LEVEL, specCost, specOf, squadOf } from './specs';
 import { itemKey, killKey } from './lore';
 import { CODES } from './codes';
 import {
@@ -96,7 +98,9 @@ export class GameService {
 
   readonly derived = computed(() => {
     const s = this.save();
-    return s ? derive(s.hero.cls, s.level, s.stats, s.equip, bonusOf(s.hero.cls, s.skills)) : null;
+    return s
+      ? derive(s.hero.cls, s.level, s.stats, s.equip, bonusOf(s.hero.cls, s.skills, s.spec))
+      : null;
   });
   readonly rank = computed(() => hunterRank(this.save()?.level ?? 1));
   readonly xpNeed = computed(() => xpNeeded(this.save()?.level ?? 1));
@@ -303,6 +307,44 @@ export class GameService {
       if (now[1 - slot] === id) now[1 - slot] = now[slot];
       now[slot] = id;
       return { loadout: now };
+    });
+  }
+
+  /* ---------- speciality ---------- */
+  readonly spec = computed(() => {
+    const s = this.save();
+    return s ? specOf(s.hero.cls, s.spec) : undefined;
+  });
+  readonly squad = computed(() => {
+    const s = this.save();
+    return s ? squadOf(s) : [];
+  });
+  /** The first choice is free. */
+  specialize(id: string): boolean {
+    const s = this.save();
+    if (!s || s.level < SPEC_LEVEL || s.spec === id || !specOf(s.hero.cls, id)) return false;
+    const gold = this.spec() ? specCost(s.level) : 0;
+    if (s.gold < gold) return false;
+    this.patch(() => ({ spec: id, gold: s.gold - gold }));
+    return true;
+  }
+  bind(shadow: Shadow) {
+    this.patch((s) => {
+      const old = s.shadows ?? [];
+      const fresh = !old.some((o) => o.key === shadow.key);
+      return {
+        shadows: [shadow, ...old.filter((o) => o.key !== shadow.key)],
+        counts: this.tally(s, { shadows: fresh ? 1 : 0 }),
+      };
+    });
+  }
+  /** Calls a creature to the group, sending off the one that was called first. */
+  rally(key: string) {
+    const max = this.spec()?.pets?.count ?? 0;
+    this.patch(() => {
+      const now = this.squad().map((s) => s.key);
+      if (now.includes(key)) return {};
+      return { squad: [...now.slice(now.length >= max ? 1 : 0), key] };
     });
   }
 

@@ -11,6 +11,7 @@ import {
 import { Router } from '@angular/router';
 import { Vector3 } from 'three';
 import { Actor } from '../art/actor';
+import { bound } from '../art/bound';
 import { THEMES } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
@@ -22,7 +23,8 @@ import { AFFINITY, ELEMENTS } from '../core/elements';
 import { kitOf } from '../core/skills';
 import { GameService } from '../core/game.service';
 import { GeoService } from '../core/geo.service';
-import { Encounter, Loot } from '../core/models';
+import { bindChance, prey, TRIES } from '../core/specs';
+import { Encounter, Loot, Shadow } from '../core/models';
 import { derive, rewards } from '../core/rules';
 import { randomSeed } from '../core/rng';
 import { zoneAt } from '../core/world';
@@ -39,6 +41,9 @@ const SEATS = [
   new Vector3(-1.3, 0, -0.4),
   new Vector3(1.3, 0, 0.75),
 ];
+
+/** Where the creatures of the player stand. */
+const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector3(-1.5, 0, -0.5)];
 
 @Component({
   selector: 'app-fight',
@@ -60,7 +65,7 @@ const SEATS = [
           <span class="dim">{{
             total > 1 ? 'Enemigo ' + (h().index + 1) + ' de ' + total : label
           }}</span>
-          @if (!result()) {
+          @if (!result() && !over()) {
             <button class="flee" (click)="flee()">Retirarse</button>
           }
         </div>
@@ -126,7 +131,19 @@ const SEATS = [
         </ul>
       }
 
-      @if (!result()) {
+      @if (soul(); as t) {
+        <div class="soul" [style.--c]="ultimate.color">
+          <p class="impact">{{ t.s.name }}</p>
+          <p>
+            {{ shadowy ? 'Su sombra sigue aquí.' : 'Aún respira.' }}
+            {{ t.left === 1 ? 'Queda 1 intento.' : 'Quedan ' + t.left + ' intentos.' }}
+          </p>
+          <button class="btn block rise" [disabled]="t.busy" (click)="arise()">
+            {{ shadowy ? '¡Levántate!' : 'Domar' }}
+          </button>
+          <button class="btn ghost block" [disabled]="t.busy" (click)="forget()">Dejarlo ir</button>
+        </div>
+      } @else if (!result() && !over()) {
         <footer>
           <div class="me">
             <p class="row between num">
@@ -167,12 +184,12 @@ const SEATS = [
             <button
               class="act ult"
               [class.ready]="h().ult >= 100"
-              [style.--c]="def.ultimate.color"
+              [style.--c]="ultimate.color"
               [disabled]="h().ult < 100"
               (pointerdown)="fight.cast('ult')"
             >
               <i class="fill" [style.transform]="'scaleY(' + h().ult / 100 + ')'"></i>
-              <app-icon name="portal" /><span>{{ def.ultimate.name }}</span>
+              <app-icon name="portal" /><span>{{ ultimate.name }}</span>
             </button>
             <button
               class="act dodge"
@@ -250,6 +267,25 @@ const SEATS = [
     </div>
   `,
   styles: `
+    .soul {
+      position: absolute;
+      inset: auto 0 0;
+      display: grid;
+      gap: 10px;
+      padding: 70px 24px calc(26px + env(safe-area-inset-bottom));
+      text-align: center;
+      background: linear-gradient(0deg, rgba(5, 5, 14, 0.96) 60%, transparent);
+    }
+    .soul .impact {
+      font-size: 1.5rem;
+      color: var(--c);
+    }
+    .rise {
+      --b: var(--c);
+      --b2: color-mix(in srgb, var(--c) 55%, #0b0d1c);
+      min-height: 64px;
+      font: 400 1.5rem/1 var(--impact);
+    }
     .end {
       isolation: isolate;
       overflow: hidden;
@@ -727,8 +763,12 @@ export class Fight implements AfterViewInit, OnDestroy {
 
   protected readonly enc = this.game.encounter()!;
   private readonly save = this.game.save()!;
+  protected readonly shadowy = this.game.spec()?.pets?.kind === 'sombra';
   protected readonly def = CLASSES[this.save.hero.cls];
   protected readonly kit = kitOf(this.save);
+  protected readonly ultimate = this.kit.ultimate ?? this.def.ultimate;
+  private readonly spec = this.game.spec();
+  private readonly squad = this.game.squad();
   private readonly mine = this.kit.element
     ? ELEMENTS[this.kit.element].color
     : this.save.hero.look.aura;
@@ -799,11 +839,18 @@ export class Fight implements AfterViewInit, OnDestroy {
   protected readonly versus = signal<Encounter['foes'][number]['hunter']>(undefined);
   protected holding = false;
 
+  protected readonly over = computed(() => (this.frame(), this.fight.over === 'win'));
+
   private stage!: Stage;
   private foe!: Actor;
   /** Open ground, for fights in the virtual world. */
   private outside?: Clearing;
   private team: Actor[] = [];
+  /** Shadows or beasts of the player. */
+  private pets: Actor[] = [];
+  /** A fallen monster that can be bound, and the tries left. */
+  protected readonly soul = signal<{ s: Shadow; left: number; busy: boolean } | null>(null);
+  private spoils?: { win: boolean; loot?: Loot; overflow?: number };
   private corpses: Actor[] = [];
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private slow = 0;
@@ -831,6 +878,7 @@ export class Fight implements AfterViewInit, OnDestroy {
       s.scene.add(a.root);
       return a;
     });
+    this.squad.forEach((p, i) => this.pets.push(this.call(p, DENS[i])));
     this.nextFoe();
     if (this.enc.opening) this.say('Golpe por sorpresa', '#ffd257');
     s.onFrame = (dt) => this.update(dt);
@@ -839,6 +887,17 @@ export class Fight implements AfterViewInit, OnDestroy {
       this.versus.set(this.enc.foes[0].hunter);
       this.later(2200, () => this.versus.set(undefined));
     }
+  }
+
+  /** Puts a bound creature on the field. */
+  private call(p: Shadow, at: Vector3): Actor {
+    const a = bound(p, this.spec!);
+    const size = Math.min(1, (p.boss ? 1.3 : 1.1) / a.height);
+    a.root.scale.setScalar(size);
+    a.root.position.copy(at);
+    a.root.rotation.y = Math.atan2(FOE.x - at.x, FOE.z - at.z);
+    this.stage.scene.add(a.root);
+    return a;
   }
 
   private nextFoe() {
@@ -873,7 +932,12 @@ export class Fight implements AfterViewInit, OnDestroy {
     // Portrait phones need more distance; large bosses push the camera back.
     const tall = Math.max(this.foe.height, 1.9);
     const narrow = Math.max(0, 0.62 - s.camera.aspect) * 13;
-    const z = 6.6 + (tall - 1.9) * 1.5 + narrow + (this.team.length > 1 ? 0.8 : 0);
+    const z =
+      6.6 +
+      (tall - 1.9) * 1.5 +
+      narrow +
+      (this.team.length > 1 ? 0.8 : 0) +
+      (this.pets.length ? 1.6 : 0);
     const k = 1 - Math.exp(-dt * 3);
     s.camera.position.lerp(
       new Vector3(0.55, 2.3 + (tall - 1.9) * 0.3, z),
@@ -883,6 +947,7 @@ export class Fight implements AfterViewInit, OnDestroy {
 
     this.outside?.update(dt);
     this.team.forEach((a) => a.update(g));
+    this.pets.forEach((a) => a.update(g));
     this.foe.update(g);
     this.corpses.forEach((c) => c.update(g));
     this.hudClock += dt;
@@ -901,6 +966,11 @@ export class Fight implements AfterViewInit, OnDestroy {
     const foeAt = this.chest(this.foe).add(new Vector3(0, 0, 0.4));
     switch (e.t) {
       case 'attack': {
+        if (e.who < 0) {
+          this.pets[-1 - e.who]?.play('strike');
+          s.slash(foeAt, this.spec!.color, 0.8);
+          break;
+        }
         const a = this.team[e.who];
         const cls = e.who ? this.enc.allies[e.who - 1].hero : this.save.hero;
         const basic = CLASSES[cls.cls].basic;
@@ -949,7 +1019,8 @@ export class Fight implements AfterViewInit, OnDestroy {
         if (e.who === 0 && !e.color && this.def.basic === 'slash') s.slash(foeAt, this.mine, 0.95);
         s.burst(
           foeAt,
-          e.color ?? (e.crit ? '#ffd257' : e.who ? '#9fc4ff' : this.mine),
+          e.color ??
+            (e.crit ? '#ffd257' : e.who < 0 ? this.spec!.color : e.who ? '#9fc4ff' : this.mine),
           e.crit ? 16 : 7,
           e.crit ? 1.5 : 1,
         );
@@ -957,7 +1028,15 @@ export class Fight implements AfterViewInit, OnDestroy {
         this.number(
           foeAt,
           String(e.amount) + (e.match === 1 && !e.proc ? '!' : ''),
-          e.who ? '#9fb0d6' : e.proc ? e.color! : e.crit ? '#ffd257' : '#ffffff',
+          e.who < 0
+            ? this.spec!.color
+            : e.who
+              ? '#9fb0d6'
+              : e.proc
+                ? e.color!
+                : e.crit
+                  ? '#ffd257'
+                  : '#ffffff',
           e.crit && !e.who,
         );
         break;
@@ -1072,7 +1151,51 @@ export class Fight implements AfterViewInit, OnDestroy {
       );
       overflow = this.game.collect(loot);
     }
-    this.later(1500, () => this.result.set({ win, loot, overflow }));
+    this.spoils = { win, loot, overflow };
+    const soul = win ? prey(this.save, this.enc) : null;
+    this.later(1500, () => (soul ? this.offer(soul) : this.result.set(this.spoils!)));
+  }
+
+  /* ---------- binding ---------- */
+  private offer(s: Shadow) {
+    this.soul.set({ s, left: TRIES, busy: false });
+    this.stage.shockwave(this.foe.root.position, this.spec!.color, 1.4);
+  }
+  protected arise() {
+    const t = this.soul();
+    if (!t || t.busy) return;
+    this.soul.set({ ...t, left: t.left - 1, busy: true });
+    const at = this.foe.root.position;
+    const { color } = this.spec!;
+    this.team[0].play('cast');
+    this.stage.shake = 0.8;
+    this.stage.pillar(at, color, 1.5);
+    navigator.vibrate?.(40);
+    this.later(650, () => {
+      if (Math.random() < bindChance(t.s, this.level, this.enc.rank)) {
+        this.game.bind(t.s);
+        const a = this.call(t.s, at.clone());
+        a.root.rotation.y = 0.25;
+        a.play('roar');
+        this.pets.push(a);
+        this.stage.shockwave(at, color, 2.6);
+        this.stage.burst(this.chest(a), color, 50, 2);
+        this.say(this.shadowy ? 'Ahora te sirve' : 'Domado', color);
+        this.soul.set(null);
+        this.later(1900, () => this.result.set(this.spoils!));
+      } else if (t.left > 1) {
+        this.say('Se resiste', '#ff4f6d');
+        this.soul.set({ ...t, left: t.left - 1, busy: false });
+      } else {
+        this.say('Se ha perdido', '#ff4f6d');
+        this.soul.set(null);
+        this.later(1000, () => this.result.set(this.spoils!));
+      }
+    });
+  }
+  protected forget() {
+    this.soul.set(null);
+    this.result.set(this.spoils!);
   }
 
   protected hold(e: PointerEvent) {
@@ -1117,7 +1240,7 @@ export class Fight implements AfterViewInit, OnDestroy {
   ngOnDestroy() {
     this.timers.forEach(clearTimeout);
     this.game.encounter.set(null);
-    [...this.team, this.foe, ...this.corpses].forEach((a) => a?.dispose());
+    [...this.team, ...this.pets, this.foe, ...this.corpses].forEach((a) => a?.dispose());
     this.outside?.dispose();
     this.stage?.dispose();
   }

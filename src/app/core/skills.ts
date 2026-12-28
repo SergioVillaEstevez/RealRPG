@@ -1,6 +1,7 @@
 import { CLASSES, Skill } from './data';
 import { ElementId, elementOf } from './elements';
-import { ClassId, Item, Slot } from './models';
+import { ClassId, Item, Save, Slot } from './models';
+import { specOf, squadOf, worth } from './specs';
 
 /** Everything a node can improve. All values add up; fractions unless noted. */
 export interface Bonus {
@@ -667,13 +668,14 @@ export const canLearn = (cls: ClassId, level: number, node: TreeNode, learned: L
   (learned[node.id] ?? 0) < node.max &&
   missing(cls, node, learned) === 0;
 
-export function bonusOf(cls: ClassId, learned?: Learned): Bonus {
+export function bonusOf(cls: ClassId, learned?: Learned, spec?: string): Bonus {
   const total = noBonus();
   const l = cleanLearned(cls, learned);
   for (const b of TREES[cls])
     for (const n of b.nodes)
       for (const [k, v] of Object.entries(n.fx ?? {}))
         total[k as keyof Bonus] += v * (l[n.id] ?? 0);
+  for (const [k, v] of Object.entries(specOf(cls, spec)?.fx ?? {})) total[k as keyof Bonus] += v;
   return total;
 }
 
@@ -715,16 +717,26 @@ export interface Kit {
   bonus: Bonus;
   skills: [Skill, Skill];
   element?: ElementId;
+  /** Instead of the one of the class. */
+  ultimate?: Skill;
+  /** Strength of each creature that fights along, as a part of the player's attack. */
+  pets?: number[];
 }
 export function kitOf(s: {
   hero: { cls: ClassId };
   equip: Partial<Record<Slot, Item>>;
   skills?: Learned;
   loadout?: string[];
+  spec?: string;
+  shadows?: Save['shadows'];
+  squad?: string[];
 }): Kit {
+  const spec = specOf(s.hero.cls, s.spec);
   const [a, b] = equippedSkills(s.hero.cls, s.skills, s.loadout);
   return {
-    bonus: bonusOf(s.hero.cls, s.skills),
+    bonus: bonusOf(s.hero.cls, s.skills, s.spec),
+    ultimate: spec?.ultimate,
+    pets: squadOf(s).map((p) => spec!.pets!.power * worth(p)),
     skills: [a.skill, b.skill],
     element: elementOf(s.equip.arma),
   };

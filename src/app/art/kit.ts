@@ -377,7 +377,8 @@ void main() {
 const FRAG = /* glsl */ `
 uniform vec3 uKey, uRimA, uRimB, uFlashColor;
 uniform vec3 uFog;
-uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole;
+uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge;
+uniform vec3 uHue;
 uniform sampler2D uMap;
 uniform vec2 uMapSize;
 varying vec3 vN, vW, vC, vP, vS;
@@ -459,6 +460,15 @@ void main() {
   // Pure colours in the painting are light.
   float hot = painted ? smoothstep(.8, .88, max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b))) : 0.;
   c = mix(c, base * (1.35 + .35 * sin(uTime * 2.6)) + .04, max(vFx.x, hot));
+  float lum = dot(c, vec3(.3, .55, .15));
+  // Same shapes in another colour, for mounts.
+  c = mix(c, uHue * (.18 + lum * 1.5), uTinge * (1. - vFx.x));
+  // A shadow: ink inside, cold light on the edges and in the eyes.
+  if (uGhost > 0.) {
+    float seam = smoothstep(.45, .95, f) + max(vFx.x, hot) * 1.5;
+    float smoke = .5 + .5 * sin(vW.y * 7. - uTime * 3. + vW.x * 4.);
+    c = mix(c, uHue * (.035 + lum * .30 + seam * (.65 + .35 * smoke)), uGhost);
+  }
   c = mix(c, uFlashColor, uFlash);
   gl_FragColor = vec4(mix(c, uFog, haze), 1.);
   #include <colorspace_fragment>
@@ -484,6 +494,9 @@ export class Skin {
     uFog: { value: new Color('#ffffff') },
     uHaze: { value: 0 },
     uHole: { value: 0 },
+    uGhost: { value: 0 },
+    uTinge: { value: 0 },
+    uHue: { value: new Color('#8f6bff') },
     uFlashColor: { value: new Color('#ffffff') },
   };
   readonly fill = new ShaderMaterial({

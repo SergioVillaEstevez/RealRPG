@@ -32,6 +32,7 @@ export type Metric =
   | 'dungeons'
   | 'rifts'
   | 'uniques'
+  | 'shadows'
   | 'codex'
   | 'bestiary'
   | 'level'
@@ -72,10 +73,12 @@ export function measure(s: Save): Record<Metric, number> {
     dungeons: get('dungeons'),
     rifts: get('rifts'),
     uniques: get('uniques'),
+    shadows: get('shadows'),
     codex: s.codex?.items.length ?? 0,
     bestiary: all.filter(([, n]) => n > 0).length,
     level: s.level,
-    power: derive(s.hero.cls, s.level, s.stats, s.equip, bonusOf(s.hero.cls, s.skills)).power,
+    power: derive(s.hero.cls, s.level, s.stats, s.equip, bonusOf(s.hero.cls, s.skills, s.spec))
+      .power,
     ...(Object.fromEntries(
       FAMILIES.map((m) => [m, (kills[m] ?? 0) + (kills[m + '*'] ?? 0)]),
     ) as Record<MonsterId, number>),
