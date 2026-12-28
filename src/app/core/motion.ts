@@ -41,6 +41,8 @@ export class Body {
   roll = 0;
   aloft = false;
   sprinting = false;
+  /** How much of its last step it could take: against a wall or the shore, nothing. */
+  free = 1;
   /** What has just happened, for the screen to show it. */
   feats: Feat[] = [];
   /** Seconds since the last roll began. */
@@ -160,18 +162,14 @@ export class Body {
     const up = this.high;
     const over = this.ground.height(this.at.x, this.at.z) < WATER - 0.4;
     if (this.aloft && (up > CLEAR || over)) {
+      this.free = 1;
       const [x, z] = [this.at.x + dx, this.at.z + dz];
       const far = Math.max(1, Math.hypot(x, z) / EDGE);
       this.at = { x: x / far, z: z / far };
     } else if (Math.hypot(dx, dz) > 1e-5 || !this.aloft) {
       const old = this.at;
       this.at = this.ground.move(old, dx, dz, wish.mount ? 0.45 : 0.32);
-      // Against a wall or the shore the legs stop too.
-      const done = Math.hypot(this.at.x - old.x, this.at.z - old.z) / Math.hypot(dx, dz);
-      if (!this.aloft && this.roll <= 0 && this.shoved <= 0 && done < 0.3) {
-        this.vx *= 0.3;
-        this.vz *= 0.3;
-      }
+      this.free = Math.hypot(this.at.x - old.x, this.at.z - old.z) / (Math.hypot(dx, dz) || 1);
     }
 
     const floor = this.ground.height(this.at.x, this.at.z);

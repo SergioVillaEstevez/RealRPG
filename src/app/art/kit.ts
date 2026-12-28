@@ -574,6 +574,12 @@ export class Skin {
       uniforms: { ...this.u, uOutline: { value: outline } },
     });
   }
+  /** Puts it outdoors: the distance fades it into the colour of the haze. */
+  outdoors(haze: Color) {
+    this.u.uFog.value = haze;
+    // The materials keep their own list, so the new value has to go to each one.
+    this.u.uHaze = this.fill.uniforms['uHaze'] = this.ink.uniforms['uHaze'] = AIR;
+  }
   dispose() {
     this.fill.dispose();
     this.ink.dispose();

@@ -951,7 +951,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const spin = Math.atan2(Math.sin(this.face - this.course), Math.cos(this.face - this.course));
     this.course = this.face;
     const before = m.gait?.phase ?? 0;
-    m.tread(v, dt, spin / Math.max(dt, 1e-3));
+    m.tread(b.free < 0.3 ? v * 0.12 : v, dt, spin / Math.max(dt, 1e-3));
     m.air = !b.aloft ? null : b.vy > 0 ? 'sube' : 'baja';
     m.update(dt);
     if (level() === 'alta' || level() === 'ultra')
@@ -1076,6 +1076,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const halo = glow('#ffd98a', 2.6);
       halo.position.set(c.x, y + 0.12, c.z);
       this.stage.scene.add(rig.root, halo);
+      rig.skin.outdoors(this.world.haze);
       rig.skin.u.uFade.value = 0;
       this.chests.set(c.key, { c, rig, halo, open: 0 });
     }
@@ -1108,6 +1109,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     halo.position.set(x, y + 0.2, z);
     this.stage.scene.add(rig.root, halo);
     const c = { key, x, z, until, rank: camp.rank, seed: Math.floor(until / 6e4) + camp.id * 7919 };
+    rig.skin.outdoors(this.world.haze);
     rig.skin.u.uFade.value = 0;
     this.chests.set(key, { c, camp, rig, halo, open: 0 });
   }
@@ -1178,6 +1180,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const rng = new Rng(who.name.length * 977 + who.name.charCodeAt(0));
       const h = randomHunter(rng, 12 + (who.rank ?? TOWNS[who.town].rank) * 7);
       const a = (who.actor = buildHunter(h.hero, h.equip));
+      a.rig.skin.outdoors(this.world.haze);
       a.rig.skin.u.uFade.value = 0;
       this.settle(a, 1.5);
       a.root.position.set(who.x, who.town < 0 ? heightAt(who.x, who.z) : 0.04, who.z);
@@ -1196,6 +1199,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const pool = this.spare.get(need.g.monster + (lord ? '*' : ''));
     const old = pool?.pop();
     const a = old ?? buildMonster(need.g.monster, lord);
+    a.rig.skin.outdoors(this.world.haze);
     a.rig.skin.u.uFade.value = 0;
     if (!old) {
       this.settle(a, lord ? 3 : 1.9);

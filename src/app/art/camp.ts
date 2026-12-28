@@ -10,7 +10,7 @@ import {
 import { RANK_COLORS } from '../core/data';
 import { Camp, CAMP, heightAt } from '../core/realm';
 import { Rank } from '../core/models';
-import { AIR, facet, loft, lock, Paint, Rig, Skin, spike, V3 } from './kit';
+import { facet, loft, lock, Paint, Rig, Skin, spike, V3 } from './kit';
 
 const P = (color: string, metal = 0): Paint => ({ color, metal });
 const G = (color: string): Paint => ({ color, glow: 1, ink: false });
@@ -30,8 +30,7 @@ const LOOKS: [string, string, string][] = [
 export function buildCamp(c: Camp, haze: Color): Rig {
   const [cloth, trim, wood] = LOOKS[c.rank];
   const skin = new Skin(RANK_COLORS[c.rank], 0.004);
-  skin.u.uFog.value = haze;
-  skin.u.uHaze = AIR;
+  skin.outdoors(haze);
   skin.u.uKey.value.set(0.4, 0.75, 0.5);
   const rig = new Rig(skin);
   rig.bone('all', null, [0, 0, 0]);

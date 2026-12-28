@@ -308,6 +308,10 @@ export class RealmWorld {
   private readonly turf = new Uint8Array(SIDE * SIDE * 4);
   private meadow?: Meadow;
   private shade?: Shade;
+  /** Colour of the distance. */
+  get haze() {
+    return this.sky.haze;
+  }
   private readonly tents = camps().map((c) => ({ c, rig: undefined as Rig | undefined }));
   private readonly spots = sites().map((s) => ({ s, rig: undefined as Rig | undefined }));
   /** Crystals over the stones of the ruins, by ruin and stone. */
@@ -600,8 +604,7 @@ export class RealmWorld {
   private erect(s: Site): Rig {
     const land = LANDS[s.rank];
     const skin = new Skin('#ffe6a8', 0.004);
-    skin.u.uFog.value = this.sky.haze;
-    skin.u.uHaze = AIR;
+    skin.outdoors(this.sky.haze);
     skin.u.uKey.value.set(0.4, 0.75, 0.5);
     const rig = new Rig(skin);
     rig.bone('all', null, [0, 0, 0]);

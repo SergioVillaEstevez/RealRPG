@@ -18,7 +18,7 @@ import {
 import { House, Town } from '../core/realm';
 import { Rng } from '../core/rng';
 import { ball } from './flora';
-import { AIR, facet, loft, Paint, Rig, Skin, spike, Tile, V3 } from './kit';
+import { facet, loft, Paint, Rig, Skin, spike, Tile, V3 } from './kit';
 import { cobbles, PLASTER, SLATE, slabs, STONE, tiles, WOOD } from './tiles';
 
 /** Colours of each town. `trim` is that of shutters, doors and banners. */
@@ -458,8 +458,7 @@ function house(y: Yard, h: House, n: number) {
 
 export function buildTown(t: Town, style: Style, haze: Color): Rig {
   const skin = new Skin(style.lamp, 0.004);
-  skin.u.uFog.value = haze;
-  skin.u.uHaze = AIR;
+  skin.outdoors(haze);
   skin.u.uKey.value.set(0.4, 0.75, 0.5);
   skin.u.uTiles.value = tiles();
   const rig = new Rig(skin);

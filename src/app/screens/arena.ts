@@ -346,7 +346,8 @@ export abstract class Arena implements Playable {
   /** Legs, lean and dust, according to the speed. */
   private stride(dt: number, before: number) {
     const b = this.body;
-    const v = b.speed;
+    // Against a wall the legs stop too.
+    const v = b.speed * (b.free < 0.3 && b.roll <= 0 ? 0.12 : 1);
     const h = this.hero;
     const k = Math.min(1, dt * 10);
     h.walking += (Math.min(1, v / 1.4) - h.walking) * k;
