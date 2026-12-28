@@ -15,7 +15,7 @@ import { Icon } from '../ui/icon';
         <app-icon name="wing" [size]="44" />
         <span>
           <b class="impact">Mundo virtual</b>
-          <span>Desde casa. Ciudades, seis regiones, monstruos únicos y brechas.</span>
+          <span>Desde casa. Seis regiones con historia, encargos, monturas y brechas.</span>
         </span>
       </a>
       <a class="mode real" routerLink="/mapa">
