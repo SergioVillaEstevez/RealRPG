@@ -434,6 +434,19 @@ void main() {
     c *= mix(.72, 1.06, smoothstep(.0, .5, vS.y));
     float w = (.02 + .05 * h1(id)) * smoothstep(.25, 1., vS.y);
     c *= 1. - .4 * smoothstep(.5 - w, .5, e) * step(.001, w);
+    // Finer strands of different tone, that melt together from afar.
+    float y = x * 3.7 + sin(vS.y * 5. + vS.z * 9.) * .35;
+    float near = (1. - smoothstep(.25, .7, fwidth(y))) * step(.001, vS.z);
+    float fine = h1(floor(y) + 17.), ridge = abs(fract(y) - .5);
+    c *= 1. + near * ((fine - .5) * .34 - .22 * smoothstep(.36, .5, ridge) * step(.45, fine));
+    c += near * base * .3 * lit * step(.82, fine) * (1. - smoothstep(.12, .3, ridge)) * smoothstep(.1, .4, vS.y);
+    // Shaved: short strokes instead of a flat cap.
+    if (vS.z < .001) {
+      vec2 q = vec2(atan(vP.x, vP.z + .016) * 42., vP.y * 75.);
+      float m = floor(q.x);
+      m = h1(m + floor(q.y + h1(m) * 9.) * 7.);
+      c *= 1. + (m - .5) * .42 * (1. - smoothstep(.3, .9, max(fwidth(q.x), fwidth(q.y))));
+    }
     // Halo: a soft band broken in points, following the view.
     vec3 hv = normalize(v + key);
     float band = dot(normalize(vec3(n.x * .35, n.y, n.z)), hv);

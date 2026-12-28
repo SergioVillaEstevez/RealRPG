@@ -36,8 +36,18 @@ interface Row {
   key: RowKey;
   label: string;
   names?: readonly string[];
+  /** Place of each name in the whole list, when the row shows only some. */
+  ids?: number[];
   colors?: readonly string[];
 }
+const isLong = (i: number) => CUTS[i].flow === 'tie' || CUTS[i].hem[2] < -0.1;
+const cuts = (label: string, ok: (i: number) => boolean): Row => {
+  const ids = CUTS.map((_, i) => i)
+    .filter(ok)
+    // Quiffs and mullets first.
+    .sort((a, b) => +(b > 9) - +(a > 9) || a - b);
+  return { key: 'hair', label, ids, names: ids.map((i) => CUTS[i].name) };
+};
 type Tab = 'cara' | 'gesto' | 'pelo';
 const ROWS: Record<Tab, Row[]> = {
   cara: [
@@ -51,13 +61,14 @@ const ROWS: Record<Tab, Row[]> = {
     { key: 'mood', label: 'Mirada', names: MOODS.map((m) => m.name) },
     { key: 'mouth', label: 'Boca', names: MOUTH_SHAPES },
     { key: 'mark', label: 'Rasgo', names: MARKS },
+    { key: 'aura', label: 'Aura', colors: AURAS },
   ],
   pelo: [
-    { key: 'hair', label: 'Peinado', names: CUTS.map((c) => c.name) },
+    cuts('Corto', (i) => !isLong(i)),
+    cuts('Largo', isLong),
     { key: 'fringe', label: 'Flequillo', names: FRINGE_CUTS.map((f) => f.name) },
     { key: 'hairColor', label: 'Pelo', colors: HAIR_COLORS },
     { key: 'hairTip', label: 'Puntas', colors: HAIR_COLORS },
-    { key: 'aura', label: 'Aura', colors: AURAS },
   ],
 };
 
@@ -167,7 +178,7 @@ const ROWS: Record<Tab, Row[]> = {
               <button class="cut" (click)="random()">Al azar</button>
             </div>
             <div class="rows">
-              @for (row of rows(); track row.key) {
+              @for (row of rows(); track row.label) {
                 <div class="pick">
                   <span>{{ row.label }}</span>
                   <div class="opts">
@@ -175,9 +186,9 @@ const ROWS: Record<Tab, Row[]> = {
                       @for (n of row.names; track n; let i = $index) {
                         <button
                           class="cut"
-                          [class.on]="value(row.key) === i"
-                          (click)="put(row.key, i)"
-                          [attr.aria-pressed]="value(row.key) === i"
+                          [class.on]="value(row.key) === id(row, i)"
+                          (click)="put(row.key, id(row, i))"
+                          [attr.aria-pressed]="value(row.key) === id(row, i)"
                         >
                           {{ n }}
                         </button>
@@ -423,7 +434,12 @@ export class Create {
     { id: 'pelo', label: 'Pelo' },
   ] as const;
   protected readonly tab = signal<Tab>('cara');
-  protected readonly rows = computed(() => ROWS[this.tab()]);
+  protected readonly rows = computed(() =>
+    // Hair combed back or standing leaves nothing over the forehead.
+    ROWS[this.tab()].filter(
+      (r) => r.key !== 'fringe' || ['fall', 'tie'].includes(CUTS[this.look().hair].flow),
+    ),
+  );
 
   protected readonly step = signal(this.edit ? 1 : 0);
   protected readonly cls = signal<ClassId>(this.game.save()?.hero.cls ?? 'asesino');
@@ -463,6 +479,7 @@ export class Create {
   protected set(l: Partial<Look>) {
     this.look.update((v) => ({ ...v, ...l }));
   }
+  protected id = (row: Row, i: number) => row.ids?.[i] ?? i;
   protected value(key: RowKey) {
     const l = faceOf(this.hero());
     return l[key] ?? (key === 'fringe' ? CUTS[l.hair].fringe : 0);
@@ -479,9 +496,10 @@ export class Create {
   protected random() {
     const next: Partial<Record<RowKey, string | number | undefined>> = {};
     for (const r of ROWS[this.tab()]) {
+      if (r.key in next && Math.random() < 0.3) continue;
       const list = r.names ?? r.colors!;
       const i = Math.floor(Math.random() * list.length);
-      next[r.key] = r.names ? i : list[i];
+      next[r.key] = r.names ? this.id(r, i) : list[i];
     }
     // Two colours at once would be too common otherwise.
     if ('hairTip' in next && Math.random() < 0.6) next.hairTip = undefined;

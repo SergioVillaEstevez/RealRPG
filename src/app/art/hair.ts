@@ -9,8 +9,8 @@ import { loft, Paint, Rig, shade, sheet, V3 } from './kit';
  */
 interface Cut {
   name: string;
-  /** Which way the hair runs: down from the crown, combed back, or gathered at a point. */
-  flow: 'fall' | 'back' | 'tie';
+  /** Down from the crown, combed back, gathered at a point, or shaved. */
+  flow: 'fall' | 'back' | 'tie' | 'none';
   fringe: number;
   /** Heights where it ends: beside the face, over the ear, at the nape. */
   hem: V3;
@@ -20,6 +20,16 @@ interface Cut {
   mess: number;
   wave?: number;
   bun?: boolean;
+  /** Combed back flat and shiny. */
+  slick?: boolean;
+  /** Volume over the forehead: height, where it peaks, and how far it is combed to a side. */
+  quiff?: { high: number; at: number; side: number };
+  /** Sides cropped so short that some skin shows. */
+  fade?: boolean;
+  /** Short all round but the nape. */
+  mullet?: boolean;
+  /** Some strands fall over the forehead. */
+  loose?: boolean;
 }
 export const CUTS: Cut[] = [
   {
@@ -114,6 +124,112 @@ export const CUTS: Cut[] = [
     flick: 0.034,
     mess: 1,
   },
+  {
+    name: 'Tupé',
+    flow: 'back',
+    fringe: 0,
+    hem: [0, 0, 0],
+    vol: 0.01,
+    flick: 0.012,
+    mess: 0.45,
+    quiff: { high: 0.05, at: 0.06, side: 0 },
+    fade: true,
+  },
+  {
+    name: 'Tupé de lado',
+    flow: 'back',
+    fringe: 0,
+    hem: [0, 0, 0],
+    vol: 0.01,
+    flick: 0.012,
+    mess: 0.5,
+    quiff: { high: 0.044, at: 0.065, side: 0.55 },
+    fade: true,
+  },
+  {
+    name: 'Tupé suelto',
+    flow: 'back',
+    fringe: 0,
+    hem: [0, 0, 0],
+    vol: 0.01,
+    flick: 0.034,
+    mess: 1,
+    quiff: { high: 0.04, at: 0.07, side: 0.25 },
+    loose: true,
+  },
+  {
+    name: 'Engominado',
+    flow: 'back',
+    fringe: 0,
+    hem: [0, 0, 0],
+    vol: 0.007,
+    flick: 0.004,
+    mess: 0.3,
+    slick: true,
+  },
+  {
+    name: 'Raya al lado',
+    flow: 'back',
+    fringe: 0,
+    hem: [0, 0, 0],
+    vol: 0.008,
+    flick: 0.006,
+    mess: 0.35,
+    quiff: { high: 0.022, at: 0.08, side: 0.95 },
+    fade: true,
+  },
+  {
+    name: 'Mullet',
+    flow: 'fall',
+    fringe: 5,
+    hem: [0.07, 0.088, -0.14],
+    vol: 0.018,
+    flick: 0.02,
+    mess: 0.8,
+    mullet: true,
+  },
+  {
+    name: 'Mullet revuelto',
+    flow: 'fall',
+    fringe: 0,
+    hem: [0.035, 0.07, -0.17],
+    vol: 0.026,
+    flick: 0.036,
+    mess: 1,
+    mullet: true,
+  },
+  {
+    name: 'Mullet con tupé',
+    flow: 'back',
+    fringe: 0,
+    hem: [0, 0, -0.14],
+    vol: 0.01,
+    flick: 0.02,
+    mess: 0.7,
+    quiff: { high: 0.042, at: 0.06, side: 0.15 },
+    mullet: true,
+  },
+  {
+    name: 'Mullet ondulado',
+    flow: 'fall',
+    fringe: 1,
+    hem: [0.03, 0.07, -0.17],
+    vol: 0.02,
+    flick: 0.02,
+    mess: 0.7,
+    wave: 1,
+    mullet: true,
+  },
+  {
+    name: 'Rapado',
+    flow: 'none',
+    fringe: 0,
+    hem: [0, 0, 0],
+    vol: 0,
+    flick: 0,
+    mess: 0,
+    fade: true,
+  },
 ];
 
 interface Fringe {
@@ -188,10 +304,10 @@ const R = [0.105, 0.112, 0.118];
 const DOME = 0.19;
 /** Lengths between which a parting opens: from the hairline, not from the crown. */
 const PARTING: [number, number] = [0.18, 0.27];
-const ss = (a: number, b: number, v: number) => {
+function ss(a: number, b: number, v: number) {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
-};
+}
 /** 1 where the hairline goes up, at each side of the forehead. */
 const temple = (u: number) => Math.exp(-(((Math.abs(u) - 0.5) / 0.2) ** 2));
 const rnd = (i: number) => {
@@ -290,7 +406,7 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
   const cut = CUTS[look.hair] ?? CUTS[0];
   const fr = FRINGE_CUTS[look.fringe ?? cut.fringe] ?? FRINGE_CUTS[cut.fringe];
   const base = hairBase(look.hairColor);
-  const tones = [1, 0.96, 1.03].map((k): Paint => ({
+  const tones = [1, 0.9, 1.08].map((k): Paint => ({
     color: shade(base, k),
     kind: 'hair',
     tip: look.hairTip && shade(look.hairTip, k),
@@ -304,12 +420,16 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
   const scalp = (u: number) => {
     const a = Math.abs(u);
     // Combed back it shows whole: a peak in the middle and higher at the temples.
-    const front = cut.flow === 'back' ? 0.198 - 0.01 * temple(u) : 0.198;
+    const front =
+      cut.flow === 'back'
+        ? 0.198 - 0.01 * temple(u)
+        : 0.198 + (cut.flow === 'none' ? 0.0035 * Math.sin(u * 23) : 0);
     return (
       front +
       (0.255 - front) * ss(0.62, 1.15, a) -
       0.02 * ss(1.15, 1.4, a) +
-      0.025 * ss(1.65, 2.1, a)
+      (cut.flow === 'back' || cut.flow === 'none' ? 0.045 + 0.03 * ss(2.4, 3.1, a) : 0.025) *
+        ss(1.65, 2.1, a)
     );
   };
   rig.add(
@@ -333,11 +453,14 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
         const z = C.z + d.z * (R[2] + 0.0065) * hug - (0.15 - y) * 0.1;
         return [x, y, d.z > 0.3 ? Math.max(z, face(x, y) + 0.002) : z];
       },
-      30,
+      cut.flow === 'none' ? 72 : 30,
       10,
       0.002,
     ),
-    { color: shade(base, cut.flow === 'back' ? 0.78 : 0.66), kind: 'hair' },
+    {
+      color: shade(base, cut.flow === 'back' ? 0.78 : cut.flow === 'none' ? 0.72 : 0.66),
+      kind: 'hair',
+    },
   );
 
   const fall: Surface = (u, s, off) => {
@@ -446,10 +569,34 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
     }
   };
 
+  /** Strands that did not stay up or back, over the forehead. */
+  const loose = () => {
+    const up = !!cut.quiff;
+    for (const [a, w, tip] of [
+      [0.2, 0.09, 0.096],
+      [0.38, 0.06, 0.118],
+      [-0.3, 0.055, 0.112],
+      [-0.05, 0.05, 0.124],
+    ])
+      add(fall, {
+        from: a - w,
+        to: a + w,
+        s0: up ? 0.15 : 0.07,
+        notch: up ? 0.17 : 0.1,
+        end: S(tip),
+        bulge: 0.008,
+        drift: a > 0 ? 0.14 : -0.1,
+        base: (s) => (up ? 0.008 : 0.008 + 0.014 * ss(0.07, 0.12, s) * (1 - ss(0.12, 0.2, s))),
+        root: 0.03,
+      });
+  };
+
   if (cut.flow === 'fall') {
     const [side, ear, nape] = cut.hem;
     const hem = (a: number) =>
-      a < 1.4 ? side + (ear - side) * ss(1.1, 1.4, a) : ear + (nape - ear) * ss(1.55, 2.3, a);
+      a < 1.4
+        ? side + (ear - side) * ss(1.1, 1.4, a)
+        : ear + (nape - ear) * (cut.mullet ? ss(1.85, 2.35, a) : ss(1.55, 2.3, a));
     const out = (_: number, q: number) => 0.0075 + cut.flick * q * q;
     around(
       14,
@@ -473,7 +620,16 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
     // Combed over the top: clumps run side by side from the forehead to the nape.
     const top = 1.63;
     const back: Surface = (u, s, off) => {
-      const o = off + vol * Math.exp(-(((s - 0.085) / 0.06) ** 2)) * Math.cos(u);
+      const q = cut.quiff;
+      // A quiff climbs at once from the hairline and comes down slowly to the crown.
+      const puff = q
+        ? q.high *
+          ss(0, q.at, s) *
+          (1 - ss(q.at, 0.26, s)) *
+          Math.pow(Math.max(0, Math.cos(u)), 0.7)
+        : vol * Math.exp(-(((s - 0.085) / 0.06) ** 2)) * Math.cos(u);
+      if (q) u += q.side * ss(0, 0.2, s) * Math.cos(u);
+      const o = off + puff;
       const psi = top - 0.09 * temple(u) - s / 0.114;
       const p = Math.max(psi, -1.45);
       const pt = onHead(
@@ -508,26 +664,38 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
         });
       }
     };
-    rows(7, 0, 0.27, (_, q) => 0.012 + cut.flick * q * q, 5);
-    rows(8, 0.1, 0.41, (_, q) => 0.0075 + cut.flick * 0.6 * q * q, 9);
-    // Loose strands that did not stay back.
-    for (const [a, w, tip] of [
-      [0.2, 0.09, 0.105],
-      [0.36, 0.06, 0.135],
-      [-0.3, 0.05, 0.14],
-    ])
-      add(fall, {
-        from: a - w,
-        to: a + w,
-        s0: 0.07,
-        notch: 0.1,
-        end: S(tip),
-        bulge: 0.008,
-        drift: a > 0 ? 0.14 : -0.1,
-        base: (s) => 0.008 + 0.014 * ss(0.07, 0.12, s) * (1 - ss(0.12, 0.2, s)),
-        root: 0.03,
-      });
-  } else {
+    if (cut.slick) {
+      rows(13, 0, 0.36, () => 0.01, 5);
+      rows(11, 0.12, 0.44, () => 0.0065, 9);
+      return;
+    }
+    if (cut.mullet)
+      // The nape, long, comes out from under the top.
+      for (let i = 0; i < 9; i++) {
+        const w = 2.3 / 9;
+        const a = Math.PI - 1.15 + (i + 0.5) * w;
+        const m = a > Math.PI ? a - Math.PI * 2 : a;
+        const end = S(cut.hem[2] + (rnd(i + 3) - 0.5) * 0.06 + 0.025 * Math.abs(i - 4));
+        add(
+          fall,
+          {
+            from: m - w / 2,
+            to: m + w / 2,
+            s0: 0.12,
+            notch: end - 0.17,
+            end,
+            bulge: 0.016,
+            drift: (rnd(i * 3) - 0.5) * 0.3,
+            base: (_, q) => 0.004 + cut.flick * q * q,
+            rows: 18,
+          },
+          0.14,
+        );
+      }
+    rows(9, 0, 0.27, (_, q) => 0.012 + cut.flick * q * q, 5);
+    rows(10, 0.1, 0.41, (_, q) => 0.0075 + cut.flick * 0.6 * q * q, 9);
+    if (!cut.quiff || cut.loose) loose();
+  } else if (cut.flow === 'tie') {
     // Gathered: every clump goes from the hairline to the tie.
     const tie = cut.bun ? new Vector3(0, -0.12, -1) : new Vector3(0, 0.62, -0.8);
     tie.normalize();

@@ -60,6 +60,8 @@ const jawed = (girl: boolean, look: Look): Ring[] => {
 };
 /** Radii of the skull at a height. */
 function ringAt(rings: Ring[], y: number): Ring {
+  const top = rings[rings.length - 1];
+  if (y >= top[0]) return top;
   const i = Math.max(
     0,
     Math.min(
@@ -212,7 +214,7 @@ function drawFace(g: CanvasRenderingContext2D, look: Look, closed: boolean) {
     teeth.push([x, (i % 2 ? 0.116 : 0.088 + (i % 4) * 0.003) + open * 0.05]);
   }
   teeth.push([0.09, 0.088], [0.09, 0.165]);
-  if (cutOf.flow !== 'back') cut(g, dark, teeth);
+  if (cutOf.flow === 'fall' || cutOf.flow === 'tie') cut(g, dark, teeth);
   const jaw = pick(JAW_SHAPES, look.jaw);
   const [plain, own] = [skull(girl), jawed(girl, look)];
   // The shadow keeps its place on the cheek when the jaw is wider or narrower.
