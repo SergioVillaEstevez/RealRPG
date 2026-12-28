@@ -39,7 +39,7 @@ export function itemImage(item: Item, cls: ClassId): string {
   const key = [
     item.slot,
     item.rank,
-    item.variant % 3,
+    item.variant,
     item.slot === 'arma' ? c + elementOf(item) : '',
   ].join('-');
   let url = cache.get(key);

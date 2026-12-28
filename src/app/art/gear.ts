@@ -10,58 +10,106 @@ export interface Palette {
   trim: string;
   glow: string;
   cloth: string;
+  /** Blades. */
+  steel: string;
 }
-/** Low ranks are leather and dull iron; high ranks go black and burn. */
+const tones = (
+  plate: string,
+  dark: string,
+  trim: string,
+  glow: string,
+  cloth: string,
+  steel: string,
+): Palette => ({ plate, dark, trim, glow, cloth, steel });
+/** One for each material, three by rank, in the order of the names in data.ts. */
 export const PALETTES: Palette[] = [
-  { plate: '#5b5f6b', dark: '#3a2f2a', trim: '#7d6a4f', glow: '#8fa3c0', cloth: '#4a4038' },
-  { plate: '#5f7a78', dark: '#22312f', trim: '#a9c4b4', glow: '#4dffa0', cloth: '#1f4a3a' },
-  { plate: '#3f6597', dark: '#17243d', trim: '#b9d8f2', glow: '#3fc0ff', cloth: '#16386b' },
-  { plate: '#4b3a78', dark: '#1a1330', trim: '#c9b2ff', glow: '#a15cff', cloth: '#3a1a6e' },
-  { plate: '#6b1f2a', dark: '#1d0b10', trim: '#f0bd57', glow: '#ff9a2e', cloth: '#7a1420' },
-  { plate: '#20202c', dark: '#0b0b13', trim: '#7d7f98', glow: '#ff2f55', cloth: '#12101c' },
+  // E: worn, iron, recruit
+  tones('#7a664c', '#3a2a20', '#a88a58', '#d9b26a', '#5e4934', '#ab947a'),
+  tones('#666c7a', '#2a2c35', '#a3abb9', '#9fc0e8', '#454b5c', '#b9c2d2'),
+  tones('#4f6f9c', '#1f2b42', '#d1a75c', '#ffd76e', '#2f4d80', '#c9d3e2'),
+  // D: steel, forest, vanguard
+  tones('#8d9fb8', '#26303f', '#e6eef8', '#6fd3ff', '#35587c', '#e2ecf8'),
+  tones('#4f8450', '#1c2e1c', '#d3bd6c', '#8dff6a', '#1f6038', '#bfe0ae'),
+  tones('#c55f2c', '#33180e', '#f7f0df', '#ffbf4d', '#a8431f', '#f0e7d8'),
+  // C: frost, sentinel, cobalt
+  tones('#5fa9da', '#143350', '#e6f8ff', '#8feaff', '#1f669e', '#c6efff'),
+  tones('#8a7440', '#2b2314', '#ecca7c', '#3dffcf', '#22615c', '#ead49a'),
+  tones('#2b52d6', '#0e1845', '#b3c9ff', '#5a8dff', '#1b2f96', '#7ea2ff'),
+  // B: twilight, rift, obsidian
+  tones('#a3488a', '#321238', '#ffc39c', '#ff7ac2', '#782a70', '#f7bfd2'),
+  tones('#5b43a0', '#1b1236', '#cdb6ff', '#a864ff', '#451d86', '#bda3ff'),
+  tones('#302c42', '#0f0d17', '#a39bc4', '#ff7a3d', '#26213a', '#453f5c'),
+  // A: golden king, phoenix, black sun
+  tones('#dba32f', '#43160f', '#fff0b3', '#ffd34d', '#93182a', '#fbdc82'),
+  tones('#cf3f1f', '#3d0e0a', '#ffc64f', '#ff8420', '#b92a14', '#ffa266'),
+  tones('#26222e', '#0b090f', '#efae3e', '#ffd23f', '#1f1a28', '#38313f'),
+  // S: fallen monarch, end of days, abyss
+  tones('#2a2545', '#0c0a18', '#a99be8', '#8257ff', '#1d1538', '#3f3769'),
+  tones('#e6dde2', '#3c0f18', '#d8354c', '#ff2f55', '#86101f', '#f6eff1'),
+  tones('#123a4a', '#040b12', '#62dce8', '#2fe0ff', '#0b2436', '#2b7a90'),
 ];
 const M = (color: string, metal = 1): Paint => ({ color, metal });
 const G = (color: string): Paint => ({ color, glow: 1 });
 
-export const paletteOf = (item: Item): Palette => {
-  const p = PALETTES[item.rank];
-  // S gear glows in one of three colours so two sets never look alike.
-  return item.rank === 5 ? { ...p, glow: ['#ff2f55', '#7d5bff', '#2fd6ff'][item.variant % 3] } : p;
-};
+/** Position of the material of a piece in the list above. */
+export const sagaOf = (item: Item) => item.rank * 3 + (Math.floor(item.variant / 3) % 3);
+export const paletteOf = (item: Item): Palette => PALETTES[sagaOf(item)];
 
 /** Slender blade of metal along a curve. */
 export const fin = (pts: V3[], w: number, t = w * 0.3) => lock(pts, w, t, 8, 6, 0.01);
 
 /* ---------- weapons: grip at the origin, business end along +Y ---------- */
-/** Half widths along the blade: straight, broad towards the end, waisted. */
-export const PROFILE: [number, number][][] = [
-  [
-    [0, 0.8],
-    [0.05, 1.12],
-    [0.1, 0.94],
-    [0.5, 0.88],
-    [0.8, 0.84],
-    [0.9, 0.56],
-    [1, 0],
-  ],
-  [
-    [0, 0.7],
-    [0.08, 0.86],
-    [0.4, 0.92],
-    [0.7, 1.2],
-    [0.82, 1.16],
-    [0.92, 0.66],
-    [1, 0],
-  ],
-  [
-    [0, 0.9],
-    [0.06, 1.2],
-    [0.14, 0.76],
-    [0.45, 0.72],
-    [0.68, 1.08],
-    [0.85, 0.72],
-    [1, 0],
-  ],
+/** Half widths along the blade, as in the drawings of portrait-arms.ts. */
+type Outline = [t: number, half: number][];
+const CLAYMORE: Outline = [
+  [0, 0.86],
+  [0.07, 0.8],
+  [0.12, 1.75],
+  [0.17, 0.9],
+  [0.8, 0.8],
+  [0.9, 0.58],
+  [1, 0],
+];
+const CLEAVER: Outline = [
+  [0, 0.9],
+  [0.06, 1],
+  [0.1, 1.5],
+  [0.72, 1.56],
+  [0.9, 1.3],
+  [0.985, 0.7],
+  [1, 0],
+];
+const ODACHI: Outline = [
+  [0, 0.58],
+  [0.3, 0.62],
+  [0.6, 0.6],
+  [0.86, 0.5],
+  [0.95, 0.3],
+  [1, 0],
+];
+const LEAF: Outline = [
+  [0, 0.8],
+  [0.12, 0.6],
+  [0.4, 1.05],
+  [0.6, 1.1],
+  [0.85, 0.6],
+  [1, 0],
+];
+const FANG: Outline = [
+  [0, 0.9],
+  [0.13, 1.15],
+  [0.2, 0.95],
+  [0.5, 0.86],
+  [0.8, 0.5],
+  [1, 0],
+];
+const KUKRI: Outline = [
+  [0, 0.7],
+  [0.25, 0.66],
+  [0.62, 1.3],
+  [0.8, 1.4],
+  [0.93, 0.85],
+  [1, 0],
 ];
 function blade(
   rig: Rig,
@@ -71,10 +119,10 @@ function blade(
   curve: number,
   c: Palette,
   r: number,
-  v: number,
+  shape: Outline,
   lit = false,
 ) {
-  const base = r === 5 ? '#23212e' : r === 4 ? '#efe3c6' : r ? '#c3cee0' : '#b4bccb';
+  const base = c.steel;
   const lamp = r >= 2 || lit;
   const map = rig.cloth(160, 420, (g, W, H) => {
     // v runs from the guard to the point; each face is half the width of the picture.
@@ -108,7 +156,7 @@ function blade(
   rig.add(
     bone,
     tube(
-      PROFILE[v].map(([t, k]) => [
+      shape.map(([t, k]) => [
         y0 + (len - y0) * t,
         Math.max(0.0008, w * k),
         0.013 * (1 - t * 0.65),
@@ -307,39 +355,45 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
   switch (cls) {
     case 'guerrero':
       guard(rig, right, 0.13 * big, 0.26, c, r);
-      blade(rig, right, 1.05 * big, 0.052 * big, v === 0 ? 0 : 0.05, c, r, v, !!e);
+      blade(
+        rig,
+        right,
+        1.05 * big,
+        0.052 * big,
+        v === 2 ? 0.16 : 0,
+        c,
+        r,
+        [CLAYMORE, CLEAVER, ODACHI][v],
+        !!e,
+      );
       if (e) elemental(rig, right, e, 0.14, 0.92 * big, 0.05 * big);
       break;
     case 'asesino':
       for (const b of [right, left]) {
         guard(rig, b, 0.05, 0.1, c, r);
-        blade(rig, b, 0.42 * big, 0.027, v === 2 ? 0.13 : 0.06, c, r, v, !!e);
+        blade(rig, b, 0.42 * big, 0.027, [0, 0.1, 0.13][v], c, r, [LEAF, FANG, KUKRI][v], !!e);
         if (e) elemental(rig, b, e, 0.07, 0.36 * big, 0.026);
       }
       break;
     case 'tanque': {
       guard(rig, right, 0.09, 0.12, c, r);
-      blade(rig, right, 0.74 * big, 0.034, 0, c, r, v, !!e);
+      blade(rig, right, 0.74 * big, 0.034, 0, c, r, [LEAF, CLEAVER, CLAYMORE][v], !!e);
       if (e) elemental(rig, right, e, 0.12, 0.62 * big, 0.034);
-      const s = 0.95 + r * 0.05;
+      const s = (0.95 + r * 0.05) * (v === 0 ? 1.2 : 1);
       const face = rig.cloth(300, 440, (g, W, H) => {
         const o = W / 2;
         // Three outlines, one inside the other: rim, plate and crest.
         const shape = (k: number) => {
           const p = (x: number, y: number) => `${o + x * k * o} ${H * 0.45 + y * k * H * 0.45}`;
-          const top =
-            v === 1
-              ? `M${p(0, -0.98)} L${p(0.42, -0.72)} L${p(0.94, -0.86)}`
-              : v === 2
-                ? `M${p(0, -0.7)} L${p(0.62, -0.98)} L${p(0.94, -0.6)}`
-                : `M${p(0, -0.98)} C${p(0.4, -0.94)} ${p(0.7, -0.84)} ${p(0.94, -0.7)}`;
-          const back =
-            v === 1
-              ? `L${p(-0.94, -0.86)} L${p(-0.42, -0.72)}Z`
-              : v === 2
-                ? `L${p(-0.94, -0.6)} L${p(-0.62, -0.98)}Z`
-                : `L${p(-0.94, -0.7)} C${p(-0.7, -0.84)} ${p(-0.4, -0.94)} ${p(0, -0.98)}Z`;
-          return `${top} C${p(0.92, 0.1)} ${p(0.62, 0.72)} ${p(0, 1.18)} C${p(-0.62, 0.72)} ${p(-0.92, 0.1)} ${v === 0 ? p(-0.94, -0.7) : v === 1 ? p(-0.94, -0.86) : p(-0.94, -0.6)} ${back}`;
+          // Round, tower and kite.
+          if (v === 0) {
+            const [a, b] = [k * o, k * H * 0.29];
+            const y = H * 0.45;
+            return `M${o - a} ${y} A${a} ${b} 0 1 1 ${o + a} ${y} A${a} ${b} 0 1 1 ${o - a} ${y}Z`;
+          }
+          return v === 1
+            ? `M${p(0, -0.98)} L${p(0.52, -0.84)} L${p(0.9, -0.8)} L${p(0.96, 0.1)} L${p(0.88, 0.94)} L${p(0, 1.18)} L${p(-0.88, 0.94)} L${p(-0.96, 0.1)} L${p(-0.9, -0.8)} L${p(-0.52, -0.84)}Z`
+            : `M${p(0, -0.7)} L${p(0.58, -0.98)} L${p(0.96, -0.6)} C${p(0.92, 0.1)} ${p(0.62, 0.72)} ${p(0, 1.18)} C${p(-0.62, 0.72)} ${p(-0.92, 0.1)} ${p(-0.96, -0.6)} L${p(-0.58, -0.98)}Z`;
         };
         cel(g, shape(0.98), steel(g, 0, 0, W, H, c.trim), undefined, 7);
         cel(
@@ -356,15 +410,17 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
           },
           6,
         );
+        // The crest stays inside the round one.
+        const end = v ? 0.82 : 0.68;
         for (const k of [1, -1]) {
           cel(
             g,
-            `M${o + k * 5} ${H * 0.2} L${o + k * 34} ${H * 0.34} L${o + k * 92} ${H * 0.24} L${o + k * 46} ${H * 0.5} L${o + k * 5} ${H * 0.82}Z`,
+            `M${o + k * 5} ${H * 0.2} L${o + k * 34} ${H * 0.34} L${o + k * 92} ${H * 0.24} L${o + k * 46} ${H * 0.5} L${o + k * 5} ${H * end}Z`,
             c.trim,
             undefined,
             5,
           );
-          if (r >= 3)
+          if (r >= 3 && v)
             pen(
               g,
               [o + k * 104, H * 0.2],
@@ -411,15 +467,17 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
       break;
     }
     case 'arquero': {
-      const L = 0.6 * big;
+      const L = [0.6, 0.72, 0.52][v] * big;
+      // How far the limbs stand off the string.
+      const out = [0.1, 0.07, 0.17][v];
       for (const s of [1, -1]) {
         rig.add(
           left,
           lock(
             [
               [0, 0, 0.03],
-              [0, s * L * 0.45, 0.1],
-              [0, s * L * 0.85, 0.02],
+              [0, s * L * 0.45, out],
+              [0, s * L * 0.85, v === 1 ? -0.02 : 0.02],
               [0, s * L, -0.1],
             ],
             0.024,
@@ -428,7 +486,7 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
             10,
             0.12,
           ),
-          M(r >= 4 ? c.plate : r ? c.trim : '#6b4a2e', r ? 1 : 0.1),
+          M(r ? c.plate : '#6b4a2e', r ? 1 : 0.1),
         );
         if (r >= 2)
           rig.add(
@@ -436,7 +494,7 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
             lock(
               [
                 [0.018, s * 0.08, 0.05],
-                [0.018, s * L * 0.45, 0.115],
+                [0.018, s * L * 0.45, out + 0.015],
                 [0.01, s * L * 0.85, 0.035],
               ],
               0.007,
@@ -447,7 +505,7 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         if (r >= 3)
           for (let i = 0; i < 2; i++)
             rig.add(left, spike(0.13, 0.022, 0.03), M(c.trim), {
-              p: [0, s * L * (0.4 + i * 0.25), 0.09 - i * 0.03],
+              p: [0, s * L * (0.4 + i * 0.25), out - 0.01 - i * 0.03],
               r: [s > 0 ? 0.7 : Math.PI - 0.7, 0, 0],
             });
       }
@@ -482,7 +540,7 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
           [
             [-0.62, 0.012, 0.012],
             [-0.3, 0.015, 0.015],
-            [L * 0.8, 0.018, 0.018],
+            [L * 0.93, 0.018, 0.018],
           ],
           14,
           2,
@@ -501,38 +559,83 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         { p: [0, y, 0], s: [0.85, 1.35, 0.85] },
       );
       if (e) elemental(rig, right, e, y - 0.1, y + 0.22, 0.06);
+      const wood = M(r ? c.trim : '#5a4030', r ? 1 : 0.1);
+      /** Metal that grows from the shaft: the points are mirrored by `s`. */
+      const branch = (pts: V3[], w: number, m = wood) =>
+        rig.add(right, lock(pts, w, w * 0.66, 18, 10), m);
       if (cls === 'sanador') {
-        rig.add(right, new TorusGeometry(0.13 + r * 0.006, 0.009, 6, 32), M(c.trim), {
-          p: [0, y, 0],
-        });
-        for (let i = 0; i < 4 + r; i++) {
-          const a = (i / (4 + r)) * Math.PI * 2 + Math.PI / 2;
-          rig.add(right, spike(0.05 + r * 0.014, 0.016), i % 2 && r >= 2 ? G(c.glow) : M(c.trim), {
-            p: [Math.cos(a) * 0.135, y + Math.sin(a) * 0.135, 0],
-            r: [0, 0, a - Math.PI / 2],
+        if (v === 0) {
+          // Open wings.
+          for (const s of [1, -1])
+            for (let i = 0; i < 2 + (r >> 1); i++)
+              branch(
+                [
+                  [s * 0.015, y - 0.09 - i * 0.015, 0],
+                  [s * (0.12 - i * 0.012), y - 0.08 - i * 0.02, 0],
+                  [s * (0.2 + r * 0.012 - i * 0.025), y + 0.1 - i * 0.05, 0],
+                ],
+                0.018,
+                i % 2 ? M(c.plate) : wood,
+              );
+        } else if (v === 1) {
+          rig.add(right, new TorusGeometry(0.13 + r * 0.006, 0.013, 6, 32), M(c.trim), {
+            p: [0, y, 0],
           });
-        }
+          const n = 8 + r;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2 + Math.PI / 2;
+            rig.add(
+              right,
+              spike(0.05 + r * 0.014, 0.016),
+              i % 2 && r >= 2 ? G(c.glow) : M(c.trim),
+              {
+                p: [Math.cos(a) * 0.135, y + Math.sin(a) * 0.135, 0],
+                r: [0, 0, a - Math.PI / 2],
+              },
+            );
+          }
+        } else
+          // Crook around the light.
+          branch(
+            [
+              [0, y - 0.16, 0],
+              [-0.13, y - 0.04, 0],
+              [-0.12, y + 0.15, 0],
+              [0.04, y + 0.22, 0],
+              [0.13, y + 0.1, 0],
+              [0.07, y + 0.04, 0],
+            ],
+            0.02,
+          );
+      } else if (v === 1) {
+        // Crescent.
+        for (const s of [1, -1])
+          branch(
+            [
+              [-s * 0.03, y - 0.135, 0],
+              [s * 0.13, y - 0.09, 0],
+              [s * 0.17, y + 0.04, 0],
+              [s * 0.11, y + 0.16 + r * 0.008, 0],
+            ],
+            0.034,
+          );
       } else
         for (const s of [1, -1]) {
-          rig.add(
-            right,
-            lock(
-              [
-                [0, L * 0.72, 0],
-                [s * 0.12, y - 0.06, 0],
-                [s * 0.11, y + 0.09, 0],
-                [s * 0.02, y + 0.2 + r * 0.02, 0],
-              ],
-              0.021,
-              0.014,
-              18,
-              10,
-            ),
-            M(r >= 1 ? c.trim : '#5a4030', r ? 1 : 0.1),
+          // Roots are longer on one side.
+          const k = v === 2 && s < 0 ? 1.45 : 1;
+          branch(
+            [
+              [0, L * 0.72, 0],
+              [s * 0.12 * k, y - 0.06, 0],
+              [s * 0.11 * k, y + 0.09, 0],
+              [s * 0.02 - (k - 1) * 0.05, y + 0.2 + r * 0.02, 0],
+            ],
+            0.021,
+            v === 2 ? M(r ? c.plate : '#5a4030', r ? 1 : 0.1) : wood,
           );
           if (r >= 3)
             rig.add(right, spike(0.13, 0.02, 0), M(c.trim), {
-              p: [s * 0.12, y, 0],
+              p: [s * 0.12 * k, y, 0],
               r: [0, 0, -s * 1],
             });
         }

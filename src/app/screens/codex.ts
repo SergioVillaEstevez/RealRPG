@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
+import { paletteOf } from '../art/gear';
 import { itemArt } from '../art/portrait';
 import { monsterImage } from '../art/thumbs';
 import { CLASSES, itemName, MONSTERS, RANK_COLORS, RANKS } from '../core/data';
@@ -118,7 +119,7 @@ const STAR = [0, 1, 2].map((k) => {
             <button class="shut" (click)="open.set(null)" aria-label="Cerrar">
               <app-icon name="close" />
             </button>
-            <div class="plate" [class.unknown]="!has(o.item)">
+            <div class="plate" [style.--rc]="rankColors[o.item.rank]">
               <svg viewBox="0 0 200 200" aria-hidden="true"><path [attr.d]="splash" /></svg>
               <img [src]="art(o.item, 440)" alt="" />
               @if (has(o.item)) {
@@ -138,7 +139,7 @@ const STAR = [0, 1, 2].map((k) => {
               {{
                 has(o.item)
                   ? 'Ya la has tenido delante. Queda registrada.'
-                  : 'Todavía no la has visto. Recupera su color cuando la encuentres, la forjes o venzas a un rival que la lleve.'
+                  : 'Todavía no la tienes registrada. Encuéntrala, fórjala o vence a un rival que la lleve.'
               }}
             </p>
           </article>
@@ -179,8 +180,8 @@ const STAR = [0, 1, 2].map((k) => {
               <p class="over">Índice</p>
               <h1>Lo que las grietas dejan atrás</h1>
               <p class="tale">
-                Este libro lo empezó alguien del gremio y lo terminas tú. Todo está dibujado a
-                tinta; cada cosa recupera su color el día que la encuentras.
+                Este libro lo empezó alguien del gremio y lo terminas tú. Aquí sale todo lo que
+                existe; pon tu sello en cada cosa el día que la encuentres.
               </p>
               @for (c of contents(); track c.id) {
                 <button class="entry" (click)="go(start[c.id])" [style.--c]="c.color">
@@ -209,7 +210,7 @@ const STAR = [0, 1, 2].map((k) => {
               <p class="over">{{ m.boss ? 'Jefe de incursión' : 'Bestiario' }}</p>
               <h1>{{ m.name }}</h1>
               <p class="epithet">{{ m.tale.epithet }}</p>
-              <div class="plate" [class.unknown]="!m.kills">
+              <div class="plate" [style.--rc]="m.weak.color">
                 <svg viewBox="0 0 200 200" aria-hidden="true"><path [attr.d]="splash" /></svg>
                 <img [src]="m.img" alt="" />
                 @if (m.kills) {
@@ -236,11 +237,15 @@ const STAR = [0, 1, 2].map((k) => {
                   {{ m.need }}).
                 </p>
               }
-              @if (m.kills) {
-                <p class="found">
-                  {{ m.kills === 1 ? 'Vencido una vez' : 'Vencido ' + m.kills + ' veces' }}
-                </p>
-              }
+              <p class="found">
+                {{
+                  m.kills === 0
+                    ? 'Todavía no lo has vencido'
+                    : m.kills === 1
+                      ? 'Vencido una vez'
+                      : 'Vencido ' + m.kills + ' veces'
+                }}
+              </p>
             </div>
             <ng-container *ngTemplateOutlet="foot; context: { $implicit: i }" />
           </div>
@@ -274,27 +279,27 @@ const STAR = [0, 1, 2].map((k) => {
                 }
               </div>
               @for (f of formsOf(p); track f.noun) {
-                <section [class.flip]="$odd">
-                  <button
-                    class="plate"
-                    [class.unknown]="!f.any"
-                    [style.--rc]="rankColors[p.rank]"
-                    (click)="open.set(f.versions[0])"
-                    [attr.aria-label]="f.noun"
-                  >
-                    <svg viewBox="0 0 200 200" aria-hidden="true"><path [attr.d]="splash" /></svg>
-                    <img [src]="art(f.versions[0].item)" alt="" />
-                  </button>
-                  <div>
-                    @for (v of f.versions; track v.name) {
-                      <button class="version" [class.got]="has(v.item)" (click)="open.set(v)">
-                        <span class="grow">{{ v.name }}</span>
+                <section>
+                  <h2>{{ f.noun }}</h2>
+                  @for (v of f.versions; track v.name) {
+                    <button
+                      class="version"
+                      [class.got]="has(v.item)"
+                      [attr.aria-label]="v.name + (has(v.item) ? ', registrada' : '')"
+                      (click)="open.set(v)"
+                    >
+                      <span class="plate" [style.--rc]="v.color">
+                        <svg viewBox="0 0 200 200" aria-hidden="true">
+                          <path [attr.d]="splash" />
+                        </svg>
+                        <img [src]="art(v.item)" alt="" />
                         @if (has(v.item)) {
-                          <app-icon name="check" [size]="18" />
+                          <i class="tick"><app-icon name="check" [size]="16" /></i>
                         }
-                      </button>
-                    }
-                  </div>
+                      </span>
+                      {{ v.name.slice(f.noun.length + 1) }}
+                    </button>
+                  }
                 </section>
               }
             </div>
@@ -651,15 +656,6 @@ const STAR = [0, 1, 2].map((k) => {
       object-fit: contain;
       filter: drop-shadow(0 4px 3px rgba(40, 20, 0, 0.45));
     }
-    /* Ink sketch until it is found. */
-    .unknown img {
-      filter: grayscale(1) sepia(0.55) brightness(1.02) contrast(1.15);
-      opacity: 0.8;
-      mix-blend-mode: multiply;
-    }
-    .unknown svg {
-      fill: #cdb684;
-    }
     .seal {
       position: absolute;
       right: 5%;
@@ -693,6 +689,9 @@ const STAR = [0, 1, 2].map((k) => {
     }
     .beast .plate {
       height: clamp(190px, 33vh, 330px);
+    }
+    .beast .plate {
+      grid-template-rows: 100%;
     }
     .beast .plate svg {
       height: 118%;
@@ -787,47 +786,52 @@ const STAR = [0, 1, 2].map((k) => {
     section {
       flex: 1 0 auto;
       display: grid;
-      grid-template-columns: 38% 1fr;
-      align-items: center;
-      gap: 12px;
+      grid-template-columns: repeat(3, 1fr);
+      align-content: center;
+      gap: 0 8px;
       border-top: 1px solid rgba(60, 30, 5, 0.3);
       padding-top: 6px;
     }
-    section.flip {
-      grid-template-columns: 1fr 38%;
-    }
-    section.flip .plate {
-      order: 1;
-    }
-    section .plate {
-      aspect-ratio: 1;
-      max-height: 170px;
-      width: 100%;
-    }
-    section .plate img {
-      width: 84%;
-      height: 84%;
+    section h2 {
+      grid-column: 1 / -1;
+      margin: 0;
+      font: 700 1.0625rem/1.2 var(--head);
     }
     .version {
       display: flex;
+      flex-direction: column;
       align-items: center;
-      gap: 6px;
-      width: 100%;
-      min-height: 44px;
-      text-align: left;
-      line-height: 1.15;
-      color: #6a5136;
-      border-bottom: 1px solid rgba(60, 30, 5, 0.2);
+      gap: 2px;
+      font-size: 0.9375rem;
+      line-height: 1.1;
+      text-align: center;
+      color: #5d452e;
     }
-    .version:last-child {
-      border: 0;
+    .version .plate {
+      width: 100%;
+      height: clamp(70px, 12.5vh, 116px);
+    }
+    .version img {
+      width: 92%;
+      height: 94%;
+      min-height: 0;
     }
     .version.got {
       color: var(--ink);
       font-weight: 700;
     }
-    .version app-icon {
-      color: var(--red);
+    .tick {
+      position: absolute;
+      right: 0;
+      bottom: 2px;
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      color: #fbeccb;
+      background: var(--red);
+      border: 2px solid #eedfb9;
+      border-radius: 50%;
     }
 
     /* ---------- ribbons ---------- */
@@ -1041,15 +1045,16 @@ export class Codex {
       return {
         noun: nounOf(p.slot, p.cls ?? this.own, form),
         versions,
-        any: versions.some((v) => this.has(v.item)),
       };
     });
   }
   private version(p: GearPage, form: number, material: number) {
     const cls = p.cls ?? this.own;
     const variant = material * 3 + form;
+    const item = sample(p.slot, p.cls, p.rank, variant);
     return {
-      item: sample(p.slot, p.cls, p.rank, variant),
+      item,
+      color: paletteOf(item).glow,
       name: itemName(p.slot, p.rank, variant, cls),
       form: formText(p.slot, cls, form),
       saga: SAGAS[p.rank][material],

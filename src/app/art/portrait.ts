@@ -4,7 +4,8 @@ import { alpha, G, mix } from './ink';
 import { faceOf } from './face-shapes';
 import * as body from './portrait-body';
 import { dress, Sheet } from './portrait-body';
-import * as draw from './portrait-gear';
+import * as gearArt from './portrait-gear';
+import * as armsArt from './portrait-arms';
 import { drawBack, drawHead } from './portrait-head';
 import { POSES, step } from './portrait-pose';
 
@@ -24,13 +25,13 @@ export const FULL = { x: -480, y: 10, w: 1960, h: 3010 };
 
 /** `foot`: how far below the hand the ground is. */
 function weapon(g: G, cls: ClassId, item: Item, foot: number) {
-  if (cls === 'arquero') draw.bow(g, item);
-  else if (cls === 'mago' || cls === 'sanador') draw.staff(g, cls, item, foot);
+  if (cls === 'arquero') armsArt.bow(g, item);
+  else if (cls === 'mago' || cls === 'sanador') armsArt.staff(g, cls, item, foot);
   else {
     // The greatsword earns its name.
     const k = cls === 'guerrero' ? 1.24 : 1;
     g.scale(k, k);
-    draw.sword(g, cls, item, (foot - 70) / k);
+    armsArt.sword(g, cls, item, (foot - 70) / k);
   }
 }
 const RAD = Math.PI / 180;
@@ -73,13 +74,13 @@ export function drawPortrait(g: G, hero: Hero, gear: Gear, mood: Mood = {}) {
     }
     body.hand(s, skin, bone, a, gloves);
     body.sleeve(s, d, bone);
-    if (i) body.shoulder(s, d, bone[0], a.upper);
+    body.shoulder(s, d, bone[0], a.upper, !i);
     if (i && arms && cls === 'tanque') {
       g.save();
       g.translate(x - 20, y - 60);
       g.rotate(0.05);
       g.scale(1.12, 1.12);
-      draw.shield(g, arms);
+      armsArt.shield(g, arms);
       g.restore();
     }
   };
@@ -97,7 +98,7 @@ export function drawPortrait(g: G, hero: Hero, gear: Gear, mood: Mood = {}) {
   g.lineCap = 'round';
   g.save();
   g.translate(nx - ux, ny - uy);
-  if (gear.reliquia) draw.relic(g, gear.reliquia, -430, 330);
+  if (gear.reliquia) gearArt.relic(g, gear.reliquia, -430, 330);
   g.restore();
   if (gear.capa) body.cape(s, gear.capa, pose.cape);
   if (cls === 'arquero') body.quiver(s, aura, d.trim);
@@ -118,7 +119,7 @@ export function drawPortrait(g: G, hero: Hero, gear: Gear, mood: Mood = {}) {
   arm(1);
   head(() => {
     drawHead(g, look, mood.closed ?? false, mood.fierce || arms?.rank === 5);
-    if (gear.casco) draw.crown(g, gear.casco);
+    if (gear.casco) gearArt.crown(g, gear.casco);
   });
   arm(0);
   g.restore();
@@ -147,7 +148,7 @@ export function itemArt(item: Item, own: ClassId, size = 208): string {
     size,
     item.slot,
     item.rank,
-    item.variant % 3,
+    item.variant,
     item.slot === 'arma' || item.slot === 'pecho' ? cls + (elementOf(item) ?? '') : '',
   ].join();
   const hit = pictures.get(key);
@@ -175,10 +176,11 @@ export function itemArt(item: Item, own: ClassId, size = 208): string {
         body.coatLeft(s, d, tails[0]);
         body.collar(s, d);
         rest.forEach((r) => body.sleeve(s, d, r));
+        body.shoulder(s, d, rest[0][0], -14, true);
         return body.shoulder(s, d, rest[1][0], 14);
       }
       case 'casco':
-        return draw.crown(g, item);
+        return gearArt.crown(g, item);
       case 'guantes': {
         const bone: [number, number][] = [
           [0, 0],
@@ -194,7 +196,7 @@ export function itemArt(item: Item, own: ClassId, size = 208): string {
         body.cape(s, item, { wind: 0, long: 0.9 });
         return body.fur(s, item);
       case 'reliquia':
-        return draw.relic(g, item, 0, 0);
+        return gearArt.relic(g, item, 0, 0);
       case 'arma': {
         const turned = (a: number, fn: () => void, x = 0) => {
           g.save();
@@ -203,21 +205,21 @@ export function itemArt(item: Item, own: ClassId, size = 208): string {
           fn();
           g.restore();
         };
-        if (cls === 'arquero') return turned(0.5, () => draw.bow(g, item));
+        if (cls === 'arquero') return turned(0.5, () => armsArt.bow(g, item));
         // Only the head of the staff: whole, it would be a line.
         if (cls === 'mago' || cls === 'sanador') {
           g.rotate(0.6);
           g.beginPath();
-          g.rect(-600, -1600, 1200, 1340);
+          g.rect(-600, -1600, 1200, 1290);
           g.clip();
-          return draw.staff(g, cls, item);
+          return armsArt.staff(g, cls, item);
         }
         if (cls === 'asesino') {
-          turned(-0.5, () => draw.sword(g, cls, item), 90);
-          return turned(0.5, () => draw.sword(g, cls, item), -90);
+          turned(-0.5, () => armsArt.sword(g, cls, item), 90);
+          return turned(0.5, () => armsArt.sword(g, cls, item), -90);
         }
-        turned(cls === 'tanque' ? 0.3 : 0.72, () => draw.sword(g, cls, item));
-        if (cls === 'tanque') turned(0.06, () => draw.shield(g, item), 330);
+        turned(cls === 'tanque' ? 0.3 : 0.72, () => armsArt.sword(g, cls, item));
+        if (cls === 'tanque') turned(0.06, () => armsArt.shield(g, item), 330);
       }
     }
   };
