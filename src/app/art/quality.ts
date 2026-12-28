@@ -73,22 +73,35 @@ export function choose(l: Level | 'auto') {
   }
 }
 
+/** Shares of the sharpness that are tried before giving up anything else. */
+const FINE = [1, 0.86, 0.74];
 /** Times the frames and says when the phone cannot keep up. */
 export class Pulse {
   private n = 0;
   private sum = 0;
-  /** `ms` between two frames. True when the level has gone down. */
-  beat(ms: number): boolean {
+  private fine = 0;
+  /** Share of the pixels of the level that are drawn. */
+  get share() {
+    return FINE[this.fine];
+  }
+  /** `ms` between two frames. Says what has gone down: only the sharpness, or the whole level. */
+  beat(ms: number): 'nitidez' | 'nivel' | null {
     // A pause, not a slow frame.
-    if (wanted() !== 'auto' || ms > 400) return false;
+    if (wanted() !== 'auto' || ms > 400) return null;
     this.sum += ms;
-    if (++this.n < 120) return false;
+    if (++this.n < 90) return null;
     const mean = this.sum / this.n;
     this.n = this.sum = 0;
+    // Fewer pixels go unnoticed, so they are the first to go.
+    if (mean > 19.5 && this.fine < FINE.length - 1) {
+      this.fine++;
+      return 'nitidez';
+    }
     const i = LEVELS.indexOf(level());
     // The top level is only worth it when it runs smoothly.
-    if (mean < (level() === 'ultra' ? 21 : 27) || !i) return false;
+    if (mean < (level() === 'ultra' ? 21 : 27) || !i) return null;
     level.set(LEVELS[i - 1]);
-    return true;
+    this.fine = 0;
+    return 'nivel';
   }
 }

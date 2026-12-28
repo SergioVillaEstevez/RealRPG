@@ -8,6 +8,7 @@ import {
   DoubleSide,
   FogExp2,
   Group,
+  InstancedMesh,
   HalfFloatType,
   Mesh,
   MeshBasicMaterial,
@@ -32,7 +33,20 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { column, crown, moon, PUNCH, sparks, star, stroke } from './fx';
+import {
+  cloud,
+  column,
+  crown,
+  cut,
+  DRAWING,
+  hoop,
+  moon,
+  PUNCH,
+  sparks,
+  star,
+  stroke,
+  TONES,
+} from './fx';
 import { facet, loft } from './kit';
 import { IcosahedronGeometry } from 'three';
 
@@ -114,7 +128,19 @@ interface Fx {
   life: number;
   t: number;
   step: (k: number, dt: number) => void;
+  drawn?: Drawn;
+  /** Drawing that is on the screen, and when it was made. */
+  n: number;
+  at: number;
 }
+/** How a hand-drawn effect moves. */
+interface Drawn {
+  /** Seconds each drawing is held; without it, it changes with every frame. */
+  hold?: number;
+  /** Looks at the camera, turned this much. */
+  roll?: number;
+}
+const INKED: Drawn = { hold: DRAWING };
 
 /** One renderer, one scene, one loop. Create in ngAfterViewInit, dispose on destroy. */
 export class Stage {
@@ -182,7 +208,7 @@ export class Stage {
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(canvas.parentElement!);
     this.fit();
-    this.raf = requestAnimationFrame(this.loop);
+    this.raf = requestAnimationFrame(this.turn);
   }
 
   /** Pixels in each point; on computers everything is drawn larger. */
@@ -209,8 +235,8 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
-  private loop = (now: number) => {
-    this.raf = requestAnimationFrame(this.loop);
+  private readonly turn = (now: number) => {
+    this.raf = requestAnimationFrame(this.turn);
     if (this.paused) {
       this.last = now;
       return;
@@ -220,9 +246,19 @@ export class Stage {
     this.time += dt;
     this.onFrame?.(dt);
     this.trails.forEach((f) => f(dt));
-    for (const f of this.fx) {
+    // Some effects start others when they end.
+    for (const f of [...this.fx]) {
       f.t += dt;
-      f.step(Math.min(1, f.t / f.life), dt);
+      const { hold, roll } = f.drawn ?? {};
+      const n = hold ? Math.floor(f.t / hold + 1e-6) : -1;
+      if (!hold || n !== f.n || f.t >= f.life) {
+        const t = hold && f.t < f.life ? n * hold : f.t;
+        f.step(Math.min(1, t / f.life), t - f.at);
+        f.at = t;
+        f.n = n;
+      }
+      if (roll !== undefined) f.o.quaternion.copy(this.camera.quaternion);
+      if (roll) f.o.rotateZ(roll);
     }
     this.fx = this.fx.filter((f) => {
       if (f.t < f.life) return true;
@@ -249,7 +285,7 @@ export class Stage {
     const u = this.jolt.uniforms;
     const down = (n: string, v: number) => (u[n].value = Math.max(0, u[n].value - dt * v));
     down('smear', 3.4);
-    down('ink', 9);
+    down('ink', 7);
     down('dark', 1.5);
     this.lines = Math.max(0, this.lines - dt * 3);
     const lines = (u['lines'].value = Math.max(this.lines, this.rush * 0.55));
@@ -434,10 +470,57 @@ export class Stage {
   }
 
   /* ---------- effects ---------- */
-  spawn(o: Object3D, life: number, step: Fx['step']) {
+  spawn(o: Object3D, life: number, step: Fx['step'], drawn?: Drawn) {
+    if (this.sample) {
+      this.sample.add(o);
+      return;
+    }
     this.scene.add(o);
+    if (drawn?.roll !== undefined) o.quaternion.copy(this.camera.quaternion);
+    if (drawn?.roll) o.rotateZ(drawn.roll);
     step(0, 0);
-    this.fx.push({ o, life, t: 0, step });
+    this.fx.push({ o, life, t: 0, step, drawn, n: 0, at: 0 });
+  }
+  /** Where effects go while they are being got ready. */
+  private sample?: Group;
+  private readonly kept: Object3D[] = [];
+  /**
+   * Builds the shaders of whatever `make` draws, without showing it. One of each is kept for good:
+   * the card throws a shader away with the last thing that used it, and the next blow would stop
+   * the game to build it again.
+   */
+  ready(make: () => void) {
+    const all = (this.sample = new Group());
+    const { shake } = this;
+    try {
+      make();
+    } finally {
+      this.sample = undefined;
+      this.shake = shake;
+    }
+    // One for each shader is enough.
+    const seen = new Set<string>();
+    const few = new Group();
+    all.traverse((o) => {
+      const m = (o as Mesh).material as ShaderMaterial | undefined;
+      if (!m) return;
+      const { isInstancedMesh: many, instanceColor: hues } = o as InstancedMesh;
+      const look = [m.vertexColors, m.side, m.transparent, m.blending, !!(m as never)['map']];
+      const key = [o.type, !!many, !!hues, m.type, m.fragmentShader, ...look].join();
+      if (!seen.has(key)) few.userData[key] = o;
+      seen.add(key);
+    });
+    Object.values(few.userData as Record<string, Object3D>).forEach((o) => few.add(o));
+    few.userData = {};
+    this.kept.push(few);
+    // The same shader is another one when it is drawn on the canvas instead of on the composer.
+    const old = this.renderer.getRenderTarget();
+    if (this.composer) this.renderer.setRenderTarget(this.composer.readBuffer);
+    void this.renderer.compileAsync(few, this.camera, this.scene);
+    this.renderer.setRenderTarget(old);
+    if (!this.jolt) return;
+    const pass = new Mesh(new PlaneGeometry(1, 1), this.jolt.material);
+    void this.renderer.compileAsync(pass, this.camera);
   }
   private free(o: Object3D) {
     o.removeFromParent();
@@ -469,11 +552,16 @@ export class Stage {
     o.rotateX(0.5);
     o.scale.x = Math.random() < 0.5 ? -1 : 1;
     const flip = o.scale.x;
-    this.spawn(o, 0.34, (k) => {
-      const z = size * (0.92 + k * 0.3);
-      o.scale.set(z * flip, z, z);
-      m.uniforms['k'].value = k;
-    });
+    this.spawn(
+      o,
+      0.4,
+      (k) => {
+        const z = size * (0.9 + (1 - (1 - k) ** 3) * 0.32);
+        o.scale.set(z * flip, z, z);
+        m.uniforms['k'].value = k;
+      },
+      INKED,
+    );
   }
   /** The way a blade takes around the one who wields it. `roll` is its tilt. */
   sweep(at: Vector3, face: number, color: string, size: number, roll: number, back = false) {
@@ -483,59 +571,96 @@ export class Stage {
     o.rotation.set(0, face, 0);
     o.rotateZ(roll);
     o.rotateX(Math.PI / 2);
-    this.spawn(o, 0.32, (k) => {
-      const z = size * (0.9 + (1 - (1 - k) ** 2) * 0.22);
-      o.scale.set(back ? -z : z, z, z);
-      m.uniforms['k'].value = k;
-    });
+    this.spawn(
+      o,
+      0.4,
+      (k) => {
+        const z = size * (0.9 + (1 - (1 - k) ** 2) * 0.22);
+        o.scale.set(back ? -z : z, z, z);
+        m.uniforms['k'].value = k;
+      },
+      INKED,
+    );
   }
   /** Long thin cut across everything. */
   gash(at: Vector3, color: string, size: number, angle: number, life = 0.42) {
-    const g = new PlaneGeometry(1, 1, 24, 1);
-    const p = g.attributes['position'];
-    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (1 - (p.getX(i) * 2) ** 2) ** 1.6);
-    const mat = (c: string, k: number) => {
-      const x = new MeshBasicMaterial({
-        color: c,
-        transparent: true,
-        depthWrite: false,
-        side: DoubleSide,
-        fog: false,
-      });
-      x.color.multiplyScalar(k);
-      return x;
-    };
-    // Dark edge, colour, and a white heart.
-    const all = [mat(color, 0.3), mat(color, 1.15), mat('#ffffff', 1.05)];
-    const o = new Group();
-    all.forEach((m, i) => {
-      const x = new Mesh(g, m);
-      x.scale.set(1 - i * 0.03, [1.5, 1, 0.45][i], 1);
-      x.renderOrder = i;
-      o.add(x);
-    });
+    const m = cut(color);
+    const o = new Mesh(new PlaneGeometry(1, 1), m);
     o.position.copy(at).addScaledVector(this.camera.position.clone().sub(at).normalize(), 0.7);
-    o.lookAt(this.camera.position);
-    o.rotateZ(angle);
-    this.spawn(o, life, (k) => {
-      const w = Math.min(0.34, size * 0.055);
-      o.scale.set(size * Math.min(1, k * 8), Math.max(0.001, w * (1 - k) ** 1.7), 1);
-      all.forEach((m) => (m.opacity = Math.min(1, (1 - k) * 4)));
-    });
+    o.renderOrder = 1;
+    this.spawn(
+      o,
+      life,
+      (k) => {
+        const w = Math.min(0.46, size * 0.1);
+        o.scale.set(size * (0.9 + k * 0.2), w * (1 - k * 0.6), 1);
+        m.uniforms['k'].value = k;
+      },
+      { hold: DRAWING, roll: angle },
+    );
   }
   /** Star of spikes where a blow lands. */
-  impact(at: Vector3, color: string, size = 1, life = 0.3) {
+  impact(at: Vector3, color: string, size = 1, life = 0.34) {
     const m = star(color, 11 + Math.floor(Math.random() * 7));
     const o = new Mesh(new PlaneGeometry(2, 2), m);
     o.position.copy(at).addScaledVector(this.camera.position.clone().sub(at).normalize(), 0.55);
     o.renderOrder = 2;
-    const turn = Math.random() * 6;
-    this.spawn(o, life, (k) => {
-      o.quaternion.copy(this.camera.quaternion);
-      o.rotateZ(turn);
-      o.scale.setScalar(size * 0.62 * (0.8 + k * 0.4));
-      m.uniforms['k'].value = k;
-    });
+    this.spawn(
+      o,
+      life,
+      (k) => {
+        o.scale.setScalar(size * 0.68 * (0.85 + k * 0.4));
+        m.uniforms['k'].value = k;
+      },
+      { hold: DRAWING, roll: Math.random() * 6 },
+    );
+  }
+  /** Cloud of smoke, or the ball of an explosion when it is `hot`. It may drift a little. */
+  puff(at: Vector3, color: string, size = 1, life = 0.6, hot = 0, drift?: Vector3) {
+    // Indoors the camera is closer, and it would hide the foe.
+    if (!this.open) [size, life] = [size * 0.6, life * 0.8];
+    const m = cloud(color, hot);
+    const o = new Mesh(new PlaneGeometry(2, 2), m);
+    o.position.copy(at);
+    o.renderOrder = hot ? 1 : 0;
+    this.spawn(
+      o,
+      life,
+      (k, dt) => {
+        o.scale.setScalar(size * (0.75 + k * 0.45));
+        if (drift) o.position.addScaledVector(drift, dt * (1 - k));
+        m.uniforms['k'].value = k;
+      },
+      { hold: DRAWING, roll: 0 },
+    );
+  }
+  /** Dust that rolls away over the ground on all sides. */
+  dust(at: Vector3, color: string, size = 1, n = 7) {
+    const low = this.floor(at.x, at.z);
+    const from = Math.random() * 6;
+    for (let i = 0; i < n; i++) {
+      const a = from + (i / n) * Math.PI * 2;
+      const way = new Vector3(Math.cos(a), 0.12, Math.sin(a));
+      const p = new Vector3(at.x, low + 0.22 * size, at.z).addScaledVector(way, 0.7 * size);
+      const big = size * (0.22 + Math.random() * 0.3);
+      this.puff(p, color, big, 0.5 + Math.random() * 0.25, 0, way.multiplyScalar(size * 4.2));
+    }
+  }
+  /** Circle in the air, drawn with one line. `shrink` closes it. */
+  loop(at: Vector3, to: Vector3, color: string, size: number, life = 0.4, shrink = false) {
+    const m = hoop(color);
+    const o = new Mesh(new PlaneGeometry(2, 2), m);
+    o.position.copy(at);
+    o.lookAt(to);
+    this.spawn(
+      o,
+      life,
+      (k) => {
+        o.scale.setScalar(size * (shrink ? 1 - k * 0.92 : 0.3 + (1 - (1 - k) ** 2) * 0.85));
+        m.uniforms['k'].value = shrink ? 0.5 - k * 0.45 : k;
+      },
+      INKED,
+    );
   }
   /** Light that comes from all around to one point. */
   gather(at: Vector3, color: string, count = 26, size = 1) {
@@ -566,11 +691,13 @@ export class Stage {
       vertexShader: `varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
       fragmentShader: `uniform vec3 c; uniform float o; varying vec2 p;
 void main(){
+  ${TONES}
   // Bristles along the way of the blade, more of them the older it is.
-  float s=fract(sin(floor(p.y*22.)*91.7)*4375.5);
-  if(s*.8+p.y*.35<p.x*1.05||p.x>o) discard;
-  vec3 q=mix(c*vec3(.5,.35,.6),c*1.15,step(.22+p.x*.3,p.y)); q=mix(q,mix(c*1.1,vec3(1.),.3),step(.66+p.x*.3,p.y)); q=mix(q,vec3(1.02),step(.92,p.y));
-  gl_FragColor=vec4(q,.92);
+  float s=fract(sin(floor(p.y*19.)*91.7)*4375.5);
+  float d=min(s*.8+p.y*.35-p.x*1.05,(o-p.x)*2.); if(d<0.) discard;
+  d=min(d,min(p.y,(1.-p.y)*1.3));
+  vec3 q=mix(deep,c,step(.3+p.x*.25,p.y)); q=mix(q,pale,step(.6+p.x*.25,p.y)); q=mix(q,paper,step(.86,p.y));
+  gl_FragColor=vec4(mix(ink,q,step(.05,d)),1.);
 }`,
     });
     const mesh = new Mesh(g, m);
@@ -631,7 +758,7 @@ void main(){
     const most = Math.min(3, size);
     this.spawn(s, 0.22, (k) => {
       s.scale.setScalar(most * (0.6 + k * 1.3));
-      s.material.opacity = 0.62 * (1 - k);
+      s.material.opacity = 0.34 * (1 - k);
     });
   }
   shockwave(at: Vector3, color: string, size = 1) {
@@ -639,10 +766,15 @@ void main(){
     const o = new Mesh(new PlaneGeometry(2, 2), m);
     o.rotation.x = -Math.PI / 2;
     o.position.set(at.x, this.floor(at.x, at.z) + (this.open ? 0.25 : 0.05), at.z);
-    this.spawn(o, 0.5, (k) => {
-      o.scale.setScalar(size * (0.3 + (1 - (1 - k) ** 3) * 2.4));
-      m.uniforms['k'].value = k;
-    });
+    this.spawn(
+      o,
+      0.5,
+      (k) => {
+        o.scale.setScalar(size * (0.6 + (1 - (1 - k) ** 3) * 2.1));
+        m.uniforms['k'].value = k;
+      },
+      INKED,
+    );
   }
   bolt(from: Vector3, to: Vector3, color: string, size = 1, time = 0.16) {
     const o = new Group();
@@ -674,12 +806,17 @@ void main(){
     const g = new CylinderGeometry(0.42, 0.55, 1, 24, 1, true).translate(0, 0.5, 0);
     const o = new Mesh(g, m);
     o.position.set(at.x, this.floor(at.x, at.z), at.z);
-    this.spawn(o, 0.7, (k, dt) => {
-      const w = size * (0.6 + 0.6 * Math.min(1, k * 4)) * (1 - k ** 3 * 0.6);
-      o.scale.set(w, 5.5 * (1 - (1 - Math.min(1, k * 4)) ** 3) + 0.01, w);
-      m.uniforms['k'].value = k * 0.9;
-      m.uniforms['t'].value += dt;
-    });
+    this.spawn(
+      o,
+      0.7,
+      (k, dt) => {
+        const w = size * (0.6 + 0.6 * Math.min(1, k * 4)) * (1 - k ** 3 * 0.6);
+        o.scale.set(w, 5.5 * (1 - (1 - Math.min(1, k * 4)) ** 3) + 0.01, w);
+        m.uniforms['k'].value = k * 0.9;
+        m.uniforms['t'].value += dt;
+      },
+      INKED,
+    );
   }
 
   /** Position on screen in CSS pixels, for floating numbers. */
@@ -701,6 +838,7 @@ void main(){
       mat?.map?.dispose?.();
       mat?.dispose?.();
     });
+    this.kept.forEach((o) => this.free(o));
     this.composer?.dispose();
     this.bloom?.dispose();
     this.renderer.dispose();

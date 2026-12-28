@@ -603,7 +603,22 @@ export class Rig {
   /** Moves the hair out of the way of what covers it. */
   tuck?: (x: number, y: number, z: number) => V3;
 
+  /** While it is on, new rigs only take note of their pieces, to be made little by little. */
+  static patient = false;
+  /** What is still to be done. */
+  private readonly todo?: (() => void)[] = Rig.patient ? [] : undefined;
+  private readonly fresh: [Group, Mesh][] = [];
+
   constructor(readonly skin: Skin) {}
+
+  /** Does what was left, one piece at a time. Nothing shows until the last one is in place. */
+  *toil(): Generator<void> {
+    while (this.todo?.length) {
+      this.todo.shift()!();
+      yield;
+    }
+    for (const [bone, m] of this.fresh.splice(0)) bone.add(m);
+  }
 
   /** Reserves a piece of cloth of w x h px and remembers how to paint it. */
   cloth(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
@@ -650,6 +665,18 @@ export class Rig {
   }
 
   add(bone: string, geo: BufferGeometry, paint: Paint, at: Place = {}, mirror = false) {
+    const { tuck } = this;
+    if (this.todo) this.todo.push(() => this.put(bone, geo, paint, at, mirror, tuck));
+    else this.put(bone, geo, paint, at, mirror, tuck);
+  }
+  private put(
+    bone: string,
+    geo: BufferGeometry,
+    paint: Paint,
+    at: Place,
+    mirror: boolean,
+    tuck: Rig['tuck'],
+  ) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
     if (!g.attributes['normal']) g.computeVertexNormals();
     // Hair uses its own strand coordinates; everything else is textured by position.
@@ -678,9 +705,9 @@ export class Rig {
     if (mirror) m.premultiply(new Matrix4().makeScale(-1, 1, 1));
     g.applyMatrix4(m);
     if (m.determinant() < 0) g = flip(g);
-    if (this.tuck && paint.kind === 'hair') {
+    if (tuck && paint.kind === 'hair') {
       const q = g.attributes['position'];
-      for (let i = 0; i < q.count; i++) q.setXYZ(i, ...this.tuck(q.getX(i), q.getY(i), q.getZ(i)));
+      for (let i = 0; i < q.count; i++) q.setXYZ(i, ...tuck(q.getX(i), q.getY(i), q.getZ(i)));
     }
     const n = g.attributes['position'].count;
     const c = new Color(paint.color);
@@ -735,19 +762,31 @@ export class Rig {
     this.add(bone, geo, paint, at, true);
   }
 
-  bake(): this {
-    this.paint();
-    for (const [bone, list] of this.parts) {
-      const g = mergeGeometries(list);
-      for (const mat of [this.skin.ink, this.skin.fill]) {
-        const mesh = new Mesh(g, mat);
-        mesh.frustumCulled = false;
-        bone.add(mesh);
-      }
-      list.forEach((x) => x.dispose());
+  /** `apart` when it is big enough for some pieces to be out of sight. */
+  bake(apart = false): this {
+    if (!this.todo) {
+      this.paint();
+      for (const bone of [...this.parts.keys()]) this.join(bone, apart);
+      return this;
     }
-    this.parts.clear();
+    this.todo.push(
+      () => this.paint(),
+      () =>
+        this.todo!.unshift(...[...this.parts.keys()].map((bone) => () => this.join(bone, apart))),
+    );
     return this;
+  }
+  private join(bone: Group, apart: boolean) {
+    const list = this.parts.get(bone)!;
+    this.parts.delete(bone);
+    const g = mergeGeometries(list);
+    for (const mat of [this.skin.ink, this.skin.fill]) {
+      const mesh = new Mesh(g, mat);
+      mesh.frustumCulled = apart;
+      if (this.todo) this.fresh.push([bone, mesh]);
+      else bone.add(mesh);
+    }
+    list.forEach((x) => x.dispose());
   }
   dispose() {
     this.root.removeFromParent();

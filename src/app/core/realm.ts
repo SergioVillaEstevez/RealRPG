@@ -13,7 +13,7 @@ export interface At {
   z: number;
 }
 /** Changes when the places of the world move. */
-export const MAP = 3;
+export const MAP = 4;
 /** Nobody gets further than this from the centre. */
 export const EDGE = 692;
 
@@ -57,7 +57,41 @@ export function regionAt(x: number, z: number): Rank {
 }
 
 /* ---------- towns ---------- */
-export type HouseKind = 'casa' | 'hogar' | 'herrero' | 'alquimista' | 'taberna' | 'torre';
+export type HouseKind =
+  | 'casa'
+  | 'hogar'
+  | 'herrero'
+  | 'alquimista'
+  | 'taberna'
+  | 'gremio'
+  | 'torre'
+  | 'templo'
+  | 'molino'
+  | 'mansion'
+  | 'almacen'
+  // Small things in the streets.
+  | 'puesto'
+  | 'pozo'
+  | 'arbol';
+/** Those with somebody at the door. */
+export const OPEN: HouseKind[] = ['hogar', 'herrero', 'alquimista', 'taberna', 'gremio'];
+/** Half the front of each building, half its depth if it is not in proportion, and its height. */
+export const SIZES: Record<HouseKind, [number, number, number]> = {
+  casa: [2.3, 1.95, 5.1],
+  hogar: [2.3, 1.95, 5.1],
+  herrero: [2.8, 2.4, 5.1],
+  alquimista: [2.8, 2.4, 5.1],
+  taberna: [2.8, 2.4, 6.1],
+  gremio: [3.4, 2.6, 7.2],
+  torre: [3.4, 2.9, 26],
+  templo: [3, 3, 13],
+  molino: [2.4, 2.4, 11],
+  mansion: [2.8, 2.4, 7.4],
+  almacen: [3, 2.5, 5.4],
+  puesto: [1.15, 0.7, 2.6],
+  pozo: [0.8, 0.8, 2.4],
+  arbol: [0.75, 0.75, 1],
+};
 export interface House {
   kind: HouseKind;
   x: number;
@@ -73,18 +107,80 @@ export interface Town {
   z: number;
   r: number;
   rank: Rank;
+  /** Radius of each circle of houses. */
+  rings: number[];
   /** Angles of the openings in the wall, one per road. */
   gates: number[];
   houses: House[];
   folk: { x: number; z: number; name: string; lines: string[] }[];
 }
-const PLACES: Pick<Town, 'name' | 'x' | 'z' | 'r' | 'rank'>[] = [
-  { name: 'Ciudad de Albor', x: 0, z: 0, r: 27, rank: 0 },
-  { name: 'Villa Escarcha', x: 66, z: -473, r: 19, rank: 1 },
-  { name: 'Puerta Roja', x: 488, z: -57, r: 19, rank: 2 },
-  { name: 'Último Fuego', x: 136, z: 497, r: 19, rank: 4 },
-  { name: 'Candil', x: -453, z: -110, r: 20, rank: 3 },
-  { name: 'Bastión del Eclipse', x: -321, z: 409, r: 20, rank: 5 },
+type Place = Pick<Town, 'name' | 'x' | 'z' | 'r' | 'rank' | 'rings'> & {
+  /** What stands by the shops, and what lines the outer street. */
+  more: HouseKind[];
+  outer: HouseKind[];
+};
+const PLACES: Place[] = [
+  {
+    ...{ name: 'Ciudad de Albor', x: 0, z: 0, r: 45, rank: 0, rings: [18.4, 37] },
+    more: ['gremio', 'templo'],
+    outer: ['torre', 'mansion', 'casa', 'almacen', 'casa', 'molino', 'mansion', 'casa', 'casa'],
+  },
+  {
+    ...{ name: 'Villa Escarcha', x: 66, z: -473, r: 32, rank: 1, rings: [13.6, 24.6] },
+    more: [],
+    outer: ['casa', 'templo', 'casa', 'mansion', 'almacen', 'casa', 'casa'],
+  },
+  {
+    ...{ name: 'Puerta Roja', x: 488, z: -57, r: 32, rank: 2, rings: [13.6, 24.6] },
+    more: [],
+    outer: ['mansion', 'casa', 'torre', 'casa', 'almacen', 'casa', 'casa'],
+  },
+  {
+    ...{ name: 'Último Fuego', x: 136, z: 497, r: 32, rank: 4, rings: [13.6, 24.6] },
+    more: [],
+    outer: ['casa', 'torre', 'casa', 'almacen', 'mansion', 'casa', 'templo'],
+  },
+  {
+    ...{ name: 'Candil', x: -453, z: -110, r: 32, rank: 3, rings: [13.6, 24.6] },
+    more: [],
+    outer: ['casa', 'casa', 'almacen', 'casa', 'mansion', 'casa', 'molino'],
+  },
+  {
+    ...{ name: 'Bastión del Eclipse', x: -321, z: 409, r: 33, rank: 5, rings: [13.6, 25.4] },
+    more: [],
+    outer: ['torre', 'casa', 'mansion', 'casa', 'templo', 'casa', 'torre', 'casa'],
+  },
+  // Villages. New ones go last: a save keeps the towns it knows by their number.
+  {
+    ...{ name: 'Molinos de Trigal', x: -60, z: 190, r: 23, rank: 0, rings: [15.6] },
+    more: ['molino', 'almacen', 'molino'],
+    outer: [],
+  },
+  {
+    ...{ name: 'Abrigo del Glaciar', x: 270, z: -430, r: 23, rank: 1, rings: [15.6] },
+    more: ['templo', 'almacen'],
+    outer: [],
+  },
+  {
+    ...{ name: 'Mercado del Cobre', x: 560, z: -250, r: 24, rank: 2, rings: [16.4] },
+    more: ['mansion', 'almacen', 'almacen'],
+    outer: [],
+  },
+  {
+    ...{ name: 'Raíz Honda', x: -420, z: 120, r: 23, rank: 3, rings: [15.6] },
+    more: ['molino', 'templo'],
+    outer: [],
+  },
+  {
+    ...{ name: 'Forja Cenicienta', x: 330, z: 470, r: 23, rank: 4, rings: [15.6] },
+    more: ['torre', 'almacen'],
+    outer: [],
+  },
+  {
+    ...{ name: 'Santuario del Velo', x: -520, z: 300, r: 23, rank: 5, rings: [15.6] },
+    more: ['templo', 'torre'],
+    outer: [],
+  },
 ];
 /** Roads wander a little. The way to the last town starts in the one before. */
 const ROADS: At[][] = [
@@ -93,6 +189,12 @@ const ROADS: At[][] = [
   [PLACES[0], PLACES[3]],
   [PLACES[0], PLACES[4]],
   [PLACES[3], PLACES[5]],
+  [PLACES[0], PLACES[6]],
+  [PLACES[1], PLACES[7]],
+  [PLACES[2], PLACES[8]],
+  [PLACES[4], PLACES[9]],
+  [PLACES[3], PLACES[10]],
+  [PLACES[5], PLACES[11]],
 ].map(([a, b], n) => {
   const [dx, dz] = [b.x - a.x, b.z - a.z];
   const l = Math.hypot(dx, dz);
@@ -208,6 +310,66 @@ const FOLK: { name: string; lines: string[] }[][] = [
       ],
     },
   ],
+  [
+    {
+      name: 'Molinera Jimena',
+      lines: ['Si las aspas giran deprisa, viene lluvia. Si se paran, viene otra cosa.'],
+    },
+    {
+      name: 'Aprendiz Lucho',
+      lines: ['Conté los sacos tres veces. Falta uno, y las huellas son de jabalí. De uno grande.'],
+    },
+  ],
+  [
+    {
+      name: 'Guía Sorel',
+      lines: ['El hielo cruje antes de romperse. Si no cruje, es que hay algo debajo escuchando.'],
+    },
+    {
+      name: 'Abuela Bruma',
+      lines: ['Este fuego lleva encendido desde antes de las brechas. Siéntate, que no muerde.'],
+    },
+  ],
+  [
+    {
+      name: 'Regatera Samira',
+      lines: ['Todo se vende y todo se compra. Menos la sombra: esa, guárdatela bien.'],
+    },
+    {
+      name: 'Curtidor Rasil',
+      lines: ['Un minotauro no embiste recto. Rueda hacia su lado malo, el del cuerno roto.'],
+    },
+  ],
+  [
+    {
+      name: 'Raicera Nuna',
+      lines: ['Los árboles de aquí caminan, pero despacio. Lo malo es que nunca se cansan.'],
+    },
+    {
+      name: 'Farolero Edu',
+      lines: ['Si ves una luz verde en el agua, no es mía. Las mías son amarillas.'],
+    },
+  ],
+  [
+    {
+      name: 'Fundidora Brasa',
+      lines: ['Aquí no hace falta carbón: el suelo ya pone el fuego. Nosotros, los golpes.'],
+    },
+    {
+      name: 'Veterano Cinco',
+      lines: ['Me llaman así por los dedos que me quedan. El dragón se llevó los otros.'],
+    },
+  ],
+  [
+    {
+      name: 'Hermano Velo',
+      lines: ['Rezamos para que el cielo aguante. De momento, funciona.'],
+    },
+    {
+      name: 'Niña Eco',
+      lines: ['La voz del Páramo sabe mi nombre. Yo también sé el suyo, pero no lo digo.'],
+    },
+  ],
 ];
 
 export const TOWNS: Town[] = PLACES.map((p, n) => {
@@ -224,33 +386,44 @@ export const TOWNS: Town[] = PLACES.map((p, n) => {
   );
   // Small towns get a second way out, on the far side.
   if (gates.length === 1) gates.push(gates[0] + Math.PI);
-  const ring = p.r * 0.68;
-  const slots = Math.floor((Math.PI * 2 * ring) / 8.2);
-  const free = Array.from({ length: slots }, (_, i) => (i / slots) * Math.PI * 2 + 0.2).filter(
-    (a) => gates.every((g) => apart(a, g) * ring > 5.4),
-  );
-  const kinds: HouseKind[] = ['herrero', 'taberna', 'alquimista'];
-  if (!n) kinds.push('torre');
-  const houses = free.map((a, i): House => {
+  const houses: House[] = [];
+  const add = (kind: HouseKind, a: number, ring: number, face = a + Math.PI) => {
+    const [w, d] = SIZES[kind];
+    houses.push({ kind, x: p.x + Math.sin(a) * ring, z: p.z + Math.cos(a) * ring, w, d, face });
+  };
+  /** Angles with room for a house, away from the gates. */
+  const row = (ring: number, wide: number) => {
+    const slots = Math.floor((Math.PI * 2 * ring) / wide);
+    return Array.from({ length: slots }, (_, i) => (i / slots) * Math.PI * 2 + 0.2).filter((a) =>
+      gates.every((g) => apart(a, g) * ring > 5.6),
+    );
+  };
+  const kinds: HouseKind[] = ['herrero', 'taberna', 'alquimista', ...p.more];
+  const free = row(p.rings[0], 8.2);
+  free.forEach((a, i) => {
     // Shops spread around the square instead of standing in a row.
     const k = Math.floor((i * kinds.length) / free.length);
     const first = Math.ceil((k * free.length) / kinds.length) === i;
-    const kind = first ? kinds[k] : 'casa';
-    const big = kind === 'torre' ? 3.4 : kind === 'casa' ? 2.3 : 2.8;
-    return {
-      kind,
-      x: p.x + Math.sin(a) * ring,
-      z: p.z + Math.cos(a) * ring,
-      w: big,
-      d: big * 0.85,
-      face: a + Math.PI,
-    };
+    add(first ? kinds[k] : 'casa', a, p.rings[0]);
   });
+  if (p.rings[1]) {
+    row(p.rings[1], 7.5).forEach((a, i) => add(p.outer[i % p.outer.length], a, p.rings[1]));
+    // Stalls, trees and wells down the middle of the street between both rows.
+    const mid = (p.rings[0] + p.rings[1]) / 2 + 0.2;
+    const small: HouseKind[] = ['puesto', 'arbol', 'pozo', 'arbol', 'puesto', 'arbol'];
+    row(mid, n ? 9.5 : 6.4).forEach((a, i) =>
+      add(small[i % small.length], a, mid, a + (i % 2 ? Math.PI : 0)),
+    );
+  } else
+    row(p.rings[0] * 0.55, 7.4).forEach((a, i) =>
+      add(i % 2 ? 'arbol' : 'puesto', a + 0.2, p.rings[0] * 0.6),
+    );
   // One of the capital is for sale.
   const own = n ? undefined : houses.find((h) => h.kind === 'casa');
   if (own) own.kind = 'hogar';
+  const { name, x, z, r, rank, rings } = p;
   return {
-    ...p,
+    ...{ name, x, z, r, rank, rings },
     gates,
     houses,
     folk: FOLK[n].map((f, i) => {

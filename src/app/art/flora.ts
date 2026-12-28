@@ -1041,7 +1041,8 @@ export class Garden {
     const groups = new Map<string, typeof list>();
     // Those at hand go first: only they carry a line.
     const far = (p: (typeof list)[number]) => Math.hypot(p.x - this.me.x, p.z - this.me.y);
-    list.sort((a, b) => far(a) - far(b));
+    const gap = new Map(list.map((p) => [p, far(p)]));
+    list.sort((a, b) => gap.get(a)! - gap.get(b)!);
     for (const p of list) {
       const g = groups.get(p.bed);
       if (g) g.push(p);

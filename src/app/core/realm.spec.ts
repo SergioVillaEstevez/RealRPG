@@ -70,6 +70,12 @@ describe('virtual world', () => {
       for (const k of ['herrero', 'alquimista', 'taberna'])
         expect(t.houses.filter((h) => h.kind === k).length).toBe(1);
       t.houses.forEach((h) => expect(can(doorOf(h), 1.5)).toBe(true));
+      // Every building stands on its own ground, inside the wall.
+      t.houses.forEach((a, i) => {
+        expect(Math.hypot(a.x - t.x, a.z - t.z) + a.d).toBeLessThan(t.r - 1);
+        for (const b of t.houses.slice(i + 1))
+          expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(a.d + b.d + 0.3);
+      });
       t.folk.forEach((f) => expect(can(f, 1.9)).toBe(true));
     }
     UNIQUES.forEach((u) => {

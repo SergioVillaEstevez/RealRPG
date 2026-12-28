@@ -36,7 +36,8 @@ import {
   heightAt,
   heights,
   Prop,
-  propsNear,
+  CELL,
+  propIn,
   regionAt,
   Rift,
   roadGap,
@@ -44,6 +45,7 @@ import {
   SIDE,
   Site,
   siteKey,
+  SIZES,
   sites,
   Source,
   SPAN,
@@ -64,7 +66,8 @@ import { Meadow } from './meadow';
 import { level, QUALITY } from './quality';
 import { casts, SHADE, SHADE_GLSL, Shade, SUN } from './shade';
 import { paint, sigil, Stage } from './stage';
-import { buildTown, pavement, SIGNS, STYLES } from './town';
+import { patiently, Toil } from './toil';
+import { buildTown, grindStones, pavement, SIGNS, STYLES } from './town';
 
 export { LANDS } from './lands';
 
@@ -293,9 +296,11 @@ export class RealmWorld {
   private readonly sky: Sky;
   private readonly garden: Garden;
   private readonly land = new Map<number, { m: Mesh; x: number; z: number }>();
-  private readonly towns: { rig?: Rig; signs: Sprite[]; seal?: Mesh }[] = TOWNS.map(() => ({
-    signs: [],
-  }));
+  private readonly towns: { rig?: Rig; signs: Sprite[]; seal?: Mesh; up?: boolean }[] = TOWNS.map(
+    () => ({
+      signs: [],
+    }),
+  );
   private readonly rifts = new Map<string, Group>();
   private readonly swirl: ShaderMaterial[] = [];
   private readonly water: Mesh<PlaneGeometry, MeshBasicMaterial>;
@@ -316,6 +321,8 @@ export class RealmWorld {
   private readonly spots = sites().map((s) => ({ s, rig: undefined as Rig | undefined }));
   /** Crystals over the stones of the ruins, by ruin and stone. */
   private readonly gems = new Map<string, Mesh<OctahedronGeometry, MeshBasicMaterial>>();
+  /** What is being made at the moment, a little in each frame. */
+  readonly toil = new Toil();
   private readonly names: { s: Sprite; at: At }[] = [];
   private litter: { x: number; z: number; bed: string; seed: number; key: string }[] = [];
   private readonly pool = new Color(LANDS[0].water);
@@ -328,6 +335,7 @@ export class RealmWorld {
     this.sky = new Sky(stage, regionAt(at.x, at.z), 0.0125);
     this.garden = new Garden(stage, this.sky.haze);
     this.ground();
+    grindStones();
     this.lay(at, 999);
     const map = paint(256, (g) => {
       g.fillStyle = '#dcdcdc';
@@ -795,8 +803,10 @@ void main(){
     return g;
   }
 
-  /** `at` is the hunter; `build` allows one heavy thing to be made in this frame. */
-  update(dt: number, at: At, build: boolean) {
+  /** `at` is the hunter; `ms`, the time that may go in making heavy things in this frame. */
+  update(dt: number, at: At, ms: number) {
+    // One at a time: the next one waits for its turn.
+    let build = ms > 0 && !this.toil.busy;
     this.time += dt;
     this.work(dt);
     const rank = regionAt(at.x, at.z);
@@ -841,48 +851,27 @@ void main(){
       Math.hypot(at.x - this.planted.x, at.z - this.planted.z) > 3 ||
       apart(way, this.way) > 0.3
     ) {
-      this.planted = { ...at };
-      this.way = way;
-      this.garden.plant([
-        ...propsNear(at, q.sight + 3)
-          .flatMap((p) => {
-            // Bushes are too small to be seen from afar.
-            const far = Math.hypot(p.x - at.x, p.z - at.z);
-            if (p.kind === 'mata' && far > Math.min(90, q.sight)) return [];
-            // While one shape gives way to the other, both are there.
-            return [false, true]
-              .filter((x) => (x ? far > q.detail - 9 : far < q.detail + 4))
-              .map((x) => ({ ...p, x: p.x, far: x }));
-          })
-          .filter((p) => seen(p) && (GONE.has(p.key) || !this.held.some((h) => h.key === p.key)))
-          .map((p) => ({
-            ...p,
-            y: heightAt(p.x, p.z) - 0.06,
-            bed: !GONE.has(p.key)
-              ? rowOf(p, p.far)
-              : stuffOf(p) === 'madera'
-                ? 'x:tocon'
-                : 'x:cascote',
-          })),
-        ...this.litter
-          .filter((l) => !this.held.some((h) => h.key === l.key))
-          .map((l) => ({
-            ...l,
-            y: l.bed === 'x:pesca' ? WATER + 0.05 : heightAt(l.x, l.z),
-            size: 1,
-            turn: l.seed % 6,
-          })),
-      ]);
+      // Something cut down has to go at once; the rest can take its time.
+      const now = this.planted.x > 1e8;
+      if (now || !this.sowing) {
+        this.sowing = this.sow({ ...at }, seen);
+        this.planted = { ...at };
+        this.way = way;
+      }
+      if (now) while (!this.sowing!.next().done);
+      if (now) this.sowing = undefined;
     }
+    const end = performance.now() + 2;
+    while (this.sowing && performance.now() < end)
+      if (this.sowing.next().done) this.sowing = undefined;
     // Nothing appears at once: it comes out of the haze dot by dot.
     const edge = q.land - 12;
     for (const p of this.spots) {
       const far = Math.hypot(p.s.x - at.x, p.s.z - at.z);
       if (!p.rig && build && far < edge) {
-        p.rig = this.erect(p.s);
-        p.rig.skin.u.uFade.value = 0;
-        casts(p.rig.root, p.rig.skin.ink);
-        p.rig.skin.u.uShade.value = 0.5;
+        const rig = (p.rig = patiently(() => this.erect(p.s)));
+        this.toil.add(this.finish(rig));
+        rig.skin.u.uShade.value = 0.5;
         build = false;
       }
       if (!p.rig) continue;
@@ -893,11 +882,10 @@ void main(){
     for (const p of this.tents) {
       const far = Math.hypot(p.c.x - at.x, p.c.z - at.z);
       if (!p.rig && build && far < edge) {
-        p.rig = buildCamp(p.c, this.sky.haze);
-        p.rig.skin.u.uFade.value = 0;
-        casts(p.rig.root, p.rig.skin.ink);
-        p.rig.skin.u.uShade.value = 0.6;
-        this.stage.scene.add(p.rig.root);
+        const rig = (p.rig = patiently(() => buildCamp(p.c, this.sky.haze)));
+        this.toil.add(this.finish(rig));
+        rig.skin.u.uShade.value = 0.6;
+        this.stage.scene.add(rig.root);
         build = false;
       } else if (p.rig && far > edge + 60) {
         p.rig.dispose();
@@ -920,9 +908,16 @@ void main(){
     TOWNS.forEach((t, i) => {
       const s = this.towns[i];
       const far = Math.hypot(t.x - at.x, t.z - at.z);
-      if (!s.rig && build && far < edge) this.raise(i);
-      if (!s.rig) return;
-      this.reveal(s.rig, far, edge, dt);
+      if (!s.rig && build && far < edge + t.r) {
+        this.toil.add(this.raise(i));
+        build = false;
+      }
+      // Whoever arrives by crystal has to find it there.
+      if (far < t.r + 12 && !s.up) ms = 1e4;
+      if (!s.rig || !s.up) return;
+      this.reveal(s.rig, far - t.r * 0.7, edge, dt);
+      for (const k in s.rig.bones)
+        if (k.startsWith('sail')) s.rig.bones[k].rotation.z = -this.time * 0.55 * WIND.value.y;
       s.rig.skin.u.uTime.value = this.time;
       s.rig.skin.u.uHole.value = eye;
       s.seal!.rotation.z = this.time * 0.25;
@@ -931,6 +926,7 @@ void main(){
         x.material.opacity = Math.min(1, (45 - far) / 8);
       });
     });
+    if (ms) this.toil.run(ms);
   }
   private reveal(rig: Rig, far: number, edge: number, dt: number) {
     const u = rig.skin.u.uFade;
@@ -938,17 +934,70 @@ void main(){
     const want = Math.max(0, Math.min(1, (edge + 6 - far) / 14));
     u.value = far < 30 ? 1 : Math.min(want, u.value + dt * 1.4);
   }
-  private raise(i: number) {
+  private sowing?: Generator<void>;
+  /** Looks over the land by strips, and then plants what is to be seen. */
+  private *sow(at: At, seen: (p: At) => boolean): Generator<void> {
+    const q = QUALITY[level()];
+    const reach = q.sight + 3;
+    const held = new Set(this.held.map((h) => h.key));
+    const list: Parameters<Garden['plant']>[0] = [];
+    const N = Math.ceil((reach * 2) / CELL);
+    for (let a = 0; a <= N; a++) {
+      const i = Math.floor((at.x - reach) / CELL) + a;
+      for (let j = Math.floor((at.z - reach) / CELL); j <= (at.z + reach) / CELL; j++) {
+        // Where nobody looks nothing is needed.
+        const spot = { x: (i + 0.5) * CELL, z: (j + 0.5) * CELL };
+        const gap = Math.hypot(spot.x - at.x, spot.z - at.z);
+        if (gap > reach + CELL || (gap > 20 && !seen(spot))) continue;
+        const p = propIn(i, j);
+        if (!p) continue;
+        const far = Math.hypot(p.x - at.x, p.z - at.z);
+        // Bushes are too small to be seen from afar.
+        if (far > reach || (p.kind === 'mata' && far > Math.min(90, q.sight))) continue;
+        const gone = GONE.has(p.key);
+        if (!gone && held.has(p.key)) continue;
+        const it = { ...p, y: heightAt(p.x, p.z) - 0.06 };
+        const stump = stuffOf(p) === 'madera' ? 'x:tocon' : 'x:cascote';
+        // While one shape gives way to the other, both are there.
+        if (far < q.detail + 4) list.push({ ...it, bed: gone ? stump : rowOf(p, false) });
+        if (far > q.detail - 9) list.push({ ...it, bed: gone ? stump : rowOf(p, true) });
+      }
+      if (a % 4 === 3) yield;
+    }
+    for (const l of this.litter)
+      if (!held.has(l.key))
+        list.push({
+          ...l,
+          y: l.bed === 'x:pesca' ? WATER + 0.05 : heightAt(l.x, l.z),
+          size: 1,
+          turn: l.seed % 6,
+        });
+    yield;
+    this.garden.plant(list);
+  }
+  /** Works on something until it can be seen. */
+  *finish(rig: Rig): Generator<void> {
+    rig.skin.u.uFade.value = 0;
+    yield* rig.toil();
+    casts(rig.root, rig.skin.ink);
+    rig.skin.u.uFade.value = 0;
+  }
+  private *raise(i: number): Generator<void> {
     const t = TOWNS[i];
     const style = STYLES[i];
     const s = this.towns[i];
-    s.rig = buildTown(t, style, this.sky.haze);
-    casts(s.rig.root, s.rig.skin.ink);
-    s.rig.skin.u.uShade.value = 0.5;
-    s.rig.root.position.set(t.x, 0, t.z);
-    this.stage.scene.add(s.rig.root);
-    s.rig.skin.u.uFade.value = 0;
-    const square = pavement(t, style, (map) => soilOf(map, this.sky.haze));
+    const { rig, work } = buildTown(t, style, this.sky.haze);
+    s.rig = rig;
+    rig.skin.u.uShade.value = 0.5;
+    rig.root.position.set(t.x, 0, t.z);
+    yield* work();
+    const square = new Group();
+    square.position.set(t.x, 0, t.z);
+    yield* pavement(t, style, (map) => soilOf(map, this.sky.haze), square);
+    casts(rig.root, rig.skin.ink);
+    rig.skin.u.uFade.value = 0;
+    s.up = true;
+    this.stage.scene.add(rig.root);
     s.seal = new Mesh(
       new PlaneGeometry(7, 7),
       new MeshBasicMaterial({
@@ -966,7 +1015,7 @@ void main(){
       const sign = SIGNS[h.kind];
       if (!sign) continue;
       const l = label(...sign);
-      l.position.set(h.x, h.kind === 'taberna' ? 6.6 : 5.6, h.z);
+      l.position.set(h.x, SIZES[h.kind][2] + 0.6, h.z);
       this.stage.scene.add(l);
       s.signs.push(l);
     }

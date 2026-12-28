@@ -13,8 +13,8 @@ import {
   Vector3,
 } from 'three';
 import { ElementId, ELEMENTS } from '../core/elements';
-import { blaze, column } from './fx';
-import { debris, fangs } from './spells';
+import { blaze, column, DRAWING } from './fx';
+import { debris, fangs, hull } from './spells';
 import { Stage } from './stage';
 
 const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
@@ -54,13 +54,14 @@ export function lightning(
     g.setIndex(idx);
     return g;
   };
-  const [glow, core] = [make(), make()];
-  const [a, b] = [ink(color), ink('#ffffff')];
-  a.color.multiplyScalar(1.1);
-  b.color.multiplyScalar(1.1);
-  const o = new Group().add(new Mesh(glow, a), new Mesh(core, b));
-  o.children.forEach((c) => ((c as Mesh).frustumCulled = false));
-  o.children[1].renderOrder = 1;
+  // Line of ink, colour, and a heart of paper.
+  const [edge, glow, core] = [make(), make(), make()];
+  const [z, a, b] = [ink('#0b0714'), ink(color), ink('#fffbea')];
+  const o = new Group().add(new Mesh(edge, z), new Mesh(glow, a), new Mesh(core, b));
+  o.children.forEach((c, i) => {
+    (c as Mesh).frustumCulled = false;
+    c.renderOrder = 1 + i;
+  });
   const far = from.distanceTo(to);
   const [eye, side, p] = [V(), V(), V()];
   const lay = (l: number, pts: Vector3[], w: number) => {
@@ -70,10 +71,15 @@ export function lightning(
         .subVectors(pts[Math.min(N - 1, i + 1)], pts[Math.max(0, i - 1)])
         .cross(eye)
         .normalize();
-      const k = w * (l ? 1 - i / (N - 1) : 0.55 + 0.45 * Math.sin((i / (N - 1)) * Math.PI));
+      // The hand presses more in some corners than in others.
+      const k =
+        w *
+        (0.65 + Math.random() * 0.7) *
+        (l ? 1 - i / (N - 1) : 0.55 + 0.45 * Math.sin((i / (N - 1)) * Math.PI));
       for (const [g, m] of [
+        [edge, 1.75],
         [glow, 1],
-        [core, 0.42],
+        [core, 0.45],
       ] as const)
         for (const e of [0, 1])
           p.copy(q)
@@ -100,15 +106,15 @@ export function lightning(
         .add(V(rand(far * 0.6), -far * 0.12 + rand(far * 0.3), rand(far * 0.6)));
       lay(f + 1, way(at, out, far * 0.1), 0.05 * size);
     }
-    for (const g of [glow, core]) g.attributes['position'].needsUpdate = true;
+    for (const g of [edge, glow, core]) g.attributes['position'].needsUpdate = true;
   };
   let seen = -1;
   s.spawn(o, life, (k) => {
-    const n = Math.floor(k * 5);
+    const n = Math.floor((k * life) / DRAWING);
     if (n !== seen) draw();
     seen = n;
     // Goes out for a moment between one line and the next.
-    a.opacity = b.opacity = k > 0.75 ? (1 - k) * 4 : n % 2 && (k * 5) % 1 > 0.7 ? 0.2 : 1;
+    z.opacity = a.opacity = b.opacity = k > 0.85 ? 0 : 1;
   });
 }
 
@@ -122,14 +128,19 @@ export function flames(s: Stage, base: Vector3, color: string, size: number, lif
     const r = n > 1 ? size * 0.34 : 0;
     o.position.set(base.x + Math.cos(a) * r, low - 0.05, base.z + Math.sin(a) * r);
     const tall = size * (1.5 + (i % 2) * 0.5);
-    s.spawn(o, life * (0.8 + i * 0.12), (k, dt) => {
-      const e = s.camera.position;
-      o.rotation.y = Math.atan2(e.x - o.position.x, e.z - o.position.z);
-      const up = 1 - (1 - Math.min(1, k * 5)) ** 3;
-      o.scale.set(size * 1.15, tall * up + 0.01, 1);
-      m.uniforms['k'].value = Math.max(0, k - 0.25) / 0.75;
-      m.uniforms['t'].value += dt;
-    });
+    s.spawn(
+      o,
+      life * (0.8 + i * 0.12),
+      (k, dt) => {
+        const e = s.camera.position;
+        o.rotation.y = Math.atan2(e.x - o.position.x, e.z - o.position.z);
+        const up = 1 - (1 - Math.min(1, k * 5)) ** 3;
+        o.scale.set(size * 1.15, tall * up + 0.01, 1);
+        m.uniforms['k'].value = Math.max(0, k - 0.25) / 0.75;
+        m.uniforms['t'].value += dt;
+      },
+      { hold: DRAWING },
+    );
   }
 }
 
@@ -138,13 +149,19 @@ export function geyser(s: Stage, base: Vector3, color: string, size: number, tal
   const m = column(color);
   const o = new Mesh(new CylinderGeometry(0.75, 1, 1, 26, 1, true).translate(0, 0.5, 0), m);
   o.position.set(base.x, s.floor(base.x, base.z) - 0.05, base.z);
-  s.spawn(o, life, (k, dt) => {
-    const up = 1 - (1 - Math.min(1, k * 5)) ** 3;
-    const w = size * (0.45 + 0.55 * up) * (1 - k ** 3 * 0.5);
-    o.scale.set(w, tall * up + 0.01, w);
-    m.uniforms['k'].value = Math.max(0, k - 0.2) / 0.8;
-    m.uniforms['t'].value += dt;
-  });
+  s.dust(base, color, size * 1.2, 5);
+  s.spawn(
+    o,
+    life,
+    (k, dt) => {
+      const up = 1 - (1 - Math.min(1, k * 5)) ** 3;
+      const w = size * (0.45 + 0.55 * up) * (1 - k ** 3 * 0.5);
+      o.scale.set(w, tall * up + 0.01, w);
+      m.uniforms['k'].value = Math.max(0, k - 0.2) / 0.8;
+      m.uniforms['t'].value += dt;
+    },
+    { hold: DRAWING },
+  );
 }
 
 /** Bubbles that swell, climb and burst. */
@@ -158,7 +175,8 @@ function bubbles(s: Stage, at: Vector3, color: string, n: number, size: number) 
     late: Math.random() * 0.4,
   }));
   const t = new Matrix4();
-  s.spawn(o, 0.95, (k) => {
+  const g = new Group().add(hull(o, 1.22), o);
+  s.spawn(g, 0.95, (k) => {
     all.forEach((b, i) => {
       const q = Math.max(0, Math.min(1, (k - b.late) / 0.6));
       const r = q < 1 ? b.r * Math.min(1, q * 3) * (1 + q * 0.5) : 0.0001;
@@ -177,11 +195,11 @@ export function claws(s: Stage, at: Vector3, color: string, size: number, angle 
   );
   for (const i of [-1, 0, 1])
     s.gash(
-      at.clone().addScaledVector(side, i * 0.24 * size),
+      at.clone().addScaledVector(side, i * 0.26 * size),
       color,
-      size * (i ? 1.5 : 1.9),
+      size * (i ? 1.7 : 2.2),
       angle + i * 0.07,
-      0.3,
+      0.34,
     );
 }
 
@@ -195,19 +213,23 @@ export function elemental(s: Stage, id: ElementId, at: Vector3, base: Vector3, s
       for (let i = 0; i < 2; i++)
         lightning(s, at, at.clone().add(V(rand(3), rand(2), rand(3))), color, 0.7, 0.24);
       s.shockwave(base, color, 0.9 * size);
+      s.puff(low, color, 0.7 * size, 0.5);
       s.impact(at, color, 1.5 * size);
       s.shake = Math.max(s.shake, 0.4);
       break;
     case 'hielo':
       fangs(s, base, color, 8, 0.95 * size, 0.9, true);
       debris(s, at, '#dff8ff', 14, 1.1, 0.075, true);
+      s.puff(at, '#bfeeff', 0.8 * size, 0.55);
       s.shockwave(base, color, 1.1 * size);
       break;
     case 'fuego':
+      s.puff(at, color, 1.05 * size, 0.62, 1);
       flames(s, base, color, 1.25 * size, 0.85);
       debris(s, at, '#ffb347', 8, 0.9, 0.05, true);
       break;
     case 'veneno':
+      s.puff(at, color, 0.85 * size, 0.75);
       bubbles(s, at, color, 16, size);
       s.burst(at, color, 10, 0.7);
       break;
@@ -217,6 +239,7 @@ export function elemental(s: Stage, id: ElementId, at: Vector3, base: Vector3, s
       break;
     case 'sombra':
       for (let i = 0; i < 3; i++) s.slash(at, color, (1.1 + i * 0.25) * size, i * 2.1);
+      s.puff(at, '#3a1d63', 0.9 * size, 0.6);
       s.gather(at, color, 20, 1.2);
   }
 }
@@ -227,7 +250,10 @@ export function finisher(s: Stage, at: Vector3, base: Vector3, color: string, si
   s.gash(at, color, 5 * size, 0.6, 0.42);
   s.impact(at, color, 2.6 * size);
   s.shockwave(base, color, 1.3 * size);
-  s.burst(at, color, 26, 1.6);
+  s.dust(base, color, 1.25 * size);
+  s.puff(at, color, 1.15 * size, 0.55);
+  s.burst(at, color, 22, 1.6);
+  debris(s, at, color, 9, 1.1, 0.075, true);
   s.punch(at, color, { smear: 0.7, lines: 0.75 });
   s.shake = Math.max(s.shake, 0.55);
 }

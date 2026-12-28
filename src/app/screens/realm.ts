@@ -18,6 +18,7 @@ import { TONE } from '../art/kit';
 import { LANDS } from '../art/lands';
 import { FEET } from '../art/meadow';
 import { level, Pulse, QUALITY } from '../art/quality';
+import { patiently, Toil } from '../art/toil';
 import { casts } from '../art/shade';
 import { buildMonster } from '../art/monsters';
 import { chartOf, label, RealmWorld, SYMBOLS } from '../art/realm-world';
@@ -60,6 +61,7 @@ import {
   heightAt,
   LAND,
   House,
+  OPEN,
   pages,
   plaza,
   Prop,
@@ -75,6 +77,7 @@ import {
   roamers,
   Site,
   siteKey,
+  SIZES,
   sites,
   Source,
   sources,
@@ -605,6 +608,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   /** Smoothed distance and width of the view. */
   private lens = { far: 6, fov: 48 };
   private wings?: Wings;
+  /** Monsters and people being made: they go before houses and camps. */
+  private readonly brood = new Toil();
   private readonly pulse = new Pulse();
   private beatAt = 0;
   private spot = '';
@@ -724,7 +729,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const dt = this.tempo(real);
     const now = performance.now();
     // The first seconds, while everything is being built, do not count.
-    if (this.frames > 150 && this.pulse.beat(now - this.beatAt)) this.world.tune();
+    if (this.frames > 150) {
+      const less = this.pulse.beat(now - this.beatAt);
+      if (less === 'nivel') this.world.tune();
+      if (less) this.stage.sharpness(QUALITY[level()].pixels * this.pulse.share);
+    }
     this.beatAt = now;
     if (this.frames++ === 3) this.veil.set(false);
     const busy = this.busy();
@@ -767,7 +776,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       c.halo.scale.setScalar(seen.value);
     }
     this.hero.update(dt);
-    this.world.update(dt, this.at, this.frames > 1 && !made);
+    // Everything at once behind the curtain; later, a few milliseconds in each frame.
+    const spare = this.frames < 5 ? 1e4 : this.brood.busy || made ? 1.2 : 3.5;
+    this.brood.run(this.frames < 5 ? 1e4 : 2.6);
+    this.world.update(dt, this.at, this.frames < 2 ? 0 : spare);
     this.pose(1 - Math.exp(-real * 9));
     this.stage.camera.lookAt(this.stage.look);
     this.stage.camera.updateMatrixWorld();
@@ -900,15 +912,17 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     }
     return t.houses.some((h) => {
       const [ox, oz] = [p.x - h.x, p.z - h.z];
-      if (h.kind === 'torre') return Math.hypot(ox, oz) < 3.6 && p.y < 26;
+      const tall = SIZES[h.kind][2];
+      if (p.y > tall + 0.3 || Math.abs(ox) > 6 || Math.abs(oz) > 6) return false;
+      if (h.kind === 'torre' || h.kind === 'molino') return Math.hypot(ox, oz) < h.w + 0.2;
       const [c, s] = [Math.cos(h.face), Math.sin(h.face)];
       const [ax, az] = [Math.abs(ox * c - oz * s), ox * s + oz * c];
-      const tall = h.kind === 'taberna' ? 3.5 : 2.5;
+      // Stalls and the like are small: only the camera inside them is a bother.
+      if (h.w < 1.5) return ax < h.w && Math.abs(az) < h.d;
       // At the door of a shop the awning is overhead, and does not count.
       const under = Math.hypot(this.at.x - doorOf(h).x, this.at.z - doorOf(h).z) < 2.2;
-      if (p.y > tall + 2.6) return false;
-      if (p.y > tall - 0.3) return ax < h.w * 1.22 + 0.2 && Math.abs(az) < h.d * 1.3 + 0.2;
-      const porch = h.kind !== 'casa' && p.y > 1.8 && !under ? 1.25 : 0.12;
+      if (p.y > tall - 2.9) return ax < h.w * 1.22 + 0.2 && Math.abs(az) < h.d * 1.3 + 0.2;
+      const porch = OPEN.includes(h.kind) && p.y > 1.8 && !under ? 1.25 : 0.12;
       return ax < h.w * 1.04 + 0.12 && az > -h.d * 1.04 - 0.12 && az < h.d + porch;
     });
   }
@@ -1175,14 +1189,17 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   /** Builds at most one figure. True when it did. */
   private raise(): boolean {
     if (this.call()) return true;
+    // The last one is still being made.
+    if (this.brood.busy) return false;
     const who = this.people.find((p) => !p.actor && this.gap(p) < NEAR() * 0.85);
     if (who) {
       const rng = new Rng(who.name.length * 977 + who.name.charCodeAt(0));
       const h = randomHunter(rng, 12 + (who.rank ?? TOWNS[who.town].rank) * 7);
-      const a = (who.actor = buildHunter(h.hero, h.equip));
+      const a = (who.actor = patiently(() => buildHunter(h.hero, h.equip)));
       a.rig.skin.outdoors(this.world.haze);
       a.rig.skin.u.uFade.value = 0;
       this.settle(a, 1.5);
+      this.brood.add(this.world.finish(a.rig));
       a.root.position.set(who.x, who.town < 0 ? heightAt(who.x, who.z) : 0.04, who.z);
       const tag = (who.tag = label(who.name, '#ffffff', 0.62));
       tag.position.y = 2.25;
@@ -1198,11 +1215,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const lord = this.lord(need.g);
     const pool = this.spare.get(need.g.monster + (lord ? '*' : ''));
     const old = pool?.pop();
-    const a = old ?? buildMonster(need.g.monster, lord);
+    const a = old ?? patiently(() => buildMonster(need.g.monster, lord));
     a.rig.skin.outdoors(this.world.haze);
     a.rig.skin.u.uFade.value = 0;
     if (!old) {
       this.settle(a, lord ? 3 : 1.9);
+      this.brood.add(this.world.finish(a.rig));
       this.stage.scene.add(a.root);
     }
     const huge = unique && UNIQUES[need.g.unique!].huge;
@@ -1326,9 +1344,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     else if (town < 0) act = this.reach();
     else if (town >= 0) {
       const who = this.people.find((p) => p.town === town && by(p, 2.1));
-      const house = TOWNS[town].houses.find(
-        (h) => h.kind !== 'casa' && h.kind !== 'torre' && by(doorOf(h), 1.7),
-      );
+      const house = TOWNS[town].houses.find((h) => OPEN.includes(h.kind) && by(doorOf(h), 1.7));
       if (who) act = { kind: 'hablar', who };
       else if (house) act = { kind: 'tienda', house, town };
       else if (by(TOWNS[town], 3.4)) act = { kind: 'cristal' };
@@ -1589,6 +1605,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         this.keep();
         if (a.house.kind === 'hogar') {
           void this.router.navigateByUrl('/casa');
+          break;
+        }
+        if (a.house.kind === 'gremio') {
+          this.show('diario');
           break;
         }
         const t = TOWNS[a.town];

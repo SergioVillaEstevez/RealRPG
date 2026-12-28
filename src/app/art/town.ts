@@ -13,47 +13,96 @@ import {
   Quaternion,
   RingGeometry,
   ShaderMaterial,
+  SphereGeometry,
   TorusGeometry,
 } from 'three';
-import { House, Town } from '../core/realm';
+import { House, OPEN, Town } from '../core/realm';
 import { Rng } from '../core/rng';
 import { ball } from './flora';
 import { facet, loft, Paint, Rig, Skin, spike, Tile, V3 } from './kit';
+import { patiently } from './toil';
 import { cobbles, PLASTER, SLATE, slabs, STONE, tiles, WOOD } from './tiles';
 
 /** Colours of each town. `trim` is that of shutters, doors and banners. */
-export const STYLES = [
+interface Style {
+  wall: string;
+  beam: string;
+  roof: string;
+  stone: string;
+  lamp: string;
+  trim: string[];
+  /** How roofs are made there, and the colour of the leaves. */
+  form: 'tejado' | 'nieve' | 'terraza' | 'aguja' | 'seta';
+  leaf: string;
+}
+export const STYLES: Style[] = [
   {
     ...{ wall: '#f6ebd4', beam: '#8a5638', roof: '#3f78e0', stone: '#c6cadb', lamp: '#ffd98a' },
     trim: ['#2f6fc4', '#c4503f', '#3f9a72'],
+    ...{ form: 'tejado', leaf: '#5fb04e' },
   },
   {
     ...{ wall: '#e4edf8', beam: '#5d6f98', roof: '#7fa9dc', stone: '#a9bdd8', lamp: '#8fe6ff' },
     trim: ['#3f6fb0', '#7a5cc0', '#c9566c'],
+    ...{ form: 'nieve', leaf: '#5f9aa0' },
   },
   {
     ...{ wall: '#f4d2a2', beam: '#7c4230', roof: '#d4482f', stone: '#d8a274', lamp: '#ffb45c' },
     trim: ['#2f8f8a', '#b8402f', '#e09a34'],
+    ...{ form: 'terraza', leaf: '#8aa04a' },
   },
   {
     ...{ wall: '#c3b0bf', beam: '#4f3848', roof: '#6b4a9c', stone: '#958598', lamp: '#ff9a4c' },
     trim: ['#c8492f', '#6a4a8c', '#a87a3c'],
+    ...{ form: 'aguja', leaf: '#a8562f' },
   },
   {
     ...{ wall: '#dfe2bc', beam: '#56583c', roof: '#34a088', stone: '#95ab98', lamp: '#b8ffb0' },
     trim: ['#c98a34', '#2f7f8c', '#8a4f90'],
+    ...{ form: 'seta', leaf: '#3f9a6a' },
   },
   {
     ...{ wall: '#cdc2f0', beam: '#43357c', roof: '#40328a', stone: '#9b8ed8', lamp: '#ff8fd0' },
     trim: ['#d0458c', '#4a6fe0', '#8a4ae0'],
+    ...{ form: 'aguja', leaf: '#b46ae0' },
+  },
+  {
+    ...{ wall: '#fff3d6', beam: '#9a6238', roof: '#e0603f', stone: '#d6cdb8', lamp: '#ffd98a' },
+    trim: ['#d99a2f', '#3f8a5a', '#b8503f'],
+    ...{ form: 'tejado', leaf: '#7dba4a' },
+  },
+  {
+    ...{ wall: '#f2f0ea', beam: '#7a5a4a', roof: '#c9566c', stone: '#b4c4d8', lamp: '#ffc98a' },
+    trim: ['#c9566c', '#3f7fa0', '#d99a4f'],
+    ...{ form: 'nieve', leaf: '#6aa594' },
+  },
+  {
+    ...{ wall: '#f8e2bc', beam: '#8a4a2c', roof: '#2f9a94', stone: '#e0b080', lamp: '#ffb45c' },
+    trim: ['#2f8f8a', '#d4602f', '#7a4a9c'],
+    ...{ form: 'terraza', leaf: '#9aa84a' },
+  },
+  {
+    ...{ wall: '#d6cfa4', beam: '#4a5a3a', roof: '#c9743f', stone: '#8aa08a', lamp: '#d8ff9a' },
+    trim: ['#7a9a3a', '#b8602f', '#3f7f7a'],
+    ...{ form: 'seta', leaf: '#58a85a' },
+  },
+  {
+    ...{ wall: '#8f7f86', beam: '#3c2c30', roof: '#b8452c', stone: '#6f6470', lamp: '#ff8a3c' },
+    trim: ['#e0702f', '#8a3a3a', '#c09a4a'],
+    ...{ form: 'aguja', leaf: '#c0602f' },
+  },
+  {
+    ...{ wall: '#e6def8', beam: '#5a4a94', roof: '#7a5ae0', stone: '#b4a8e8', lamp: '#a8c8ff' },
+    trim: ['#4a8ae0', '#c05ac0', '#e0a8ff'],
+    ...{ form: 'aguja', leaf: '#8a9af0' },
   },
 ];
-type Style = (typeof STYLES)[number];
 export const SIGNS: Partial<Record<House['kind'], [string, string]>> = {
   herrero: ['Herrero', '#ff9a4c'],
   alquimista: ['Alquimista', '#6fe0a0'],
   taberna: ['Taberna', '#ffd257'],
   hogar: ['Tu casa', '#ff9ac2'],
+  gremio: ['Gremio', '#8fb8ff'],
 };
 const BLOOMS = ['#ff6f91', '#ffd257', '#ffffff', '#c58bff', '#ff9a4c'];
 
@@ -243,10 +292,151 @@ function tower(y: Yard) {
   put(box(0.14, 0.14, 0.1), made('#ffd257', undefined, 1), [0.45, 1.1, 3.3]);
 }
 
+/** What goes on top of the walls: each land builds its own. */
+function cover(y: Yard, h: House, n: number, top: number, rw: number, rd: number, rh: number) {
+  const { put, wood, roof, stone, trim, glow } = y;
+  const { form } = y.style;
+  const cap = made(mixed(roof.color, '#ffffff', 0.18), undefined, 0.2);
+  if (form === 'terraza') {
+    // Flat, with a parapet; some have a dome, and others a shade of cloth.
+    const [w, d] = [h.w * 1.06, h.d * 1.06];
+    put(box(w * 2.06, 0.16, d * 2.06), wood, [0, top - 0.05, 0]);
+    put(box(w * 2, 0.2, d * 2), stone, [0, top + 0.08, 0]);
+    for (const z of [1, -1]) put(box(w * 2, 0.62, 0.22), y.wall, [0, top + 0.44, z * d]);
+    for (const x of [1, -1]) put(box(0.22, 0.62, d * 2), y.wall, [x * w, top + 0.44, 0]);
+    for (const x of [1, -1])
+      for (const z of [1, -1]) {
+        put(box(0.46, 1, 0.46), y.wall, [x * w, top + 0.6, z * d]);
+        put(facet(new ConeGeometry(0.36, 0.42, 4)), roof, [x * w, top + 1.3, z * d], [0, 0.785, 0]);
+      }
+    if (n % 3 === 0 || h.kind === 'mansion') {
+      const r = h.d * 0.72;
+      put(facet(new CylinderGeometry(r, r, 0.7, 12)), y.wall, [0, top + 0.5, 0]);
+      put(
+        facet(new SphereGeometry(r * 1.06, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2)),
+        roof,
+        [0, top + 0.84, 0],
+        [0, 0, 0],
+        [1, 1.12, 1],
+      );
+      put(spike(0.8, 0.09), cap, [0, top + 0.84 + r * 1.15, 0]);
+      put(ball(0), glow, [0, top + 1 + r * 1.15, 0], [0, 0, 0], 0.15);
+    } else {
+      for (const x of [1, -1])
+        for (const z of [1, -1])
+          put(box(0.09, 1.7, 0.09), wood, [x * w * 0.7, top + 1, z * d * 0.66]);
+      const cloth = { ...trim, tile: undefined };
+      put(box(w * 1.55, 0.06, d * 1.5), cloth, [0, top + 1.86, 0], [0.09, 0, 0]);
+      for (let i = 0; i < 6; i++)
+        put(
+          box((w * 1.55) / 12, 0.075, d * 1.51),
+          made('#fff6e4'),
+          [((i + 0.25) / 6 - 0.5) * w * 1.55, top + 1.86, 0],
+          [0.09, 0, 0],
+        );
+    }
+    return;
+  }
+  if (form === 'seta') {
+    // A cap like that of a mushroom, with its pale gills and spots that shine.
+    const hat = facet(
+      loft(
+        [
+          [0, rw * 1.04, rd * 1.14],
+          [0.34, rw * 1.1, rd * 1.2],
+          [1.1, rw * 0.92, rd * 0.98],
+          [2, rw * 0.5, rd * 0.52],
+          [2.7, rw * 0.16, rd * 0.16],
+          [3.3, 0.03, 0.03],
+        ],
+        14,
+        1,
+      ),
+    );
+    put(
+      facet(new CylinderGeometry(1, 0.8, 0.35, 14)),
+      made(y.style.wall),
+      [0, top - 0.12, 0],
+      [0, 0, 0],
+      [rw * 1.02, 1, rd * 1.1],
+    );
+    put(hat, roof, [0, top - 0.02, 0]);
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.4 + n;
+      const k = 0.5 + (i % 3) * 0.2;
+      put(
+        ball(0),
+        i % 2 ? glow : cap,
+        [Math.sin(a) * rw * k, top + 2.35 - k * 1.85, Math.cos(a) * rd * k * 1.08],
+        [0, 0, 0],
+        [0.3, 0.16, 0.3],
+      );
+    }
+    return;
+  }
+  if (form === 'aguja') {
+    // Steep on four sides, with spires of crystal.
+    const high = h.kind === 'casa' ? 3 : 3.6;
+    put(gable(rw * 0.985, high, rd * 0.98, 0.3), wood, [0, top - 0.17, 0]);
+    put(gable(rw, high, rd, 0.3), roof, [0, top, 0]);
+    for (const z of [1, -1]) put(box(rw * 2.02, 0.17, 0.15), cap, [0, top - 0.03, z * rd]);
+    for (const x of [1, -1]) {
+      put(box(0.15, 0.17, rd * 2.02), cap, [x * rw, top - 0.03, 0]);
+      put(spike(1.7, 0.16), cap, [x * rw * 0.3, top + high - 0.12, 0]);
+      put(
+        new OctahedronGeometry(0.17),
+        glow,
+        [x * rw * 0.3, top + high + 1.55, 0],
+        [0, 0, 0],
+        [0.8, 1.7, 0.8],
+      );
+      for (const z of [1, -1]) put(spike(0.8, 0.12), cap, [x * rw * 0.97, top, z * rd * 0.97]);
+    }
+    put(box(rw * 0.62, 0.16, 0.2), cap, [0, top + high, 0]);
+    return;
+  }
+  put(gable(rw * 0.985, rh, rd * 0.98), wood, [0, top - 0.17, 0]);
+  put(gable(rw, rh, rd), roof, [0, top, 0]);
+  for (const z of [1, -1]) put(box(rw * 2.02, 0.15, 0.13), wood, [0, top - 0.03, z * rd]);
+  for (const x of [1, -1]) put(box(0.13, 0.15, rd * 2.02), wood, [x * rw, top - 0.03, 0]);
+  for (let i = 0; i < 9; i++)
+    put(
+      facet(new CylinderGeometry(0.13, 0.13, (rw * 1.72) / 9 - 0.03, 6)),
+      cap,
+      [(i / 8 - 0.5) * rw * 1.54, top + rh, 0],
+      [0, 0, Math.PI / 2],
+    );
+  for (const x of [1, -1]) {
+    put(ball(0), cap, [x * rw * 0.87, top + rh + 0.12, 0], [0, 0, 0], 0.19);
+    put(spike(0.4, 0.07), cap, [x * rw * 0.87, top + rh + 0.2, 0]);
+  }
+  if (form !== 'nieve') return;
+  // Snow on the upper half, and icicles from the eaves.
+  const snow = made('#f7fbff');
+  put(gable(rw * 0.97, rh * 0.52, rd * 0.57), snow, [0, top + rh * 0.55, 0]);
+  for (let i = 0; i < 11; i++) {
+    const [x, l] = [(i / 10 - 0.5) * rw * 1.9, 0.2 + ((i * 7 + n) % 5) * 0.09];
+    put(
+      spike(l, 0.06),
+      made('#d6f2ff', undefined, 0.4),
+      [x, top - 0.08, rd * 0.99],
+      [Math.PI, 0, 0],
+    );
+    put(ball(0), snow, [x, top + 0.09, rd * 0.93], [i, 0, 0], [0.32, 0.15, 0.24]);
+  }
+}
+/** Metres of wall under the roof. */
+const TALL: Partial<Record<House['kind'], number>> = {
+  taberna: 3.5,
+  gremio: 4.4,
+  mansion: 4.6,
+  almacen: 2.8,
+};
 function house(y: Yard, h: House, n: number) {
   const { put, wall, wood, roof, stone, trim, iron, glow } = y;
   const [w, d] = [h.w, h.d];
-  const tall = h.kind === 'taberna' ? 3.5 : 2.5;
+  const tall = TALL[h.kind] ?? 2.5;
+  const { form } = y.style;
   const top = tall + 0.2;
   put(box(w * 2.1, 0.62, d * 2.1), stone, [0, 0.31, 0]);
   put(box(w * 2, tall, d * 2), wall, [0, tall / 2 + 0.2, 0]);
@@ -282,36 +472,21 @@ function house(y: Yard, h: House, n: number) {
   for (const s of [-1, 1])
     put(box(0.14, 1.15, 0.12), wood, [s * w * 0.8, tall * 0.8 - 0.05, -d], [0, 0, s * 0.7]);
 
-  // The roof: tiles over boards that stick out, with its ridge.
-  const [rw, rd, rh] = [w * 1.22, d * 1.3, 2];
-  put(gable(rw * 0.985, rh, rd * 0.98), wood, [0, top - 0.17, 0]);
-  put(gable(rw, rh, rd), roof, [0, top, 0]);
-  for (const z of [1, -1]) put(box(rw * 2.02, 0.15, 0.13), wood, [0, top - 0.03, z * rd]);
-  for (const x of [1, -1]) put(box(0.13, 0.15, rd * 2.02), wood, [x * rw, top - 0.03, 0]);
-  const cap = made(mixed(roof.color, '#ffffff', 0.18), undefined, 0.2);
-  for (let i = 0; i < 9; i++)
-    put(
-      facet(new CylinderGeometry(0.13, 0.13, (rw * 1.72) / 9 - 0.03, 6)),
-      cap,
-      [(i / 8 - 0.5) * rw * 1.54, top + rh, 0],
-      [0, 0, Math.PI / 2],
-    );
-  for (const x of [1, -1]) {
-    put(ball(0), cap, [x * rw * 0.87, top + rh + 0.12, 0], [0, 0, 0], 0.19);
-    put(spike(0.4, 0.07), cap, [x * rw * 0.87, top + rh + 0.2, 0]);
-  }
+  const [rw, rd, rh] = [w * 1.22, d * 1.3, form === 'nieve' ? 3 : 2];
+  cover(y, h, n, top, rw, rd, rh);
   // Beam ends under the eaves.
   for (let i = 0; i < 6; i++)
     put(box(0.11, 0.13, 0.5), wood, [(i / 5 - 0.5) * w * 1.9, tall + 0.06, d + 0.2]);
 
   // Chimney, with embers inside.
   const cx = w * (n % 2 ? 0.55 : -0.55);
-  put(box(0.56, 1.7, 0.56), stone, [cx, top + 1.35, -d * 0.35]);
-  put(box(0.72, 0.16, 0.72), stone, [cx, top + 2.2, -d * 0.35]);
-  put(box(0.34, 0.1, 0.34), glow, [cx, top + 2.27, -d * 0.35]);
+  const smoke = form === 'terraza' ? 0.7 : form === 'nieve' ? 2.4 : 1.35;
+  put(box(0.56, 1.7, 0.56), stone, [cx, top + smoke, -d * 0.35]);
+  put(box(0.72, 0.16, 0.72), stone, [cx, top + smoke + 0.85, -d * 0.35]);
+  put(box(0.34, 0.1, 0.34), glow, [cx, top + smoke + 0.92, -d * 0.35]);
 
   // Dormer, looking to the square.
-  if (n % 2 || tall > 3) {
+  if (form === 'tejado' && (n % 2 || tall > 3)) {
     const at = [cx > 0 ? -w * 0.34 : w * 0.34, top + 0.72, rd * 0.56] as const;
     put(box(0.98, 0.86, 1), wall, [at[0], at[1], at[2] - 0.3]);
     put(
@@ -339,8 +514,23 @@ function house(y: Yard, h: House, n: number) {
   for (const s of [-1, 1]) {
     pane(y, s * w * 0.64, 1.55, d + 0.02, 0.62, 0.72, !sign || h.kind === 'hogar');
     if (tall > 3) pane(y, s * w * 0.42, 3.02, d + 0.02, 0.6, 0.56, true);
+    if (tall > 4) pane(y, s * w * 0.8, 3.02, d + 0.02, 0.5, 0.56, false);
   }
   if (tall > 3) put(box(w * 2.02, 0.16, 0.16), wood, [0, 2.45, d]);
+  if (h.kind === 'mansion') {
+    // A balcony over the door, on two columns.
+    put(box(2.5, 0.16, 1.1), stone, [0, 2.5, d + 0.55]);
+    for (const s of [-1, 1]) {
+      put(facet(new CylinderGeometry(0.13, 0.16, 2.4, 8)), stone, [s * 1.1, 1.2, d + 0.95]);
+      put(box(0.1, 0.62, 0.1), wood, [s * 1.2, 2.88, d + 1.05]);
+      put(box(0.07, 0.08, 1), wood, [s * 1.2, 3.16, d + 0.55]);
+    }
+    put(box(2.5, 0.09, 0.09), wood, [0, 3.18, d + 1.05]);
+    for (let i = 0; i < 9; i++)
+      put(box(0.05, 0.56, 0.05), wood, [(i / 8 - 0.5) * 2.2, 2.86, d + 1.05]);
+    put(box(0.86, 1.4, 0.12), glow, [0, 3.36, d + 0.01]);
+    for (const s of [-1, 1]) put(box(0.12, 1.5, 0.2), wood, [s * 0.46, 3.36, d + 0.03]);
+  }
   if (n % 3 === 0) ivy(y, (cx > 0 ? -1 : 1) * w * 0.88, d + 0.06, tall);
   if (!sign) {
     if (n % 2) barrel(y, [w + 0.36, 0, d - 0.4]);
@@ -449,6 +639,32 @@ function house(y: Yard, h: House, n: number) {
         d + 1.6,
       ]);
     }
+  } else if (h.kind === 'gremio') {
+    // Crossed swords, long banners, and a board full of notices.
+    for (const k of [-1, 1]) {
+      put(box(0.06, 0.52, 0.05), lit, [sx, 2.28, z], [0, 0, k * 0.7]);
+      put(box(0.2, 0.05, 0.06), lit, [sx - k * 0.12, 2.13, z], [0, 0, k * 0.7]);
+      put(box(0.9, 2.3, 0.05), { ...trim, tile: undefined, sway: 0.25 }, [
+        k * w * 0.72,
+        3.2,
+        d + 0.24,
+      ]);
+      put(
+        new OctahedronGeometry(0.24),
+        lit,
+        [k * w * 0.72, 3.5, d + 0.3],
+        [0, 0, 0],
+        [1, 1.5, 0.2],
+      );
+    }
+    put(box(1.7, 1.15, 0.1), wood, [-w * 0.62, 1.05, d + 0.72], [-0.1, 0, 0]);
+    for (let i = 0; i < 6; i++)
+      put(
+        box(0.36, 0.3 + (i % 3) * 0.06, 0.03),
+        made(['#fff6e4', '#ffe9b0', '#e9f4ff'][i % 3]),
+        [-w * 0.62 + ((i % 3) - 1) * 0.5, 1.28 - (i > 2 ? 0.46 : 0), d + 0.79],
+        [-0.1, 0, (i % 2) * 0.12 - 0.06],
+      );
   } else {
     put(ball(1), lit, [sx - 0.08, 2.33, z], [0, 0, 0], [0.11, 0.11, 0.05]);
     put(ball(1), lit, [sx + 0.08, 2.33, z], [0, 0, 0], [0.11, 0.11, 0.05]);
@@ -456,13 +672,219 @@ function house(y: Yard, h: House, n: number) {
   }
 }
 
-export function buildTown(t: Town, style: Style, haze: Color): Rig {
+/** A house of prayer: steps, columns, a round window, and its bell on top. */
+function temple(y: Yard) {
+  const { put, wall, stone, roof, glow, trim, wood } = y;
+  const gold = made('#ffd257', undefined, 1);
+  put(box(6, 0.34, 6), stone, [0, 0.17, 0]);
+  put(box(4.8, 5, 4.6), wall, [0, 2.8, -0.4]);
+  for (const x of [-1, 1]) {
+    for (const z of [-1.9, -0.6, 0.7]) {
+      put(box(0.4, 4.4, 0.5), stone, [x * 2.45, 2.4, z]);
+      put(box(0.1, 1.9, 0.62), glow, [x * 2.42, 2.9, z + 0.65]);
+    }
+    for (const q of [0.95, 2.2]) {
+      put(facet(new CylinderGeometry(0.2, 0.25, 4.2, 9)), stone, [x * q, 2.4, 2.45]);
+      put(box(0.62, 0.22, 0.62), stone, [x * q, 4.56, 2.45]);
+      put(box(0.62, 0.22, 0.62), stone, [x * q, 0.42, 2.45]);
+    }
+  }
+  put(box(5.4, 0.4, 5.9), stone, [0, 4.9, 0]);
+  put(gable(3.05, 2.5, 2.85, 1), roof, [0, 5.1, 0], [0, Math.PI / 2, 0]);
+  put(
+    facet(new CylinderGeometry(0.98, 0.98, 0.16, 16)),
+    stone,
+    [0, 3.72, 1.96],
+    [Math.PI / 2, 0, 0],
+  );
+  put(facet(new CylinderGeometry(0.8, 0.8, 0.2, 16)), glow, [0, 3.72, 1.97], [Math.PI / 2, 0, 0]);
+  for (let i = 0; i < 4; i++) put(box(1.6, 0.07, 0.24), stone, [0, 3.72, 1.97], [0, 0, i * 0.785]);
+  put(box(1.7, 2.5, 0.2), stone, [0, 1.5, 1.95]);
+  put(box(1.3, 2.2, 0.26), trim, [0, 1.36, 1.98]);
+  for (const x of [-1, 1]) put(new TorusGeometry(0.11, 0.026, 5, 10), gold, [x * 0.2, 1.4, 2.14]);
+  // The bell.
+  for (const x of [-1, 1])
+    for (const z of [-1, 1]) put(box(0.26, 2.2, 0.26), stone, [x * 0.8, 8, z * 0.8 - 1]);
+  put(box(2, 1.4, 2), wall, [0, 6.8, -1]);
+  put(box(2.2, 0.2, 2.2), stone, [0, 9.1, -1]);
+  put(facet(new ConeGeometry(1.75, 3.4, 4)), roof, [0, 10.9, -1], [0, 0.785, 0]);
+  put(
+    facet(
+      loft(
+        [
+          [0, 0.5, 0.5],
+          [0.3, 0.36, 0.36],
+          [0.8, 0.28, 0.28],
+          [0.95, 0.05, 0.05],
+        ],
+        10,
+        1,
+      ),
+    ),
+    gold,
+    [0, 7.8, -1],
+  );
+  put(box(1.7, 0.1, 0.1), wood, [0, 8.8, -1]);
+  put(new OctahedronGeometry(0.34), glow, [0, 13, -1], [0, 0, 0], [0.7, 1.6, 0.7]);
+}
+/** Its sails turn: they hang from a bone of their own. */
+function mill(y: Yard, sails: Put) {
+  const { put, wall, stone, roof, wood, trim, glow } = y;
+  put(facet(new CylinderGeometry(2.5, 2.65, 1.1, 12)), stone, [0, 0.55, 0]);
+  put(facet(new CylinderGeometry(1.7, 2.35, 6.2, 12)), wall, [0, 4.1, 0]);
+  for (const [up, k] of [
+    [2.9, 2.2],
+    [5.2, 1.94],
+    [7.2, 1.72],
+  ])
+    put(facet(new CylinderGeometry(k, k + 0.04, 0.2, 12)), wood, [0, up, 0]);
+  put(facet(new ConeGeometry(2.25, 2.6, 12)), roof, [0, 8.4, 0]);
+  put(ball(0), made('#ffd257', undefined, 1), [0, 9.75, 0], [0, 0, 0], 0.2);
+  put(box(1.15, 2, 0.3), wood, [0, 1.1, 2.4]);
+  put(box(0.9, 1.75, 0.3), trim, [0, 1.02, 2.46]);
+  pane(y, 0, 4, 2.08, 0.6, 0.8, false);
+  put(box(0.3, 0.42, 0.2), glow, [0.95, 1.9, 2.32]);
+  put(facet(new CylinderGeometry(0.17, 0.2, 1.3, 8)), wood, [0, 6.6, 2.1], [Math.PI / 2, 0, 0]);
+  sails(facet(new CylinderGeometry(0.34, 0.34, 0.34, 10)), wood, [0, 0, 0], [Math.PI / 2, 0, 0]);
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.5708;
+    const at = (x: number, u: number, z = 0): V3 => [
+      x * Math.cos(a) - u * Math.sin(a),
+      x * Math.sin(a) + u * Math.cos(a),
+      z,
+    ];
+    sails(box(0.14, 4.3, 0.12), wood, at(0, 2.15), [0, 0, a]);
+    sails(box(0.92, 3, 0.04), made(i % 2 ? '#fff6e4' : trim.color), at(0.5, 2.7, 0.03), [0, 0, a]);
+    for (let k = 0; k < 4; k++)
+      sails(box(1, 0.07, 0.1), wood, at(0.48, 1.3 + k * 0.95, 0.04), [0, 0, a]);
+    sails(box(0.07, 3.1, 0.1), wood, at(0.96, 2.7, 0.04), [0, 0, a]);
+  }
+}
+/** Barn: a great door with its cross, and hay by the side. */
+function barn(y: Yard, h: House) {
+  const { put, wood, roof, stone, trim, glow } = y;
+  const [w, d] = [h.w, h.d];
+  const plank = made(mixed(trim.color, y.style.beam, 0.45), WOOD);
+  const cream = made('#fff1da');
+  put(box(w * 2.06, 0.4, d * 2.06), stone, [0, 0.2, 0]);
+  put(box(w * 2, 2.8, d * 2), plank, [0, 1.6, 0]);
+  for (const x of [1, -1])
+    for (const z of [1, -1]) put(box(0.22, 2.8, 0.22), cream, [x * w, 1.7, z * d]);
+  // Roof in two slopes on each side, open to the front.
+  put(gable(d * 1.2, 2.5, w * 1.12, 1), plank, [0, 2.95, 0], [0, Math.PI / 2, 0]);
+  for (const s of [1, -1]) {
+    put(box(1.75, 0.16, d * 2.5), roof, [s * w * 0.88, 3.65, 0], [0, 0, s * -0.98]);
+    put(box(2.3, 0.16, d * 2.5), roof, [s * w * 0.38, 4.86, 0], [0, 0, s * -0.42]);
+  }
+  put(box(0.3, 0.2, d * 2.54), cream, [0, 5.34, 0]);
+  put(box(2.5, 2.3, 0.14), wood, [0, 1.35, d + 0.03]);
+  for (const s of [1, -1]) {
+    put(box(0.13, 2.4, 0.2), cream, [s * 1.25, 1.4, d + 0.06]);
+    put(box(0.12, 3.1, 0.16), cream, [0, 1.38, d + 0.08], [0, 0, s * 0.82]);
+  }
+  put(box(2.6, 0.14, 0.2), cream, [0, 2.56, d + 0.06]);
+  put(box(0.9, 0.8, 0.12), glow, [0, 3.7, d * 1.2 + 0.02]);
+  for (const s of [1, -1]) put(box(0.1, 0.9, 0.2), cream, [s * 0.48, 3.7, d * 1.2 + 0.04]);
+  const hay = made('#efc862');
+  for (const [x, up, z] of [
+    [w + 0.65, 0.42, d - 0.6],
+    [w + 0.65, 0.42, d - 1.7],
+    [w + 0.65, 1.2, d - 1.15],
+  ]) {
+    put(facet(new CylinderGeometry(0.44, 0.44, 0.95, 10)), hay, [x, up, z], [Math.PI / 2, 0, 0]);
+    put(new CylinderGeometry(0.455, 0.455, 0.07, 10), wood, [x, up, z], [Math.PI / 2, 0, 0]);
+  }
+  barrel(y, [-w - 0.45, 0, d - 0.5]);
+}
+/** A stall with a striped top and boxes of what they sell. */
+function stall(y: Yard, n: number) {
+  const { put, wood, trim, glow } = y;
+  const cream = made('#fff6e4');
+  for (const x of [1, -1])
+    for (const z of [1, -1])
+      put(box(0.09, z > 0 ? 2 : 2.35, 0.09), wood, [x * 1.1, z > 0 ? 1 : 1.17, z * 0.62]);
+  for (let i = 0; i < 6; i++) {
+    const x = (i - 2.5) * 0.42;
+    const p = i % 2 ? cream : { ...trim, tile: undefined };
+    put(box(0.425, 0.06, 1.65), p, [x, 2.2, 0], [0.22, 0, 0]);
+    put(box(0.425, 0.24, 0.05), { ...p, sway: 0.2 }, [x, 1.92, 0.8]);
+  }
+  put(box(2.2, 0.75, 0.7), wood, [0, 0.38, 0.18]);
+  const goods = [
+    ['#ff6f5c', '#ffd257', '#7ac25a'],
+    ['#8fc8ff', '#d8a4ff', '#ffb0c8'],
+    ['#ffa04c', '#c9e06a', '#e05a7a'],
+  ][n % 3];
+  goods.forEach((c, i) => {
+    const x = (i - 1) * 0.7;
+    put(box(0.6, 0.16, 0.56), made('#c98f56', WOOD), [x, 0.84, 0.2], [0.22, 0, 0]);
+    for (let k = 0; k < 8; k++)
+      put(
+        ball(0),
+        made(c),
+        [x - 0.2 + (k % 4) * 0.135, 0.97, 0.06 + (k >> 2) * 0.24],
+        [k, k, 0],
+        0.1,
+      );
+  });
+  put(box(0.17, 0.24, 0.17), glow, [0.85, 1.85, 0.4]);
+}
+function well(y: Yard) {
+  const { put, stone, wood, roof, iron } = y;
+  put(facet(new CylinderGeometry(0.8, 0.88, 0.8, 11)), stone, [0, 0.4, 0]);
+  put(facet(new CylinderGeometry(0.9, 0.9, 0.14, 11)), stone, [0, 0.82, 0]);
+  put(
+    new CylinderGeometry(0.62, 0.62, 0.04, 12),
+    { color: '#4fb0e8', glow: 0.35, ink: false },
+    [0, 0.89, 0],
+  );
+  for (const x of [1, -1]) put(box(0.13, 1.9, 0.13), wood, [x * 0.74, 1.6, 0]);
+  put(facet(new CylinderGeometry(0.09, 0.09, 1.5, 7)), wood, [0, 1.95, 0], [0, 0, Math.PI / 2]);
+  put(box(0.02, 0.6, 0.02), iron, [0, 1.62, 0]);
+  put(facet(new CylinderGeometry(0.18, 0.14, 0.28, 8)), wood, [0, 1.25, 0]);
+  put(gable(1.1, 0.62, 0.75, 0.95), roof, [0, 2.42, 0]);
+}
+/** A tree in its ring of stone. */
+function plant(y: Yard, n: number) {
+  const { put, stone, rng, style } = y;
+  put(facet(new CylinderGeometry(0.78, 0.84, 0.36, 9)), stone, [0, 0.18, 0]);
+  put(facet(new CylinderGeometry(0.1, 0.2, 2.2, 7)), made(style.beam, WOOD), [0, 1.3, 0]);
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4 + n;
+    const k = i ? 0.62 : 0;
+    put(
+      ball(1),
+      made(mixed(style.leaf, i % 2 ? '#ffffff' : '#1c3a4a', i % 3 ? 0.1 : 0.2)),
+      [Math.sin(a) * k, 2.75 + (i % 3) * 0.42 - (i ? 0.2 : -0.35), Math.cos(a) * k],
+      [i, i, 0],
+      i ? 0.62 + rng.next() * 0.16 : 0.95,
+    );
+  }
+  for (let i = 0; i < 8; i++)
+    put(
+      ball(0),
+      { color: BLOOMS[(i + n) % 5], ink: false },
+      [Math.sin(i * 0.785) * 0.6, 0.42, Math.cos(i * 0.785) * 0.6],
+      [0, 0, 0],
+      0.085,
+    );
+}
+
+/** Its rig, and the work of raising it, to be done little by little. */
+export function buildTown(
+  t: Town,
+  style: Style,
+  haze: Color,
+): { rig: Rig; work: () => Generator<void> } {
   const skin = new Skin(style.lamp, 0.004);
   skin.outdoors(haze);
   skin.u.uKey.value.set(0.4, 0.75, 0.5);
   skin.u.uTiles.value = tiles();
-  const rig = new Rig(skin);
+  const rig = patiently(() => new Rig(skin));
   rig.bone('all', null, [0, 0, 0]);
+  return { rig, work: () => raise(rig, t, style) };
+}
+function* raise(rig: Rig, t: Town, style: Style): Generator<void> {
   const rng = new Rng(t.rank * 71 + 5);
   const base = {
     rng,
@@ -487,7 +909,7 @@ export function buildTown(t: Town, style: Style, haze: Color): Rig {
     };
   };
 
-  t.houses.forEach((h, n) => {
+  for (const [n, h] of t.houses.entries()) {
     const trim = style.trim[n % style.trim.length];
     const y: Yard = {
       ...base,
@@ -498,25 +920,37 @@ export function buildTown(t: Town, style: Style, haze: Color): Rig {
       trim: made(trim, WOOD),
     };
     if (h.kind === 'torre') tower(y);
-    else {
+    else if (h.kind === 'templo') temple(y);
+    else if (h.kind === 'almacen') barn(y, h);
+    else if (h.kind === 'puesto') stall(y, n);
+    else if (h.kind === 'pozo') well(y);
+    else if (h.kind === 'arbol') plant(y, n);
+    else if (h.kind === 'molino') {
+      const [c, s] = [Math.cos(h.face), Math.sin(h.face)];
+      const at: V3 = [h.x - t.x + s * 2.85, 6.6, h.z - t.z + c * 2.85];
+      rig.bone('sail' + n, 'all', at, [0, h.face, n]);
+      mill(y, (g, p, q, w = [0, 0, 0], k = 1) => rig.add('sail' + n, g, p, { p: q, r: w, s: k }));
+    } else {
       house(y, h, n);
       if (!SIGNS[h.kind]) lamppost(y, -h.w - 0.5, h.d + 0.7);
     }
-  });
+    rig.bake(true);
+    yield* rig.toil();
+  }
 
   // Little flags from house to house.
   const ends = t.houses
-    .filter((h) => h.kind !== 'torre')
+    .filter((h) => (h.kind === 'casa' || OPEN.includes(h.kind)) && h.kind !== 'gremio')
     .map((h) => {
       const up = h.kind === 'taberna' ? 3.75 : 2.85;
       const f = h.d * 1.3;
       return { x: h.x - t.x + Math.sin(h.face) * f, z: h.z - t.z + Math.cos(h.face) * f, up };
     });
   const colors = [...style.trim, '#ffd257', '#ffffff'];
-  ends.forEach((a, i) => {
+  for (const [i, a] of ends.entries()) {
     const b = ends[(i + 1) % ends.length];
     const l = Math.hypot(b.x - a.x, b.z - a.z);
-    if (l > 13) return;
+    if (l > 13) continue;
     const n = Math.round(l / 0.62);
     const way = Math.atan2(b.x - a.x, b.z - a.z);
     const at = (k: number): V3 => [
@@ -539,7 +973,9 @@ export function buildTown(t: Town, style: Style, haze: Color): Rig {
         { p: mid, r: [0, way + Math.PI / 2, 0] },
       );
     }
-  });
+  }
+  rig.bake(true);
+  yield* rig.toil();
 
   // Wall in short straight pieces, with battlements and buttresses.
   const n = Math.round((Math.PI * 2 * t.r) / 3);
@@ -549,6 +985,10 @@ export function buildTown(t: Town, style: Style, haze: Color): Rig {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
     if (gap(a) < 3.7) continue;
+    if (i % 8 === 7) {
+      rig.bake(true);
+      yield* rig.toil();
+    }
     const at = (r: number, y: number, off = 0): V3 => [
       Math.sin(a) * r + Math.cos(a) * off,
       y,
@@ -601,6 +1041,9 @@ export function buildTown(t: Town, style: Style, haze: Color): Rig {
         });
     }
 
+  rig.bake(true);
+  yield* rig.toil();
+
   // Travel crystal in the middle of the square, over three steps.
   for (const [r, h, up] of [
     [1.62, 0.24, 0.12],
@@ -644,8 +1087,8 @@ export function buildTown(t: Town, style: Style, haze: Color): Rig {
         s: [0.8, 1.6, 0.8],
       },
     );
-  rig.bake();
-  return rig;
+  rig.bake(true);
+  yield* rig.toil();
 }
 
 type Soil = (map: ReturnType<typeof cobbles>) => ShaderMaterial;
@@ -657,9 +1100,14 @@ function toned(g: BufferGeometry, f: (x: number, y: number) => Color): BufferGeo
   g.setAttribute('color', new BufferAttribute(tint, 3));
   return g;
 }
+let stones: { round: ReturnType<typeof cobbles>; flat: ReturnType<typeof slabs> } | undefined;
+/** Paintings that every town shares, each with its own tint. Slow to make: better while loading. */
+export const grindStones = () => {
+  tiles();
+  return (stones ??= { round: cobbles(60), flat: slabs(80) });
+};
 /** The floor of a town: cobbles, ways of slabs from the gates, and a ring around the crystal. */
-export function pavement(t: Town, style: Style, soil: Soil): Group {
-  const out = new Group();
+export function* pavement(t: Town, style: Style, soil: Soil, out: Group): Generator<void> {
   const stone = new Color(style.stone);
   const [dark, pale] = [
     stone.clone().multiply(new Color('#7d78a8')),
@@ -671,8 +1119,8 @@ export function pavement(t: Town, style: Style, soil: Soil): Group {
     o.position.y = up;
     out.add(o);
   };
-  const round = soil(cobbles(60 + t.rank));
-  const flat = soil(slabs(80 + t.rank));
+  const { round: a, flat: b } = grindStones();
+  const [round, flat] = [soil(a), soil(b)];
   /** Metres to the nearest house or wall. */
   const shelter = (x: number, z: number) => {
     let best = t.r - 0.5 - Math.hypot(x, z);
@@ -694,7 +1142,8 @@ export function pavement(t: Town, style: Style, soil: Soil): Group {
     for (let i = 0; i < p.count; i++) q.setXY(i, p.getX(i) / k, p.getY(i) / k);
     return g;
   };
-  const floor = uv(new PlaneGeometry(t.r * 2, t.r * 2, 72, 72), 5.2);
+  const n = Math.round(t.r * 2.4);
+  const floor = uv(new PlaneGeometry(t.r * 2, t.r * 2, n, n), 5.2);
   // The corners of the square are pulled in to the circle of the wall.
   const p = floor.attributes['position'];
   for (let i = 0; i < p.count; i++) {
@@ -703,15 +1152,17 @@ export function pavement(t: Town, style: Style, soil: Soil): Group {
     if (l > t.r) p.setXY(i, (x / l) * t.r, (y / l) * t.r);
   }
   uv(floor, 5.2);
-  lay(
-    toned(floor, (x, y) => {
-      const worn = Math.sin(x * 0.31 + Math.sin(y * 0.23) * 2) * Math.sin(y * 0.27 + x * 0.1);
-      c.copy(stone).lerp(pale, Math.max(0, worn) * 0.6);
-      return c.lerp(dark, Math.max(0, 1 - Math.max(0, shelter(x, -y)) / 1.5) * 0.85);
-    }),
-    round,
-    0.04,
-  );
+  const tint = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const [x, y] = [p.getX(i), p.getY(i)];
+    const worn = Math.sin(x * 0.31 + Math.sin(y * 0.23) * 2) * Math.sin(y * 0.27 + x * 0.1);
+    c.copy(stone).lerp(pale, Math.max(0, worn) * 0.6);
+    c.lerp(dark, Math.max(0, 1 - Math.max(0, shelter(x, -y)) / 1.5) * 0.85).toArray(tint, i * 3);
+    if (i % 250 === 0) yield;
+  }
+  floor.setAttribute('color', new BufferAttribute(tint, 3));
+  lay(floor, round, 0.04);
+  yield;
   for (const a of t.gates) {
     const l = t.r - 3.4;
     const way = new PlaneGeometry(2.9, l, 1, 14);
@@ -738,6 +1189,4 @@ export function pavement(t: Town, style: Style, soil: Soil): Group {
       0.06,
     );
   }
-  out.position.set(t.x, 0, t.z);
-  return out;
 }
