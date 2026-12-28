@@ -24,7 +24,7 @@ export interface Ring {
   later(ms: number, fn: () => void): void;
   /** All those that came together have fallen. */
   cleared(group: string, last: Rival): void;
-  fallen(): void;
+  fallen(by: Rival): void;
 }
 export interface Hud {
   foe: {
@@ -97,7 +97,7 @@ export class Brawl {
     const { fight, ring } = this;
     if (fight.lock) return this.lock(null);
     const near = fight.rivals
-      .filter((r) => r.hp > 0 && this.far(r) < 20)
+      .filter((r) => r.hp > 0 && this.far(r) < 20 && fight.sees(r))
       .sort((a, b) => this.far(a) - this.far(b) + (a.awake ? 0 : 8) - (b.awake ? 0 : 8))[0];
     if (near) this.lock(near);
     else ring.say('No hay nadie cerca', '#8fc9ff');
@@ -109,7 +109,14 @@ export class Brawl {
     let least = 1;
     for (const r of this.fight.rivals) {
       const a = this.ring.view(r);
-      if (!a?.root.visible || r.hp <= 0 || this.far(r) > 32 || this.behind(r)) continue;
+      if (
+        !a?.root.visible ||
+        r.hp <= 0 ||
+        this.far(r) > 32 ||
+        this.behind(r) ||
+        !this.fight.sees(r)
+      )
+        continue;
       const tall = a.height * a.root.scale.y;
       const p = stage.project(this.at(a, 0.5));
       const top = stage.project(this.at(a, 1));
@@ -481,7 +488,7 @@ export class Brawl {
         this.holding = false;
         hero.die();
         this.slow = 0.9;
-        ring.fallen();
+        ring.fallen(e.by);
     }
   }
   private spit(r: Rival) {

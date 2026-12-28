@@ -119,7 +119,7 @@ export function drawPortrait(g: G, hero: Hero, gear: Gear, mood: Mood = {}) {
   arm(1);
   head(() => {
     drawHead(g, look, mood.closed ?? false, mood.fierce || arms?.rank === 5);
-    if (gear.casco) gearArt.crown(g, gear.casco);
+    if (gear.casco) gearArt.helm(g, gear.casco);
   });
   arm(0);
   g.restore();
@@ -180,7 +180,7 @@ export function itemArt(item: Item, own: ClassId, size = 208): string {
         return body.shoulder(s, d, rest[1][0], 14);
       }
       case 'casco':
-        return gearArt.crown(g, item);
+        return gearArt.helm(g, item);
       case 'guantes': {
         const bone: [number, number][] = [
           [0, 0],

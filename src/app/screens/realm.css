@@ -32,13 +32,6 @@ header .num {
   height: 100%;
   display: block;
 }
-.banner .more {
-  margin-top: 4px;
-  font:
-    600 1rem/1.2 Barlow,
-    sans-serif;
-  text-shadow: 0 1px 3px #000;
-}
 .talk {
   position: absolute;
   inset: auto 14px calc(22px + env(safe-area-inset-bottom));
@@ -235,295 +228,31 @@ header .num {
 .menu nav .shut {
   color: #ffb0bf;
 }
-/* Breath: only there while it is being used. */
-.breath {
-  height: 5px;
-  width: 62%;
-  margin-top: -4px;
-  background: #05060f;
-  outline: 1px solid rgba(255, 224, 150, 0.45);
-  transform: skewX(-24deg);
-  transition: opacity 0.4s;
-}
-.breath i {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, #ff9f2e, #ffe07a);
-  transform-origin: left;
-  transition: transform 0.1s linear;
-}
-.breath.full {
-  opacity: 0;
-}
-.breath.spent i {
-  background: #ff4f6d;
-}
-.move {
-  position: absolute;
-  width: 64px;
-  height: 64px;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 1px;
-  border-radius: 50%;
-  font: 600 0.75rem/1 var(--head);
-  color: #eaf2ff;
-  background:
-    radial-gradient(60% 34% at 50% 14%, rgba(255, 255, 255, 0.34), transparent),
-    linear-gradient(180deg, #3a4a92, #161c42);
-  box-shadow:
-    0 0 0 3px #05060f,
-    0 0 0 5px rgba(127, 180, 255, 0.55);
-  touch-action: none;
-}
-.move:active {
-  transform: scale(0.92);
-}
-.move:disabled {
-  opacity: 0.55;
-}
-.move.on {
-  color: #251602;
-  background: linear-gradient(180deg, #ffe08a, #e0940f);
-}
-.move.jump {
-  right: 30px;
-  bottom: calc(172px + env(safe-area-inset-bottom));
-}
-.move.dash {
-  right: 134px;
-  bottom: calc(118px + env(safe-area-inset-bottom));
-}
-/* ---------- fighting ---------- */
-.layer,
-.hurt {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-.hurt {
-  box-shadow: inset 0 0 90px 24px var(--blood);
-  opacity: 0;
-  transition: opacity 0.35s;
-}
-.hurt.on {
-  opacity: 0.75;
-  transition: none;
-}
-:host ::ng-deep .layer .life {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 58px;
-  height: 7px;
-  background: #1a0710;
-  border: 1.5px solid #05060f;
-}
-:host ::ng-deep .layer .life i {
-  display: block;
-  height: 100%;
-  background: #ff4f6d;
-  transform-origin: left;
-}
-:host ::ng-deep .layer .life.now {
-  outline: 2px solid #ffb02e;
-}
-/* Four claws around the one that is fixed. */
-:host ::ng-deep .layer .aim {
-  position: absolute;
-  left: -30px;
-  top: -30px;
-  width: 60px;
-  height: 60px;
-  display: none;
-}
-:host ::ng-deep .layer .aim::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-32 -32 64 64'><g fill='%23ffd257' stroke='%2305060f' stroke-width='2.5' stroke-linejoin='round'><path transform='rotate(0)' d='M0-15L-8-28Q0-24 8-28Z'/><path transform='rotate(90)' d='M0-15L-8-28Q0-24 8-28Z'/><path transform='rotate(180)' d='M0-15L-8-28Q0-24 8-28Z'/><path transform='rotate(270)' d='M0-15L-8-28Q0-24 8-28Z'/></g></svg>")
-    center / contain;
-  animation: lock-in 0.25s ease-out;
-}
-@keyframes lock-in {
-  from {
-    transform: scale(2.4) rotate(90deg);
-    opacity: 0;
-  }
-}
-header .mana {
-  height: 6px;
-  width: 78%;
-  margin-top: -3px;
-}
-.mana > i {
-  background: #6f8dff;
-}
-div.foe:not(.bar) {
-  display: grid;
-  gap: 5px;
-  margin-top: 4px;
-}
-div.foe .goal {
-  font-weight: 600;
-}
-div.foe .impact {
-  font-size: 1rem;
-  line-height: 1.15;
-  text-shadow: 2px 2px 0 #8c1230;
-}
-.orb {
-  position: absolute;
-}
-.orb .gem {
-  --s: 58px;
-}
-.orb.one {
-  right: 142px;
-  bottom: calc(44px + env(safe-area-inset-bottom));
-}
-.orb.two {
-  right: 106px;
-  bottom: calc(194px + env(safe-area-inset-bottom));
-}
-.orb.ult {
-  right: 28px;
-  bottom: calc(252px + env(safe-area-inset-bottom));
-}
-.orb.ult .gem {
-  --s: 66px;
-}
-.move.dash.urge {
-  color: #06101c;
-  background: #fff;
-}
-.fix {
-  position: absolute;
-  left: 22px;
-  bottom: calc(186px + env(safe-area-inset-bottom));
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px 0 12px;
-  font: 600 0.9375rem/1 var(--head);
-  color: #eaf2ff;
-  background: rgba(12, 14, 34, 0.78);
-  clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
-}
-.fix i {
-  width: 18px;
-  height: 18px;
-  border: 3px solid currentColor;
-  border-radius: 50%;
-}
-.fix.on {
-  color: #251602;
-  background: linear-gradient(180deg, #ffe08a, #e0940f);
-}
-.haul {
-  position: absolute;
-  left: 0;
-  top: 40%;
-  display: grid;
-  gap: 5px;
-  max-width: 74%;
-  padding: 10px 26px 10px 16px;
-  font-weight: 600;
-  background: linear-gradient(90deg, rgba(5, 6, 20, 0.88) 70%, transparent);
-  pointer-events: none;
-  animation: slide 0.3s ease-out;
-}
-.haul p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-}
-@keyframes slide {
-  from {
-    transform: translateX(-100%);
-  }
-}
+
 @media (max-height: 700px) {
   .goal.small {
     font-size: 0.8125rem;
   }
 }
-/* The phone on its side: the view takes it all, and each thumb has its own corner. */
 @media (max-height: 520px) and (orientation: landscape) {
-  :host {
-    position: fixed;
-    z-index: 5;
-    background: #05060f;
+  .menu > :not(nav) {
+    position: absolute;
+    inset: 0 0 0 var(--rail);
+    --left: 16px;
   }
-  .screen {
-    max-width: none;
+  .menu {
+    --nav: 0px;
   }
-  header {
-    padding-left: calc(18px + env(safe-area-inset-left));
-    padding-right: calc(18px + env(safe-area-inset-right));
-    padding-bottom: 14px;
-    justify-content: space-between;
+  .menu nav {
+    inset: 0 auto 0 0;
+    width: var(--rail);
+    height: auto;
+    padding: 0 0 0 env(safe-area-inset-left);
+    grid-template: repeat(5, minmax(0, 1fr)) / 1fr;
+    border-top: 0;
+    border-right: 2px solid var(--system);
   }
-  header > .grow {
-    flex: 0 1 320px;
-    gap: 6px;
-  }
-  .map {
-    width: 84px;
-    height: 84px;
-  }
-  .tools {
-    grid-auto-flow: column;
-    top: calc(14px + env(safe-area-inset-top));
-    right: calc(116px + env(safe-area-inset-right));
-  }
-  .banner {
-    inset: 22% 25% auto;
-  }
-  .stick {
-    left: calc(26px + env(safe-area-inset-left));
-    width: 124px;
-    height: 124px;
-  }
-  .fix {
-    left: calc(170px + env(safe-area-inset-left));
-    bottom: calc(22px + env(safe-area-inset-bottom));
-  }
-  .act {
-    right: calc(24px + env(safe-area-inset-right));
-    bottom: calc(24px + env(safe-area-inset-bottom));
-    width: 100px;
-    height: 100px;
-  }
-  .move.jump {
-    right: calc(26px + env(safe-area-inset-right));
-    bottom: calc(142px + env(safe-area-inset-bottom));
-  }
-  .move.dash {
-    right: calc(110px + env(safe-area-inset-right));
-    bottom: calc(114px + env(safe-area-inset-bottom));
-  }
-  .orb.one {
-    right: calc(138px + env(safe-area-inset-right));
-    bottom: calc(30px + env(safe-area-inset-bottom));
-  }
-  .orb.two {
-    right: calc(214px + env(safe-area-inset-right));
-    bottom: calc(30px + env(safe-area-inset-bottom));
-  }
-  .orb.ult {
-    right: calc(192px + env(safe-area-inset-right));
-    bottom: calc(108px + env(safe-area-inset-bottom));
-  }
-  .haul {
-    top: 46%;
-    max-width: 44%;
-  }
-  .talk {
-    inset-inline: 18%;
-    min-height: 120px;
+  .menu nav .on {
+    background: linear-gradient(90deg, #1a1f4c, #4a3fb0);
   }
 }

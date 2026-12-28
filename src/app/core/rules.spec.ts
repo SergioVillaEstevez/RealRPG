@@ -178,7 +178,7 @@ describe('combat balance', () => {
     ] as const) {
       const run = newRun(5, rank, level);
       const map = layout(run.seed, run.rank, run.level);
-      const enc = packEncounter(map, run, bossPack(map), false);
+      const enc = packEncounter(map, run, bossPack(map));
       const rate = (dodge: number) =>
         CLASS_LIST.map((c) => play(enc, c.id, level, gear, dodge)).map(
           (c) => `${c.over}/${c.time.toFixed(0)}s`,

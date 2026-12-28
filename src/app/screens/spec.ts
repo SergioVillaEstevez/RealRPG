@@ -234,6 +234,29 @@ import { Icon } from '../ui/icon';
       left: 8px;
       top: 8px;
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      .page {
+        grid-template-columns: 1fr 1fr;
+        padding: 12px var(--right) 20px var(--left);
+      }
+      .page > :not(article, .sheet-bg) {
+        grid-column: 1 / -1;
+      }
+      .page > header {
+        grid-column: 1;
+      }
+      .page > .note {
+        grid-column: 2;
+        align-self: center;
+      }
+      ul {
+        align-content: start;
+      }
+      article {
+        grid-template-rows: auto auto 1fr auto;
+        padding: 16px 16px 18px;
+      }
+    }
   `,
 })
 export class SpecScreen {

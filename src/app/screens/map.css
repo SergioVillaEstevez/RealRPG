@@ -316,3 +316,31 @@ header::after {
   height: 124px;
   clip-path: polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
 }
+@media (max-height: 520px) and (orientation: landscape) {
+  .intro,
+  .ambush {
+    padding: 12px var(--right) 12px var(--left);
+  }
+  .intro .win {
+    width: min(100%, 620px);
+  }
+  .ambush .win {
+    width: min(100%, 520px);
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 20px;
+    text-align: left;
+  }
+  .ambush .win > * {
+    grid-column: 2;
+  }
+  .ambush h1 {
+    transform-origin: left;
+  }
+  .ambush img {
+    grid-area: 1 / 1 / span 4;
+    width: 150px;
+    height: 150px;
+    margin: 0;
+  }
+}

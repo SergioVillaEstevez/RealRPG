@@ -74,6 +74,16 @@ import { Icon } from './icon';
     .needs .short {
       color: #ff9aaa;
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      .recipe {
+        break-inside: avoid;
+      }
+    }
+    @media (max-height: 520px) and (orientation: landscape) {
+      h2 {
+        grid-column: 1 / -1;
+      }
+    }
   `,
 })
 export class Recipes {

@@ -455,6 +455,57 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
         animation: none !important;
       }
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      /* The tree on the right from top to bottom; on the left, what the chosen node does. */
+      .page {
+        display: grid;
+        grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.05fr);
+        column-gap: 14px;
+        padding: 12px var(--right) 0 var(--left);
+      }
+      header {
+        display: contents;
+      }
+      header > *,
+      .info {
+        grid-column: 1;
+      }
+      header > .names {
+        grid-area: 1 / 2;
+        margin: 0;
+        align-self: center;
+      }
+      .scroll {
+        grid-area: 2 / 2 / -1;
+      }
+      .slots {
+        margin: 8px 0;
+      }
+      .slots button {
+        padding-inline: 12px;
+      }
+      .path {
+        margin-bottom: 8px;
+      }
+      .info {
+        margin: 0 0 calc(10px + env(safe-area-inset-bottom));
+        min-height: 0;
+        overflow: auto;
+        grid-template-columns: minmax(0, 1fr);
+        align-content: safe center;
+      }
+      .info .btn {
+        white-space: normal;
+        padding-block: 6px;
+      }
+      h1 {
+        font-size: 1.375rem;
+      }
+      .pts {
+        white-space: nowrap;
+        font-size: 1.25rem;
+      }
+    }
   `,
 })
 export class Skills implements AfterViewInit {

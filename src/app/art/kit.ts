@@ -568,6 +568,9 @@ export class Rig {
   private readonly cloths: { at: Patch; draw: (g: CanvasRenderingContext2D) => void }[] = [];
   private row = { x: 0, y: 0, h: 0 };
 
+  /** Moves the hair out of the way of what covers it. */
+  tuck?: (x: number, y: number, z: number) => V3;
+
   constructor(readonly skin: Skin) {}
 
   /** Reserves a piece of cloth of w x h px and remembers how to paint it. */
@@ -642,6 +645,10 @@ export class Rig {
     if (mirror) m.premultiply(new Matrix4().makeScale(-1, 1, 1));
     g.applyMatrix4(m);
     if (m.determinant() < 0) g = flip(g);
+    if (this.tuck && paint.kind === 'hair') {
+      const q = g.attributes['position'];
+      for (let i = 0; i < q.count; i++) q.setXYZ(i, ...this.tuck(q.getX(i), q.getY(i), q.getZ(i)));
+    }
     const n = g.attributes['position'].count;
     const c = new Color(paint.color);
     const tip = new Color(paint.tip ?? paint.color);

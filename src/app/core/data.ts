@@ -399,7 +399,7 @@ export const MATERIAL = [
   ['del monarca caído', 'del fin de los días', 'del abismo'],
 ];
 export const NOUN: Record<Exclude<Slot, 'arma'>, string[]> = {
-  casco: ['Yelmo', 'Casco', 'Corona'],
+  casco: ['Yelmo', 'Casco', 'Celada'],
   pecho: ['Peto', 'Coraza', 'Armadura'],
   guantes: ['Guanteletes', 'Brazales', 'Garras'],
   botas: ['Botas', 'Grebas', 'Escarpes'],
@@ -414,7 +414,7 @@ export const WEAPON_NOUN: Record<ClassId, string[]> = {
   arquero: ['Arco', 'Arco largo', 'Arco recurvo'],
   sanador: ['Cetro', 'Cetro solar', 'Cayado'],
 };
-const FEMININE = /^(Hoja|Dagas|Vara|Espada|Corona|Coraza|Armadura|Garras|Botas|Grebas|Capa)/;
+const FEMININE = /^(Hoja|Dagas|Vara|Espada|Celada|Coraza|Armadura|Garras|Botas|Grebas|Capa)/;
 const PLURAL = /^(Dagas|Colmillos|Kukris|Guanteletes|Brazales|Garras|Botas|Grebas|Escarpes)/;
 const worn = (noun: string) =>
   `gastad${FEMININE.test(noun) ? 'a' : 'o'}${PLURAL.test(noun) ? 's' : ''}`;

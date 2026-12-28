@@ -1,9 +1,9 @@
 import { ClassId, Hero, Item, Slot } from '../core/models';
 import { Actor, Clip, Clips, Pose } from './actor';
 import { addWeapon, GEAR_SLOTS, paletteOf } from './gear';
-import { CUTS } from './hair';
 import { mix } from './ink';
 import { buildHead } from './head';
+import { tuck } from './helm';
 import { facet, loft, lock, Paint, Rig, Skin, sculpt } from './kit';
 import { addArmor, hunterBody, outfit } from './tailor';
 
@@ -1266,10 +1266,11 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
     ),
     { color: '#1a1016', ink: false },
   );
+  if (equip.casco) rig.tuck = tuck(equip.casco);
   buildHead(rig, hero);
+  rig.tuck = undefined;
   outfit(rig, hero, equip.pecho);
-  for (const slot of GEAR_SLOTS)
-    if (equip[slot]) addArmor(rig, equip[slot], girl, CUTS[hero.look.hair]?.vol);
+  for (const slot of GEAR_SLOTS) if (equip[slot]) addArmor(rig, equip[slot], girl);
   // Apart from the hands, so that they can hold a tool instead.
   rig.bone('armsR', 'handR', [0, 0, 0]);
   rig.bone('armsL', 'handL', [0, 0, 0]);

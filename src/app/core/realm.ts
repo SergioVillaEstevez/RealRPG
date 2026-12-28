@@ -493,6 +493,14 @@ export function propsNear(at: At, d: number): Prop[] {
 /* ---------- walking ---------- */
 const wet = (x: number, z: number) => heightAt(x, z) < WATER - 0.45;
 /** Moves a round body, sliding along trees, houses, walls and shores. */
+/** Where one walks: how high it is, and what gets in the way. */
+export interface Ground {
+  height(x: number, z: number): number;
+  /** Moves a round body, sliding along whatever it touches. */
+  move(at: At, dx: number, dz: number, r: number): At;
+  /** Indoors only: whether nothing but air stands between two points. */
+  clear?(a: At, b: At): boolean;
+}
 export function wander(at: At, dx: number, dz: number, r: number): At {
   let { x, z } = at;
   const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.25));
@@ -539,6 +547,7 @@ export function wander(at: At, dx: number, dz: number, r: number): At {
   }
   return { x, z };
 }
+export const LAND: Ground = { height: heightAt, move: wander };
 
 /* ---------- what the clock brings ---------- */
 const MINUTE = 60_000;
@@ -730,7 +739,7 @@ export function sources(at: At, d: number, now: number): Source[] {
   return out;
 }
 
-export function roamerFight(g: Roamer, playerLevel: number, seed: number, first: boolean) {
+export function roamerFight(g: Roamer, playerLevel: number, seed: number) {
   const base = dungeonLevel(g.rank, playerLevel);
   const u = g.unique === undefined ? null : UNIQUES[g.unique];
   const count = playerLevel >= 4 ? g.count : 1;
@@ -755,7 +764,6 @@ export function roamerFight(g: Roamer, playerLevel: number, seed: number, first:
     world: true,
     unique: g.unique,
     night: g.night,
-    opening: first ? 0.15 : 0,
   };
   return enc;
 }

@@ -12,7 +12,6 @@ import { Router } from '@angular/router';
 import { Vector3 } from 'three';
 import { Actor } from '../art/actor';
 import { bound } from '../art/bound';
-import { THEMES } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
 import { castSpell, POSE, spellOf, warmUp } from '../art/spells';
@@ -250,25 +249,16 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
                 <p class="dim small">Mochila llena: lo que no cabía se ha convertido en esencia.</p>
               }
             } @else {
-              @if (enc.kind === 'mazmorra') {
-                <p>
-                  Pierdes un 5% de tu oro y despiertas en la entrada, ya curado. Los enemigos que
-                  venciste no vuelven.
-                </p>
-              } @else {
-                <p>
-                  Pierdes un 5% de tu oro. Cúrate en una taberna, mejora tu equipo en el herrero y
-                  vuelve.
-                </p>
-              }
+              <p>
+                Pierdes un 5% de tu oro. Cúrate en una taberna, mejora tu equipo en el herrero y
+                vuelve.
+              </p>
               <p class="dim">
                 Pulsa Esquivar justo antes del golpe: evitas el daño y tu siguiente ataque es
                 crítico.
               </p>
             }
-            <button class="btn block" (click)="leave()">
-              {{ enc.kind === 'mazmorra' ? 'Seguir explorando' : 'Volver al mapa' }}
-            </button>
+            <button class="btn block" (click)="leave()">Volver al mapa</button>
           </div>
         </div>
       }
@@ -707,6 +697,71 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
     .end h1 {
       font-size: 2.125rem;
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      /* On its side: the enemy up on the left, you below it and every button under the right thumb. */
+      header,
+      .me {
+        width: 40%;
+      }
+      header {
+        right: auto;
+        padding: 12px 0 12px var(--left);
+        background: none;
+        text-shadow: 0 1px 4px #000;
+      }
+      footer {
+        padding: 0;
+        background: linear-gradient(0deg, rgba(7, 7, 15, 0.85), transparent 80%);
+        height: 200px;
+        pointer-events: none;
+      }
+      footer > * {
+        position: absolute;
+        bottom: calc(14px + env(safe-area-inset-bottom));
+        pointer-events: auto;
+      }
+      .me {
+        left: var(--left);
+        width: 32%;
+      }
+      .pad {
+        right: var(--right);
+        width: min(46%, 350px);
+        margin: 0;
+        gap: 6px 3px;
+        grid-template-rows: auto 70px;
+      }
+      .warn {
+        top: 12%;
+      }
+      .banner {
+        top: 22%;
+        font-size: 1.375rem;
+        padding: 9px 24px;
+      }
+      .party {
+        top: 132px;
+        left: var(--left);
+      }
+      .band {
+        height: 170px;
+      }
+      .soul {
+        left: auto;
+        width: 46%;
+        top: 0;
+        align-content: center;
+        padding: 16px var(--right) 16px 24px;
+        background: linear-gradient(270deg, rgba(5, 5, 14, 0.96) 70%, transparent);
+      }
+      .end {
+        padding: 10px;
+      }
+      .end .win {
+        max-height: 100%;
+        overflow: auto;
+      }
+    }
   `,
 })
 export class Fight implements AfterViewInit, OnDestroy {
@@ -819,12 +874,7 @@ export class Fight implements AfterViewInit, OnDestroy {
 
   ngAfterViewInit() {
     const s = (this.stage = new Stage(this.canvas().nativeElement, {
-      aura:
-        this.enc.kind === 'mazmorra'
-          ? THEMES[this.enc.rank].lamp
-          : this.enc.kind === 'incursion'
-            ? this.color
-            : '#5a6cff',
+      aura: this.enc.kind === 'incursion' ? this.color : '#5a6cff',
     }));
     this.team = [this.save, ...this.enc.allies].map((m, i) => {
       const a = buildHunter(m.hero, m.equip);
@@ -837,7 +887,6 @@ export class Fight implements AfterViewInit, OnDestroy {
     warmUp(s);
     this.squad.forEach((p, i) => this.pets.push(this.call(p, DENS[i])));
     this.nextFoe();
-    if (this.enc.opening) this.say('Golpe por sorpresa', '#ffd257');
     s.onFrame = (dt) => this.update(dt);
     if (this.enc.kind === 'incursion') this.say('Empieza la incursión', this.color);
     if (this.enc.kind === 'rival') {
@@ -1127,8 +1176,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     let loot: Loot | undefined;
     let overflow = 0;
     if (win) {
-      const home = this.enc.kind === 'mazmorra';
-      const pos = !home && this.geo.pos();
+      const pos = this.geo.pos();
       loot = rewards(
         this.enc,
         this.save.hero.cls,
@@ -1196,7 +1244,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.leave();
   }
   protected leave() {
-    this.router.navigateByUrl(this.enc.kind === 'mazmorra' ? '/mazmorra' : '/mapa');
+    this.router.navigateByUrl('/mapa');
   }
 
   private say(text: string, color: string) {

@@ -538,6 +538,63 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
     .totals b {
       color: var(--ink);
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      header {
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 26px;
+        padding: 14px var(--right) 10px var(--left);
+      }
+      header .kanji {
+        display: none;
+      }
+      .scroll {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+        grid-auto-flow: dense;
+        grid-auto-rows: max-content;
+        gap: 10px 14px;
+        padding: 4px var(--right) 20px var(--left);
+      }
+      .path,
+      .card,
+      .prize,
+      .lead,
+      .tally {
+        grid-column: 1;
+      }
+      .path,
+      .lead {
+        align-self: center;
+      }
+      .card {
+        grid-row: span 3;
+        align-self: start;
+      }
+      .card.bonus {
+        grid-row: span 2;
+      }
+      .card.end {
+        grid-row: auto;
+      }
+      .task {
+        grid-column: 2;
+      }
+      .scroll > .btn {
+        grid-column: 2;
+        align-self: center;
+      }
+      .feats,
+      .totals {
+        grid-column: 1 / -1;
+      }
+      .feats {
+        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      }
+      .totals {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
   `,
 })
 export class Quests {

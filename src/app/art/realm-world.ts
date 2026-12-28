@@ -65,7 +65,7 @@ import { LANDS } from './lands';
 import { Meadow } from './meadow';
 import { level, QUALITY } from './quality';
 import { casts, SHADE, SHADE_GLSL, Shade, SUN } from './shade';
-import { dot, paint, sigil, Stage } from './stage';
+import { paint, sigil, Stage } from './stage';
 
 export { LANDS } from './lands';
 
@@ -1087,20 +1087,6 @@ void main(){
     this.sky.fresh = true;
   }
   /** Soft light on the ground, for chests and the like. */
-  halo(color: string, size: number): Mesh {
-    const m = new Mesh(
-      new PlaneGeometry(size, size),
-      new MeshBasicMaterial({
-        map: dot(),
-        color,
-        transparent: true,
-        blending: AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    m.rotation.x = -Math.PI / 2;
-    return m;
-  }
   dispose() {
     this.shade?.dispose();
     this.meadow?.dispose();

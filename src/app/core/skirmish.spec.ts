@@ -1,5 +1,6 @@
+import { bossPack, groundOf, layout, newRun, packEncounter, sees, tileAt } from './dungeon';
 import { Body } from './motion';
-import { ClassId, MonsterId } from './models';
+import { ClassId, MonsterId, Rank } from './models';
 import { heightAt, propsNear, roamerFight, TOWNS, WATER } from './realm';
 import { derive, starterGear } from './rules';
 import { CLASSES } from './data';
@@ -23,18 +24,21 @@ const field = (() => {
   throw new Error('no open ground');
 })();
 
-function begin(cls: ClassId, level = 1, count = 1, monster: MonsterId = 'lobo', seed = 5) {
+/** Someone of that level with the first gear and its points well spent. */
+function hunter(cls: ClassId, level: number) {
   const def = CLASSES[cls];
   const stats = { ...def.base };
   const pts = (level - 1) * 3;
   stats[def.main] += Math.round(pts * 0.55);
   stats.vitalidad += Math.round(pts * 0.45);
   const equip = starterGear(cls);
-  const me = derive(cls, level, stats, equip);
-  const kit = kitOf({ hero: { cls }, equip });
+  return { me: derive(cls, level, stats, equip), kit: kitOf({ hero: { cls }, equip }) };
+}
+function begin(cls: ClassId, level = 1, count = 1, monster: MonsterId = 'lobo', seed = 5) {
+  const { me, kit } = hunter(cls, level);
   const f = new Skirmish(cls, me, level, 1, kit, seed);
   const g = { ...field, key: 'g', until: 1, monster, count, rank: 0 as const };
-  const enc = roamerFight(g, level, seed, false);
+  const enc = roamerFight(g, level, seed);
   const spots = enc.foes.map((_, i) => ({ x: field.x + i * 1.6, z: field.z + 5 }));
   const foes = f.add('g', enc, spots);
   return { f, foes, body: new Body(field) };
@@ -48,7 +52,9 @@ function play(
   care: number,
   seed: number,
 ) {
-  const { f, foes, body } = begin(cls, level, count, monster, seed);
+  return finish(begin(cls, level, count, monster, seed), care, seed);
+}
+function finish({ f, foes, body }: ReturnType<typeof begin>, care: number, seed: number) {
   f.wake('g');
   f.lock = foes[0];
   let face = 0;
@@ -66,7 +72,9 @@ function play(
       n = (n * 16807) % 2147483647;
       will = n / 2147483647 < care;
     }
-    if (danger && will && danger.t < 0.22 && within(danger, body.at, 0.8)) body.dive(face + 1.6);
+    const rush = danger?.blow === 'embestida';
+    if (danger && will && danger.t < (rush ? 0.1 : 0.22) && (rush || within(danger, body.at, 0.8)))
+      body.dive(face + 1.6);
     const far = to ? Math.hypot(to.x - body.at.x, to.z - body.at.z) - to.r : 0;
     const go = far > (f.melee ? 1.8 : 7);
     body.step(dt, {
@@ -197,5 +205,87 @@ describe('Combate en el mundo', () => {
     expect(passed).toBe(true);
     expect(log.filter((e) => e.t === 'cleared').length).toBe(1);
     expect(f.lock).toBeNull();
+  });
+
+  /** In front of a group of a dungeon, with the door already open. */
+  const enter = (cls: ClassId, level: number, rank: Rank, i: number, seed: number) => {
+    const run = newRun(seed, rank, level);
+    const map = layout(run.seed, run.rank, run.level);
+    const ground = groundOf(map, () => false);
+    const p = map.packs[i];
+    const { me, kit } = hunter(cls, level);
+    const f = new Skirmish(cls, me, level, 1, kit, seed, ground);
+    const enc = packEncounter(map, run, i);
+    const foes = f.add(
+      'g',
+      enc,
+      enc.foes.map((_, k) => ({ x: p.x + (k ? -0.65 : 0.65), z: p.z })),
+    );
+    return { map, f, foes, body: new Body({ x: p.x, z: p.z + 3 }, ground) };
+  };
+  it('dungeons can be won with care, boss included, and nobody leaves through a wall', () => {
+    for (const [level, rank] of [
+      [2, 0],
+      [8, 0],
+      [14, 1],
+    ] as [number, Rank][])
+      for (const boss of [false, true]) {
+        const row: string[] = [];
+        let sum = 0;
+        for (const cls of Object.keys(CLASSES) as ClassId[]) {
+          let [won, left, time] = [0, 0, 0];
+          for (let n = 0; n < 8; n++) {
+            const seed = 40 + n * 13;
+            const e = enter(cls, level, rank, boss ? 4 : 2, seed);
+            const { f } = finish(e, 0.85, seed);
+            if (!f.down && !f.active) won++;
+            left += f.hp / f.me.hp / 8;
+            time += f.time / 8;
+            for (const at of [e.body.at, ...e.foes])
+              expect(tileAt(e.map, at.x, at.z)).toBeGreaterThan(0);
+          }
+          row.push(`${cls} ${won}/8 ${left.toFixed(2)} ${time.toFixed(0)}s`);
+          expect(won, `${cls} ${level} ${boss}`).toBeGreaterThanOrEqual(4);
+          sum += won;
+          expect(time).toBeLessThan(90);
+        }
+        // Of forty-eight, and only with the gear one starts with.
+        expect(sum).toBeGreaterThan(41);
+        console.log('mazmorra', level, rank, boss ? 'jefe' : 'grupo', row.join(' | '));
+      }
+  });
+  it('no blow, arrow or spell goes through a wall', () => {
+    const { map, f, foes } = enter('arquero', 10, 0, 2, 7);
+    const foe = foes[0];
+    const room = map.rooms[2];
+    // Somewhere close, but with rock in between.
+    let at = { x: 0, z: 0 };
+    for (let a = 0; a < 6.3; a += 0.05) {
+      const to = { x: room.x + Math.sin(a) * 9, z: room.z + Math.cos(a) * 9 };
+      if (!sees(map, to, foe, false)) at = to;
+    }
+    expect(at.x || at.z).toBeTruthy();
+    const me = { ...at, face: Math.atan2(foe.x - at.x, foe.z - at.z), high: 0, rolled: 9 };
+    f.tick(1 / 60, me);
+    f.lock = foe;
+    expect(f.aim()).toBeUndefined();
+    f.attack();
+    for (let i = 0; i < 60; i++) f.tick(1 / 60, me);
+    expect(foe.hp).toBe(foe.foe.hp);
+    expect(foe.awake).toBe(false);
+    expect(bossPack(map)).toBe(4);
+  });
+  it('indoors there is no sky to open the wings in', () => {
+    const { body } = enter('mago', 5, 0, 1, 3);
+    body.jump();
+    let top = 0;
+    for (let i = 0; i < 60; i++) {
+      body.step(1 / 60, { x: 0, z: 0, sprint: false, mount: 0 });
+      if (body.high > 1) body.jump();
+      top = Math.max(top, body.high);
+    }
+    expect(body.gliding).toBe(false);
+    expect(top).toBeLessThan(1.6);
+    expect(body.aloft).toBe(false);
   });
 });

@@ -86,9 +86,10 @@ export function pieceRig(item: Item, cls: ClassId): { rig: Rig; turn: V3; pad: n
   return { rig, turn, pad };
 }
 /** Inventory pictures are the real 3D pieces, so what you see is what you wear. */
-export function itemImage(item: Item, cls: ClassId): string {
+export function itemImage(item: Item, cls: ClassId, size = 192): string {
   const c = item.cls ?? cls;
   const key = [
+    size,
     item.slot,
     item.rank,
     item.variant,
@@ -98,7 +99,7 @@ export function itemImage(item: Item, cls: ClassId): string {
   if (url) return url;
   const { rig, turn, pad } = pieceRig(item, cls);
   rig.root.updateMatrixWorld(true);
-  url = shoot(rig, 192, turn, pad, pad < 0.7);
+  url = shoot(rig, size, turn, pad, pad < 0.7);
   cache.set(key, url);
   return url;
 }

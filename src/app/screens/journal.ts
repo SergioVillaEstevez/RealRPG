@@ -192,6 +192,26 @@ import { Recipes } from '../ui/recipes';
       padding-bottom: 14px;
       line-height: 1.45;
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      /* Two columns, as in a real diary. */
+      .page {
+        display: block;
+        columns: 2;
+        column-gap: 22px;
+        padding: 14px var(--right) 20px var(--left);
+      }
+      h1 {
+        column-span: all;
+        margin-bottom: 12px;
+      }
+      .page > :not(h1) {
+        break-inside: avoid;
+        margin-bottom: 20px;
+      }
+      .page > app-recipes {
+        break-inside: auto;
+      }
+    }
   `,
 })
 export class Journal {

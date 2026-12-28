@@ -110,11 +110,8 @@ export function emblem(
 }
 
 /* ---------- head, in the coordinates of the head: the brow is at y = -110 ---------- */
-export function crown(g: G, item: Item) {
-  [helm, kabuto, diadem][item.variant % 3](g, item);
-}
-/** Winged helmet: brow plate, cheek guards and a crest. */
-function helm(g: G, item: Item) {
+/** Open helmet with wings: it covers the head and leaves the face to be seen. */
+export function helm(g: G, item: Item) {
   const c = paletteOf(item);
   const r = item.rank;
   for (let i = 0; i < 1 + (r >> 1); i++)
@@ -150,6 +147,16 @@ function helm(g: G, item: Item) {
     );
     if (r >= 2) edging(g, 'M-172 -90 L-177 -20 L-160 42', 5, c.trim);
   });
+  // The bowl, over all the hair.
+  cel(
+    g,
+    'M-176 -70 C-196 -210 -124 -292 0 -296 C124 -292 196 -210 176 -70 L112 -112 C78 -126 38 -124 0 -84 C-38 -124 -78 -126 -112 -112Z',
+    steel(g, -170, -290, 150, -80, c.plate),
+    () => {
+      blot(g, 'M-128 -250 L-70 -282 L-84 -150 L-140 -130Z', 'rgba(255,255,255,.3)');
+      cel(g, 'M-24 -310 L24 -310 L16 -150 L-16 -150Z', steel(g, -24, -300, 24, -150, c.trim));
+    },
+  );
   cel(
     g,
     'M-162 -82 C-156 -146 -92 -176 0 -180 C92 -176 156 -146 162 -82 L112 -112 C78 -126 38 -124 0 -84 C-38 -124 -78 -126 -112 -112Z',
@@ -164,97 +171,6 @@ function helm(g: G, item: Item) {
   );
   emblem(g, item, 0, -142, 25, r ? c.glow : c.trim, r >= 2);
 }
-/** War helmet with a crescent on the brow and flaps at the sides. */
-function kabuto(g: G, item: Item) {
-  const c = paletteOf(item);
-  const r = item.rank;
-  both(g, () => {
-    const L = 96 + r * 30;
-    if (r >= 3) horn(g, [-60, -150], [-130, -150 - L * 0.5], [-150, -170 - L * 1.02], 26, c.plate);
-    horn(
-      g,
-      [-6, -150],
-      [-110 - r * 5, -150 - L * 0.12],
-      [-104 - r * 9, -158 - L],
-      46,
-      r === 5 ? c.glow : c.trim,
-      r === 5,
-    );
-    // Flaps: overlapping plates that open outwards.
-    for (let i = r >= 2 ? 2 : 1; i >= 0; i--) {
-      const y = i * 38;
-      const x = i * 13;
-      cel(
-        g,
-        `M${-134 - x} ${-118 + y} L${-184 - x} ${-134 + y} L${-206 - x} ${-84 + y} L${-140 - x} ${-66 + y}Z`,
-        steel(g, -200, -130 + y, -140, -60 + y, i % 2 ? mix(c.plate, c.dark, 0.4) : c.plate),
-      );
-      edging(g, `M${-206 - x} ${-84 + y} L${-140 - x} ${-66 + y}`, 6, c.trim);
-    }
-  });
-  cel(
-    g,
-    'M-160 -92 C-150 -158 -84 -186 0 -186 C84 -186 150 -158 160 -92 C110 -124 60 -132 0 -132 C-60 -132 -110 -124 -160 -92Z',
-    steel(g, -150, -186, 140, -90, c.plate),
-    () => {
-      for (const x of [-92, -46, 46, 92])
-        pen(g, [x * 1.16, -100], [x, -150], [x * 0.6, -190], 6, dusk(c.plate, 0.6), 0.6);
-    },
-  );
-  // Visor.
-  cel(
-    g,
-    'M-168 -84 C-120 -122 -60 -134 0 -134 C60 -134 120 -122 168 -84 C118 -104 60 -110 0 -108 C-60 -110 -118 -104 -168 -84Z',
-    steel(g, -150, -134, 150, -84, c.trim),
-  );
-  emblem(g, item, 0, -152, 34, r ? c.glow : c.trim, r >= 2);
-}
-/** A crown proper: points of different height, stones and, at the top, a halo. */
-function diadem(g: G, item: Item) {
-  const c = paletteOf(item);
-  const r = item.rank;
-  if (r >= 4)
-    glow(g, c.glow, 30, () => {
-      const p = new Path2D();
-      p.ellipse(0, -250 - r * 8, 150, 34, 0, 0, 7);
-      g.strokeStyle = INK;
-      g.lineWidth = 17;
-      g.stroke(p);
-      g.strokeStyle = mix(c.glow, '#ffffff', 0.3);
-      g.lineWidth = 10;
-      g.stroke(p);
-    });
-  const n = 2 + (r >= 1 ? 1 : 0) + (r >= 3 ? 1 : 0);
-  both(g, () => {
-    for (let i = n; i >= 1; i--) {
-      const x = -(i / n) * 134;
-      const y = -128 + (i / n) ** 2 * 30;
-      const L = (i % 2 ? 46 : 74) + r * (i % 2 ? 7 : 15);
-      cel(
-        g,
-        `M${x - 21} ${y + 8} L${x * 1.1 - 6} ${y - L} L${x + 21} ${y + 2}Z`,
-        steel(g, x - 20, y - L, x + 20, y, i % 2 ? c.plate : c.trim),
-      );
-      if (r >= 1 && i % 2 === 0) gem(g, x * 1.1 - 6, y - L - 8, 9, 13, c.glow, 16);
-    }
-    if (r >= 5) horn(g, [-142, -96], [-230, -120], [-236, -236], 26, c.glow, true);
-  });
-  const top = 92 + r * 22;
-  cel(
-    g,
-    `M-30 -122 L-15 ${-146 - top * 0.45} L0 ${-132 - top} L15 ${-146 - top * 0.45} L30 -122Z`,
-    steel(g, -28, -130 - top, 28, -120, c.trim),
-  );
-  cel(
-    g,
-    'M-154 -82 C-128 -124 -64 -134 0 -134 C64 -134 128 -124 154 -82 L148 -58 C120 -98 62 -108 0 -106 C-62 -108 -120 -98 -148 -58Z',
-    steel(g, -150, -130, 150, -60, c.plate),
-  );
-  edging(g, 'M-154 -82 C-128 -124 -64 -134 0 -134 C64 -134 128 -124 154 -82', 7, c.trim);
-  if (r >= 2) both(g, () => gem(g, -92, -104, 9, 13, c.glow, 14));
-  emblem(g, item, 0, -128, 27, r ? c.glow : c.trim, r >= 2);
-}
-
 /* ---------- relics: orb, eye and heart ---------- */
 export function relic(g: G, item: Item, x: number, y: number) {
   const c = paletteOf(item);

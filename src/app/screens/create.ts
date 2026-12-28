@@ -71,6 +71,7 @@ const ROWS: Record<Tab, Row[]> = {
     { key: 'hairTip', label: 'Puntas', colors: HAIR_COLORS },
   ],
 };
+import { wide } from '../ui/wide';
 
 @Component({
   selector: 'app-create',
@@ -88,8 +89,22 @@ const ROWS: Record<Tab, Row[]> = {
         <app-hunter-view
           [hero]="hero()"
           [equip]="gear()"
-          [distance]="step() === 1 ? (tab() !== 'pelo' ? 2.9 : 3.3) : step() ? 7.6 : 10.8"
-          [aim]="step() === 1 ? (tab() !== 'pelo' ? 1.3 : 1.27) : step() ? 0.35 : -0.42"
+          [distance]="
+            step() === 1 ? (tab() !== 'pelo' ? 2.9 : 3.3) : wide() ? 5.6 : step() ? 7.6 : 10.8
+          "
+          [aim]="
+            step() === 1
+              ? wide()
+                ? 1.5
+                : tab() !== 'pelo'
+                  ? 1.3
+                  : 1.27
+              : wide()
+                ? 0.86
+                : step()
+                  ? 0.35
+                  : -0.42
+          "
         />
       }
       @if (hasFlat) {
@@ -414,9 +429,55 @@ const ROWS: Record<Tab, Row[]> = {
       background: rgba(5, 6, 18, 0.7);
       font: 700 1.25rem var(--head);
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      app-hunter-view {
+        left: -52%;
+      }
+      header {
+        inset: 14px auto auto var(--left);
+        width: 42%;
+      }
+      h1 {
+        font-size: 1.625rem;
+      }
+      section,
+      section.stack {
+        inset: 10px var(--right) calc(10px + env(safe-area-inset-bottom)) auto;
+        width: 52%;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 14px 16px;
+      }
+      section > * {
+        flex: none;
+      }
+      section > input {
+        margin-block: auto;
+      }
+      section > .rows,
+      section > .info {
+        flex: 1 1 0;
+        height: auto;
+        min-height: 0;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+      }
+      .rows {
+        margin-right: -16px;
+        padding-right: 16px;
+      }
+      .info .stats {
+        display: grid;
+      }
+      .load {
+        min-height: 36px;
+      }
+    }
   `,
 })
 export class Create {
+  protected readonly wide = wide;
   protected readonly flat = flat;
   protected readonly hasFlat = HAS_FLAT;
   protected readonly toggle = toggleFlat;

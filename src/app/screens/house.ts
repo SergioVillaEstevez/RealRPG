@@ -219,6 +219,20 @@ import { ItemTile } from '../ui/item-tile';
     .veil.on {
       opacity: 1;
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      header {
+        padding: 10px var(--left) 20px;
+      }
+      .sale,
+      .bar3 {
+        inset: auto var(--right) calc(14px + env(safe-area-inset-bottom)) auto;
+        width: min(56%, 420px);
+      }
+      .won {
+        inset: auto var(--right) calc(78px + env(safe-area-inset-bottom)) auto;
+        width: min(56%, 420px);
+      }
+    }
   `,
 })
 export class HouseScreen implements AfterViewInit, OnDestroy {

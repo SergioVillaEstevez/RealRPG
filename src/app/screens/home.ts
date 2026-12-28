@@ -15,6 +15,7 @@ const PANELS = {
   codigo: 'Código',
   borrar: 'Eliminar personaje',
 };
+import { wide } from '../ui/wide';
 
 @Component({
   selector: 'app-home',
@@ -25,7 +26,12 @@ const PANELS = {
         @if (flat()) {
           <app-splash [hero]="s.hero" [equip]="s.equip" />
         } @else {
-          <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6.7" [aim]="0.72" />
+          <app-hunter-view
+            [hero]="s.hero"
+            [equip]="s.equip"
+            [distance]="wide() ? 5.3 : 6.7"
+            [aim]="wide() ? 0.94 : 0.72"
+          />
         }
         @if (hasFlat) {
           <button
@@ -467,9 +473,38 @@ const PANELS = {
     .derived b {
       color: var(--ink);
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      /* The hunter on the left, everything to touch on the right. */
+      app-hunter-view {
+        left: -44%;
+      }
+      .side {
+        right: auto;
+        left: 10px;
+        top: 12%;
+        font-size: 5rem;
+      }
+      header {
+        inset: 0 0 0 46%;
+        padding: 14px var(--right) 0 34px;
+        background: linear-gradient(90deg, transparent, rgba(7, 7, 15, 0.88) 26%);
+      }
+      .xp {
+        margin-top: 10px;
+      }
+      section {
+        inset: auto 0 0 46%;
+        padding: 0 var(--right) calc(14px + env(safe-area-inset-bottom)) 34px;
+        background: none;
+      }
+      .go {
+        min-height: 60px;
+      }
+    }
   `,
 })
 export class Home {
+  protected readonly wide = wide;
   protected readonly flat = flat;
   protected readonly hasFlat = HAS_FLAT;
   protected readonly toggle = toggleFlat;

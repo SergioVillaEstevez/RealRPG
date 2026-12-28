@@ -396,6 +396,7 @@ button:disabled {
 }
 .sheet {
   width: 100%;
+  grid-auto-rows: max-content;
   max-height: 82%;
   overflow: auto;
   overscroll-behavior: contain;
@@ -529,5 +530,43 @@ button:disabled {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  /* The phone on its side: the menu is a column on the left and screens take all the width. */
+  :root {
+    --nav: 0px;
+    --rail: calc(84px + env(safe-area-inset-left));
+    --left: max(16px, env(safe-area-inset-left));
+    --right: max(16px, env(safe-area-inset-right));
+  }
+  app-root {
+    max-width: none;
+  }
+  app-root.railed > *:not(router-outlet, nav, .toast, .feat, .up) {
+    --left: 16px;
+    position: absolute;
+    inset: 0 0 0 var(--rail);
+  }
+  /* What came up from below comes in from the side, as tall as the screen. */
+  .sheet-bg {
+    align-items: stretch;
+    justify-content: flex-end;
+  }
+  .sheet {
+    width: min(100%, calc(430px + var(--right)));
+    max-height: none;
+    align-content: start;
+    padding: 16px var(--right) 16px 20px;
+    animation-name: slide;
+  }
+  .sheet.win {
+    box-shadow: inset 3px 0 0 var(--system);
+  }
+  @keyframes slide {
+    from {
+      transform: translateX(60px);
+      opacity: 0;
+    }
   }
 }

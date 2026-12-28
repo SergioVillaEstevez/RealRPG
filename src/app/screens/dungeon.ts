@@ -55,6 +55,7 @@ import { Delve } from './delve';
       overscroll-behavior: contain;
       display: grid;
       align-content: start;
+      grid-auto-rows: max-content;
       gap: 12px;
       padding: calc(18px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom));
       background: radial-gradient(120% 50% at 50% 0, #221a4a, transparent), var(--void);
@@ -127,6 +128,16 @@ import { Delve } from './delve';
       box-shadow:
         0 0 0 3px #05060f,
         0 0 0 5px color-mix(in srgb, var(--c) 60%, #1c1a30);
+    }
+    @media (max-height: 520px) and (orientation: landscape) {
+      .list {
+        grid-template-columns: 1fr 1fr;
+        padding: 14px var(--right) calc(16px + env(safe-area-inset-bottom)) var(--left);
+      }
+      header,
+      .list > p {
+        grid-column: 1 / -1;
+      }
     }
   `,
 })

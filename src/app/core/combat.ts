@@ -134,7 +134,7 @@ export class Combat {
     });
     this.pets = (kit.pets ?? []).map((p, i) => ({ atk: me.atk * p, cd: 1 + i * 0.45 }));
     this.party = [fighter(me, cls, hpFraction), ...allies.map((a) => fighter(a, a.cls))];
-    this.foeHp = Math.round(this.foe.hp * (1 - (enc.opening ?? 0)));
+    this.foeHp = this.foe.hp;
     this.ult = Math.min(100, kit.bonus.opener * 100);
     this.raiseBarrier();
   }

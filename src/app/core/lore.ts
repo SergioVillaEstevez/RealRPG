@@ -226,9 +226,9 @@ const PIECES: Record<PieceId, [string, string, string]> = {
     'Lo tallaron pastores que sabían contar a los suyos y volver a por el que falta.',
   ],
   casco: [
-    'Te cubre la frente y te despeja las ideas.',
-    'Hecho para recibir el golpe que no viste venir.',
-    'Protege como un yelmo e impone mucho más.',
+    'Abierto por delante: el enemigo tiene que verte la cara cuando pierde.',
+    'La visera baja y ya solo se ven dos ojos encendidos.',
+    'Cerrada del todo. Nadie sabe quién hay dentro, y prefieren no preguntar.',
   ],
   pecho: [
     'Va pegado al corazón y se nota que lo cuida.',

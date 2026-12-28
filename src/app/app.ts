@@ -9,6 +9,7 @@ import { Icon } from './ui/icon';
 
 @Component({
   selector: 'app-root',
+  host: { '[class.railed]': '!bare()' },
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon],
   template: `
     <router-outlet />
@@ -335,6 +336,114 @@ import { Icon } from './ui/icon';
       from {
         transform: scaleY(0.05);
         opacity: 0;
+      }
+    }
+    @media (max-height: 520px) and (orientation: landscape) {
+      nav {
+        inset: 0 auto 0 0;
+        width: var(--rail);
+        height: auto;
+        padding: 6px 0 6px env(safe-area-inset-left);
+        grid-template: repeat(5, minmax(0, 1fr)) / 1fr;
+      }
+      nav::before,
+      nav::after {
+        inset: 0;
+        background: linear-gradient(180deg, var(--violet), var(--system) 50%, var(--violet));
+        clip-path: polygon(
+          0 0,
+          calc(100% - 8px) 0,
+          calc(100% - 8px) 20%,
+          100% 25%,
+          100% 75%,
+          calc(100% - 8px) 80%,
+          calc(100% - 8px) 100%,
+          0 100%
+        );
+      }
+      nav::after {
+        inset: 0 2.5px 0 0;
+        background:
+          radial-gradient(circle, rgba(130, 160, 255, 0.2) 1.1px, transparent 1.5px) 0 0 / 7px 7px,
+          linear-gradient(90deg, #0b0d1e, #1b2350);
+      }
+      nav a {
+        align-content: center;
+        padding: 0 6px 0 0;
+      }
+      .slab {
+        inset: 1px 3px 1px 0;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          color-mix(in srgb, var(--c) 75%, transparent)
+        );
+        clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+        transform: scaleX(0);
+        transform-origin: left;
+      }
+      .on .slab {
+        transform: none;
+      }
+      .sign {
+        bottom: auto;
+        top: 0;
+      }
+      .gem {
+        height: 34px;
+      }
+      .gem::before,
+      .gem::after {
+        width: 26px;
+        height: 26px;
+        margin: -13px;
+      }
+      .on .gem {
+        transform: translateY(-4px) scale(0.88);
+      }
+      nav a:active .gem {
+        transform: scale(0.86);
+      }
+      .tag {
+        font-size: 0.75rem;
+      }
+      .dot,
+      .on .dot {
+        top: 0;
+        left: calc(50% + 10px);
+      }
+      .toast,
+      .feat {
+        left: calc(var(--rail) + 16px);
+        max-width: 460px;
+        margin: 0 auto;
+      }
+      .toast {
+        top: 14px;
+      }
+      .up {
+        padding: 10px var(--right) 10px var(--left);
+      }
+      .up .win {
+        width: min(100%, 600px);
+        max-height: 100%;
+        overflow: auto;
+        padding: 20px 24px;
+        grid-template-columns: 1fr 1.25fr;
+        column-gap: 22px;
+        align-items: center;
+      }
+      .up .win > * {
+        grid-column: 2;
+      }
+      .up .win > .lead {
+        grid-area: 1 / 1;
+      }
+      .up .win > .big {
+        grid-area: 2 / 1 / span 2;
+      }
+      .up .win > .row {
+        grid-area: 4 / 1;
       }
     }
   `,

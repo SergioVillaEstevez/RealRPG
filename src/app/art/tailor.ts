@@ -1,6 +1,7 @@
 import { OctahedronGeometry, SphereGeometry, TorusGeometry } from 'three';
 import { Hero, Item } from '../core/models';
 import { fin, paletteOf, Palette } from './gear';
+import { addHelm } from './helm';
 import { alpha, blot, both, cel, dusk, edging, INK, mix, P, pen, steel } from './ink';
 import { bust, facet, lock, loft, Paint, panel, Patch, Place, Rig, tube, V3 } from './kit';
 
@@ -597,8 +598,7 @@ const metal = (color: string): Paint => ({ color, metal: 1 });
 const lamp = (color: string): Paint => ({ color, glow: 1 });
 const gem = (s: number) => facet(new OctahedronGeometry(s));
 
-/** `puff` is how far the hair stands off the head: crowns sit on top of it. */
-export function addArmor(rig: Rig, item: Item, girl = false, puff = 0.012) {
+export function addArmor(rig: Rig, item: Item, girl = false) {
   const c = paletteOf(item);
   const r = item.rank;
   const v = item.variant % 3;
@@ -740,83 +740,9 @@ export function addArmor(rig: Rig, item: Item, girl = false, puff = 0.012) {
       if (r >= 1) hipPlates(rig, girl, c, r);
       break;
     }
-    case 'casco': {
-      // Crowns instead of pots: the hair is part of the character.
-      const band = (y: number, dip: number): V3[] => {
-        const x = 0.127 + puff * 0.4;
-        const z = 0.127 + puff * 0.65;
-        return [
-          [-x, y - 0.03, -0.02],
-          [-x * 0.84, y + 0.006, z * 0.6],
-          [0, y - dip, z],
-          [x * 0.84, y + 0.006, z * 0.6],
-          [x, y - 0.03, -0.02],
-        ];
-      };
-      rig.add('head', lock(band(0.196, 0.012), 0.011, 0.006, 18, 8, 0.75), metal(trim));
-      if (r >= 1)
-        rig.add('head', lock(band(0.213, 0.006), 0.005, 0.005, 18, 6, 0.75), metal(c.plate));
-      // Wings over the ears.
-      const blades = 2 + Math.floor(r / 2);
-      rig.pair('head', new SphereGeometry(0.019, 14, 10), r >= 2 ? lamp(c.glow) : metal(trim), {
-        p: [0.13 + puff * 0.4, 0.155, -0.012],
-        s: [0.5, 1, 1],
-      });
-      for (let i = 0; i < blades; i++) {
-        const L = 0.1 + r * 0.018 - i * 0.024;
-        const up = v === 1 ? 0.35 : v === 2 ? 1.25 : 0.8;
-        rig.pair(
-          'head',
-          fin(
-            [
-              [0.136, 0.15 - i * 0.012, 0.004],
-              [0.15 + i * 0.006, 0.165 + L * up * 0.4 - i * 0.026, -0.03 - L * 0.4],
-              [0.158 + i * 0.012, 0.16 + L * up - i * 0.03, -0.05 - L * (1.35 - up * 0.5)],
-            ],
-            0.019 - i * 0.002,
-            0.004,
-          ),
-          i % 2 ? metal(c.plate) : metal(trim),
-        );
-      }
-      if (r >= 2) {
-        rig.add('head', gem(0.015), lamp(c.glow), {
-          p: [0, 0.192, 0.135 + puff * 0.65],
-          s: [0.8, 1.6, 0.6],
-        });
-        // Horns rising out of the hair.
-        const L = 0.08 + r * 0.024;
-        rig.pair(
-          'head',
-          fin(
-            [
-              [0.062, 0.232, 0.066],
-              [0.098 + (v === 1 ? 0.03 : 0), 0.25 + L * 0.5, 0.05],
-              [v === 2 ? 0.12 : 0.082, 0.25 + L, v === 1 ? -0.05 : 0.02],
-            ],
-            0.015,
-            0.012,
-          ),
-          r === 5 ? lamp(c.glow) : metal(c.trim),
-        );
-      }
-      if (r >= 4)
-        for (const x of [-0.034, 0, 0.034])
-          rig.add(
-            'head',
-            fin(
-              [
-                [x, 0.2, 0.128 + puff * 0.65 - Math.abs(x) * 0.3],
-                [x * 1.3, 0.235, 0.13 + puff * 0.65 - Math.abs(x) * 0.3],
-                [x * 1.7, x ? 0.262 : 0.29, 0.115 + puff * 0.65],
-              ],
-              0.01,
-              0.005,
-            ),
-            metal(c.trim),
-          );
+    case 'casco':
+      addHelm(rig, item);
       break;
-    }
     case 'guantes': {
       const map = rig.cloth(200, 210, (g, w, h) => gauntlet(g, w, h, c, r));
       for (const s of SIDES) {

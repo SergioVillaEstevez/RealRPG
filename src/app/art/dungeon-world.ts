@@ -938,6 +938,22 @@ export function buildChest(rich: boolean, lamp: string): Rig {
   return rig;
 }
 
+/** Light lying on the ground, for what is worth a look. */
+export function glow(color: string, size: number): Mesh {
+  const m = new Mesh(
+    new PlaneGeometry(size, size),
+    new MeshBasicMaterial({
+      map: dot(),
+      color,
+      transparent: true,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  m.rotation.x = -Math.PI / 2;
+  return m;
+}
+
 /** Soft dark spot that ties a figure to the ground. */
 export function shadow(size: number): Mesh {
   const m = new Mesh(

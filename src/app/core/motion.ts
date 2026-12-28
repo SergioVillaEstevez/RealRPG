@@ -1,4 +1,4 @@
-import { At, EDGE, heightAt, WATER, wander } from './realm';
+import { At, EDGE, Ground, LAND, WATER } from './realm';
 
 /** Metres per second. */
 export const WALK = 2.9;
@@ -48,20 +48,23 @@ export class Body {
   private fast = 0;
   private wish: Wish = { x: 0, z: 0, sprint: false, mount: 0 };
 
-  constructor(public at: At) {
-    this.y = heightAt(at.x, at.z);
+  constructor(
+    public at: At,
+    private readonly ground: Ground = LAND,
+  ) {
+    this.y = ground.height(at.x, at.z);
   }
   get speed() {
     return Math.hypot(this.vx, this.vz);
   }
   /** Metres between the feet and the ground. */
   get high() {
-    return this.y - heightAt(this.at.x, this.at.z);
+    return this.y - this.ground.height(this.at.x, this.at.z);
   }
   /** Somewhere else, at once. */
   place(at: At, up = 0) {
     this.at = { ...at };
-    this.y = heightAt(at.x, at.z) + up;
+    this.y = this.ground.height(at.x, at.z) + up;
     this.vx = this.vz = this.vy = this.roll = 0;
     this.aloft = up > 0.1;
     this.gliding = false;
@@ -71,13 +74,13 @@ export class Body {
     this.rest = 0.7;
     if (!this.stamina) this.spent = true;
   }
-  /** Jumps from the ground; in the air, opens or folds the wings. */
+  /** Jumps from the ground; in the air, opens or folds the wings, if there is a sky. */
   jump(): boolean {
     if (this.roll > 0) return false;
     if (this.aloft) {
       if (this.wish.mount) return false;
       if (this.gliding) this.gliding = false;
-      else if (this.high > 0.9 && !this.spent) {
+      else if (this.high > 0.9 && !this.spent && !this.ground.clear) {
         this.gliding = true;
         this.vy = Math.max(this.vy, 0.6);
         this.feats.push('planea');
@@ -152,15 +155,15 @@ export class Body {
     }
     const [dx, dz] = [this.vx * dt, this.vz * dt];
     const up = this.high;
-    const over = heightAt(this.at.x, this.at.z) < WATER - 0.4;
+    const over = this.ground.height(this.at.x, this.at.z) < WATER - 0.4;
     if (this.aloft && (up > CLEAR || over)) {
       const [x, z] = [this.at.x + dx, this.at.z + dz];
       const far = Math.max(1, Math.hypot(x, z) / EDGE);
       this.at = { x: x / far, z: z / far };
     } else if (Math.hypot(dx, dz) > 1e-5 || !this.aloft)
-      this.at = wander(this.at, dx, dz, wish.mount ? 0.45 : 0.32);
+      this.at = this.ground.move(this.at, dx, dz, wish.mount ? 0.45 : 0.32);
 
-    const floor = heightAt(this.at.x, this.at.z);
+    const floor = this.ground.height(this.at.x, this.at.z);
     if (this.aloft) {
       this.vy -= GRAVITY * dt;
       if (this.gliding) {
@@ -199,7 +202,7 @@ export class Body {
     for (let d = 2; d < 60; d += 2)
       for (let i = 0; i < 12; i++) {
         const [x, z] = [Math.sin(i * 0.5236), Math.cos(i * 0.5236)];
-        if (heightAt(this.at.x + x * d, this.at.z + z * d) > WATER) return [x, z];
+        if (this.ground.height(this.at.x + x * d, this.at.z + z * d) > WATER) return [x, z];
       }
     return [0, 1];
   }

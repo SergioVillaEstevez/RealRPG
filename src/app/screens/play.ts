@@ -118,6 +118,27 @@ import { Icon } from '../ui/icon';
     .deep b {
       font-size: 1.25rem;
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      .list {
+        grid-template: auto minmax(0, 1fr) auto / 1.15fr 1.15fr 1fr;
+        padding: 18px var(--right) calc(12px + env(safe-area-inset-bottom)) var(--left);
+      }
+      h1,
+      .small {
+        grid-column: 1 / -1;
+      }
+      .mode {
+        flex-direction: column;
+        align-items: start;
+        justify-content: end;
+        gap: 8px;
+        padding: 14px 16px 16px;
+      }
+      .mode b,
+      .deep b {
+        font-size: 1.25rem;
+      }
+    }
   `,
 })
 export class Play {

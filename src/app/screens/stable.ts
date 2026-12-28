@@ -86,6 +86,22 @@ import { Icon } from '../ui/icon';
     .speed app-icon {
       vertical-align: -3px;
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      .page {
+        grid-template-columns: 1fr 1fr;
+        padding: 14px var(--right) 20px var(--left);
+      }
+      h1 {
+        grid-column: 1 / -1;
+      }
+      button {
+        grid-template-columns: 92px 1fr;
+      }
+      img {
+        width: 92px;
+        height: 92px;
+      }
+    }
   `,
 })
 export class Stable {

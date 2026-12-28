@@ -3,7 +3,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { paletteOf } from '../art/gear';
 import { itemArt } from '../art/portrait';
-import { monsterImage } from '../art/thumbs';
+import { itemImage, monsterImage } from '../art/thumbs';
 import { CLASSES, itemName, MONSTERS, RANK_COLORS, RANKS } from '../core/data';
 import { AFFINITY, ELEMENTS } from '../core/elements';
 import { GameService } from '../core/game.service';
@@ -183,7 +183,7 @@ const STAR = [0, 1, 2].map((k) => {
         }
         @case ('indice') {
           <div class="paper page">
-            <div class="body">
+            <div class="body index">
               <p class="over">Índice</p>
               <h1>Lo que las grietas dejan atrás</h1>
               <p class="tale">
@@ -259,7 +259,7 @@ const STAR = [0, 1, 2].map((k) => {
         }
         @case ('equipo') {
           <div class="paper page">
-            <div class="body">
+            <div class="body kit">
               <div class="kinds">
                 @for (k of kindsOf(p); track k.at) {
                   <button
@@ -917,6 +917,171 @@ const STAR = [0, 1, 2].map((k) => {
       display: grid;
       place-items: center;
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      /* The book lies open: ribbons on its right side and pages with two columns. */
+      .room {
+        grid-template: minmax(0, 1fr) / minmax(0, 1fr) 96px;
+        gap: 12px;
+        padding: 14px var(--right) calc(12px + env(safe-area-inset-bottom)) calc(var(--left) + 6px);
+      }
+      .leave {
+        top: 12px;
+        right: calc(var(--right) + 24px);
+        height: 44px;
+      }
+      nav {
+        grid-template: repeat(4, minmax(0, 1fr)) / 1fr;
+        padding-top: 52px;
+      }
+      nav button {
+        align-content: center;
+        padding: 0 12px 0 4px;
+        clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 50%, 100% 100%, 0 100%);
+      }
+      nav .on {
+        transform: translateX(-7px);
+      }
+      .cover {
+        grid-template: 1fr auto auto auto 1fr / 1fr 1.1fr;
+        padding: 20px 26px 20px 36px;
+      }
+      .crest {
+        grid-area: 1 / 1 / -1;
+        align-self: center;
+        width: min(36vw, 62vh);
+      }
+      .cover .name {
+        grid-area: 2 / 2;
+        margin: 0;
+        font-size: 2.25rem;
+      }
+      .runes {
+        grid-area: 3 / 2;
+      }
+      .hint {
+        grid-area: 4 / 2;
+        align-self: center;
+        padding: 22px 0 0;
+      }
+      .body {
+        padding: 14px 20px 6px 28px;
+        gap: 8px;
+      }
+      .paper h1 {
+        padding-right: 0;
+        font-size: 1.5rem;
+      }
+      footer {
+        margin-top: -6px;
+      }
+      footer button {
+        height: 38px;
+      }
+      .beast {
+        display: grid;
+        grid-template-columns: 38% minmax(0, 1fr);
+        grid-auto-rows: max-content;
+        column-gap: 26px;
+      }
+      .beast > * {
+        grid-column: 2;
+      }
+      .beast .plate {
+        grid-area: 1 / 1 / span 9;
+        position: sticky;
+        top: 8px;
+        height: 58vh;
+      }
+      .index {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-auto-rows: max-content;
+        column-gap: 28px;
+      }
+      .index > :not(.entry) {
+        grid-column: 1;
+      }
+      .index .entry {
+        grid-column: 2;
+      }
+      .index .over {
+        grid-row: 1;
+      }
+      .index h1 {
+        grid-row: 2;
+      }
+      .index .tale {
+        grid-row: 3;
+      }
+      .index .tale.small {
+        grid-row: 4;
+      }
+      .index .entry:nth-of-type(1) {
+        grid-row: 1 / span 2;
+      }
+      .index .entry:nth-of-type(2) {
+        grid-row: 3;
+      }
+      .index .entry:nth-of-type(3) {
+        grid-row: 4;
+      }
+      .kit {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+        grid-auto-rows: max-content;
+        gap: 8px 18px;
+      }
+      .kit section {
+        grid-column: 1 / -1;
+        grid-template-columns: 88px repeat(3, minmax(0, 1fr));
+        align-items: center;
+      }
+      .kit h2 {
+        grid-column: 1;
+      }
+      .kinds {
+        grid-area: 1 / 2;
+        margin: 0;
+      }
+      .kit h1 {
+        grid-area: 1 / 1;
+        align-self: center;
+      }
+      .ranks {
+        grid-area: 2 / 1 / auto / -1;
+      }
+      .ranks button {
+        height: 40px;
+      }
+      .version .plate {
+        height: min(27vh, 104px);
+      }
+      .version {
+        font-size: 0.875rem;
+      }
+      .card {
+        width: min(100%, 640px);
+        grid-template-columns: 42% minmax(0, 1fr);
+        column-gap: 22px;
+      }
+      .card > * {
+        grid-column: 2;
+      }
+      .card > .shut {
+        grid-area: 1 / 1;
+      }
+      .card .plate {
+        grid-area: 1 / 1 / span 8;
+        align-self: center;
+        height: 56vh;
+      }
+      .card .plate img {
+        height: 52vh;
+      }
+      .card h2 {
+        padding-right: 40px;
+      }
+    }
   `,
 })
 export class Codex {
@@ -996,7 +1161,9 @@ export class Codex {
 
   protected page = (i: number) => PAGES[i];
   protected has = (i: Item) => this.seen().has(itemKey(i, this.own));
-  protected art = (i: Item, size?: number) => itemArt(i, this.own, size);
+  /** Helmets are photographed in 3D: their volume is what makes them. */
+  protected art = (i: Item, size?: number) =>
+    (i.slot === 'casco' ? itemImage : itemArt)(i, this.own, size);
 
   protected turn(dir: 1 | -1) {
     this.go(this.at() + dir);

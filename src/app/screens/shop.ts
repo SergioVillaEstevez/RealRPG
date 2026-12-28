@@ -342,6 +342,41 @@ const REST = 10 * 60_000;
         transform: translateX(6px);
       }
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      .page {
+        display: grid;
+        grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+        align-items: center;
+        padding: 10px var(--right) 0 var(--left);
+      }
+      main {
+        grid-column: 1 / -1;
+        height: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-auto-rows: max-content;
+        align-items: start;
+      }
+      main > .tabs,
+      main > p,
+      .slots,
+      main > .btn,
+      app-recipes {
+        grid-column: 1 / -1;
+      }
+      .grid {
+        grid-column: 1;
+        grid-row: span 2;
+        max-height: 58vh;
+      }
+      .elements,
+      .work {
+        grid-column: 2;
+      }
+      app-recipes {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
   `,
 })
 export class Shop {

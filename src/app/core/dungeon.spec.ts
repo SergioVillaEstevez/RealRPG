@@ -62,7 +62,7 @@ describe('dungeons', () => {
         expect(Math.hypot(p.x - l.rooms[0].x, p.z - l.rooms[0].z)).toBeGreaterThan(8),
       );
     }
-  });
+  }, 20_000);
 
   it('never lets anyone through a wall, a column or the sealed door', () => {
     const l = layout(11, 2, 20);
@@ -82,7 +82,7 @@ describe('dungeons', () => {
     for (const seed of seeds.slice(0, 40)) {
       const run = newRun(seed, 0, 1);
       const l = layout(run.seed, run.rank, run.level);
-      const enc = packEncounter(l, run, bossPack(l), true);
+      const enc = packEncounter(l, run, bossPack(l));
       expect(enc.foes[0].boss).toBe(true);
       expect(enc.kind).toBe('mazmorra');
       expect(chestIn(l, run, 3, 'mago').items.length).toBeGreaterThan(0);

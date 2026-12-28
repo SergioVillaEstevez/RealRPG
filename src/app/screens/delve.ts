@@ -3,25 +3,22 @@ import {
   Component,
   computed,
   ElementRef,
-  inject,
   OnDestroy,
   signal,
   viewChild,
 } from '@angular/core';
-import { Router } from '@angular/router';
-import { Sprite, Vector3 } from 'three';
-import { Actor, turn } from '../art/actor';
-import { alarm, DungeonWorld, shadow, THEMES } from '../art/dungeon-world';
-import { buildHunter } from '../art/hunter';
+import { Vector3 } from 'three';
+import { turn } from '../art/actor';
+import { DungeonWorld, THEMES } from '../art/dungeon-world';
 import { buildMonster } from '../art/monsters';
-import { debris } from '../art/spells';
+import { debris, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
-import { edgeTrail } from '../art/tools';
-import { CLASSES, MONSTERS, RANK_COLORS, RANKS } from '../core/data';
+import { MONSTERS, RANK_COLORS, RANKS } from '../core/data';
 import {
   bossPack,
   cleared,
   DUNGEONS,
+  groundOf,
   layout,
   packEncounter,
   roomAt,
@@ -29,40 +26,47 @@ import {
   slide,
   tileAt,
 } from '../core/dungeon';
-import { GameService } from '../core/game.service';
 import { Loot } from '../core/models';
+import { Body } from '../core/motion';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
+import { DuelBars, DuelPad } from '../ui/duel';
+import { Arena, Band, Soul } from './arena';
 
-const SPEED = 4.3;
-const RADIUS = 0.32;
-/** Metres at which a group notices you, touches you, and can be hit. */
+/** Metres at which a group notices you. */
 const SIGHT = 5.2;
-const TOUCH = 1.15;
-const REACH = 2.3;
 
-interface Group {
+interface Group extends Band {
   i: number;
-  /** Built one at a time, nearest first. */
-  actors: Actor[];
-  x: number;
-  z: number;
-  face: number;
-  state: 'calma' | 'caza' | 'vuelta';
   goal: { x: number; z: number };
   wait: number;
   /** Seconds left without noticing anyone. */
   daze: number;
+  /** Seconds without seeing the hunter. */
+  lost: number;
 }
-type Act = { kind: 'cofre'; i: number } | { kind: 'fuente' | 'puerta' | 'salir' | 'portal' };
+type Act =
+  | { kind: 'alma'; soul: Soul }
+  | { kind: 'cofre'; i: number }
+  | { kind: 'fuente' | 'puerta' | 'salir' | 'portal' };
 
-/** Exploring a dungeon: walking, sneaking up on monsters, chests, the key and the boss. */
+/** Exploring a dungeon: walking, fighting its monsters, chests, the key and the boss. */
 @Component({
   selector: 'app-delve',
-  imports: [Icon, LootList],
+  imports: [DuelBars, DuelPad, Icon, LootList],
   template: `
     <div class="screen">
-      <div class="scene"><canvas #c></canvas></div>
+      <div
+        class="scene"
+        (pointerdown)="press($event)"
+        (pointermove)="pressing($event)"
+        (pointerup)="lift($event)"
+        (pointercancel)="lift($event)"
+      >
+        <canvas #c></canvas>
+      </div>
+      <div #layer class="layer" aria-hidden="true"></div>
+      <div class="hurt" [class.on]="brawl()?.pain()"></div>
 
       <header>
         <div class="grow">
@@ -72,9 +76,17 @@ type Act = { kind: 'cofre'; i: number } | { kind: 'fuente' | 'puerta' | 'salir' 
           </p>
           <div class="row life">
             <div class="bar hp grow"><i [style.transform]="'scaleX(' + hp() + ')'"></i></div>
-            <span class="num small">{{ life() }}</span>
+            <span class="num small"
+              >{{ life() }}
+              @if (duel()?.shield; as n) {
+                <span style="color: var(--system)">+{{ n }}</span>
+              }
+            </span>
           </div>
-          <p class="goal small"><app-icon [name]="goal().icon" [size]="18" />{{ goal().text }}</p>
+          <app-duel-bars [of]="this" />
+          @if (!duel()) {
+            <p class="goal small"><app-icon [name]="goal().icon" [size]="18" />{{ goal().text }}</p>
+          }
         </div>
         <canvas #m class="map" width="192" height="192" aria-hidden="true"></canvas>
       </header>
@@ -82,7 +94,11 @@ type Act = { kind: 'cofre'; i: number } | { kind: 'fuente' | 'puerta' | 'salir' 
         <button (click)="leaving.set(true)" aria-label="Salir de la mazmorra">
           <app-icon name="close" />
         </button>
-        <button (click)="game.sip()" [disabled]="!potions() || hp() >= 1" aria-label="Beber poción">
+        <button
+          (click)="drink()"
+          [disabled]="!potions() || hp() >= 1 || (duel()?.potionCd ?? 0) > 0"
+          aria-label="Beber poción"
+        >
           <app-icon name="potion" /><b class="num">{{ potions() }}</b>
         </button>
       </div>
@@ -90,6 +106,9 @@ type Act = { kind: 'cofre'; i: number } | { kind: 'fuente' | 'puerta' | 'salir' 
       @if (banner(); as b) {
         <div class="banner" [style.--c]="b.color">
           <p class="impact">{{ b.text }}</p>
+          @if (b.more) {
+            <p class="more">{{ b.more }}</p>
+          }
         </div>
       }
 
@@ -113,13 +132,34 @@ type Act = { kind: 'cofre'; i: number } | { kind: 'fuente' | 'puerta' | 'salir' 
         <button
           class="act"
           [class.near]="prey()"
-          (pointerdown)="strike()"
+          (pointerdown)="hold($event)"
+          (pointerup)="unhold()"
+          (pointercancel)="unhold()"
+          (lostpointercapture)="unhold()"
           (keydown.enter)="strike()"
         >
           <app-icon name="sword" [size]="34" /><span>Atacar</span>
         </button>
       }
 
+      <app-duel-pad [of]="this" />
+
+      @if (fallen()) {
+        <div class="over">
+          <div class="win stack" role="dialog" aria-label="Has caído">
+            <h1>Has caído</h1>
+            <p>
+              Pierdes un 5% de tu oro y despiertas en la entrada, ya curado. Los enemigos que
+              venciste no vuelven.
+            </p>
+            <p class="dim">
+              Lo rojo del suelo es donde va a caer el golpe. Sal de ahí o rueda justo antes: evitas
+              el daño y tu siguiente ataque es crítico.
+            </p>
+            <button class="btn block" (click)="awaken()">Despertar</button>
+          </div>
+        </div>
+      }
       @if (found(); as f) {
         <div class="over">
           <div class="win stack" role="dialog" aria-label="Cofre">
@@ -171,12 +211,9 @@ type Act = { kind: 'cofre'; i: number } | { kind: 'fuente' | 'puerta' | 'salir' 
       <div class="veil" [class.on]="veil()"></div>
     </div>
   `,
-  styleUrl: './delve.css',
+  styleUrls: ['./delve.css', './combat.css', './arena.css'],
 })
-export class Delve implements AfterViewInit, OnDestroy {
-  protected readonly game = inject(GameService);
-  private readonly router = inject(Router);
-  private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('c');
+export class Delve extends Arena implements AfterViewInit, OnDestroy {
   private readonly mini = viewChild.required<ElementRef<HTMLCanvasElement>>('m');
 
   /** As it was on arrival; changes are read from `now`. */
@@ -188,11 +225,6 @@ export class Delve implements AfterViewInit, OnDestroy {
   protected readonly color = RANK_COLORS[this.start.rank];
   private readonly now = computed(() => this.game.run() ?? this.start);
 
-  protected readonly hp = computed(() => this.game.save()?.hp ?? 1);
-  protected readonly life = computed(() =>
-    Math.ceil(this.hp() * (this.game.derived()?.hp ?? 1)).toLocaleString('es'),
-  );
-  protected readonly potions = computed(() => this.game.save()?.potions ?? 0);
   protected readonly goal = computed(() => {
     const r = this.now();
     if (cleared(this.map, r))
@@ -203,35 +235,24 @@ export class Delve implements AfterViewInit, OnDestroy {
     if (r.key) return { icon: 'lock', text: 'Abre la puerta sellada' };
     return { icon: 'lock', text: 'Busca el cofre con la llave' };
   });
-  protected readonly banner = signal<{ text: string; color: string } | null>(null);
-  protected readonly knob = signal({ x: 0, y: 0 });
   protected readonly act = signal<Act | null>(null);
-  protected readonly prey = signal(false);
   protected readonly found = signal<{ loot: Loot; overflow: number; key: boolean } | null>(null);
   protected readonly leaving = signal(false);
   protected readonly done = signal<{ packs: number; chests: number } | null>(null);
-  /** Dark curtain while the place is built and on the way to a fight. */
-  protected readonly veil = signal(true);
 
-  private stage!: Stage;
+  protected readonly ground = groundOf(this.map, () => !this.now().door);
+  protected readonly body = new Body({ x: this.start.x, z: this.start.z }, this.ground);
   private world!: DungeonWorld;
-  private hero!: Actor;
-  private groups: Group[] = [];
-  private marks: { s: Sprite; t: number }[] = [];
-  private stick: { x: number; y: number } | null = null;
-  private readonly keys = new Set<string>();
-  private at = { x: this.start.x, z: this.start.z };
-  private face = this.start.face;
+  private readonly groups = new Map<string, Group>();
+  protected get bands() {
+    return this.groups;
+  }
   private room = -1;
   private clock = 0;
   private frames = 0;
-  /** A fight is starting: nobody moves any more. */
-  private caught = false;
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
 
   ngAfterViewInit() {
     const run = this.start;
-    const save = this.game.save()!;
     const s = (this.stage = new Stage(this.canvas().nativeElement, { open: true }));
     s.camera.fov = 44;
     s.camera.updateProjectionMatrix();
@@ -240,53 +261,75 @@ export class Delve implements AfterViewInit, OnDestroy {
     w.setDoor(run.door, true);
     w.setSpring(!run.drunk);
     w.setPortal(cleared(this.map, run));
-    this.hero = buildHunter(save.hero, save.equip);
-    this.hero.root.add(shadow(1.5));
-    s.scene.add(this.hero.root);
-    edgeTrail(s, this.hero, save.hero.cls, save.hero.look.aura);
-    this.groups = this.map.packs
-      .map((p, i): Group => {
-        return {
-          i,
-          actors: [],
-          x: p.x,
-          z: p.z,
-          face: 0,
-          state: 'calma',
-          goal: { x: p.x, z: p.z },
-          wait: 1 + i * 0.7,
-          // Time to step back after running away from a fight.
-          daze: 3.5,
-        };
-      })
-      .filter((g) => !run.dead.includes(g.i));
+    this.face = run.face;
+    this.map.packs.forEach((p, i) => {
+      if (run.dead.includes(i)) return;
+      this.groups.set('p' + i, {
+        i,
+        enc: packEncounter(this.map, run, i),
+        actors: [],
+        foes: [],
+        x: p.x,
+        z: p.z,
+        face: 0,
+        state: 'calma',
+        gone: 0,
+        goal: { x: p.x, z: p.z },
+        wait: 1 + i * 0.7,
+        daze: 2,
+        lost: 0,
+      });
+    });
+    this.begin();
+    warmUp(s);
     this.place(1);
     s.onFrame = (dt) => this.frame(dt);
-    addEventListener('keydown', this.key);
-    addEventListener('keyup', this.key);
-    addEventListener('pagehide', this.keep);
+  }
+  protected respawn() {
+    const { x, z, face } = this.now();
+    this.at = { x, z };
+    this.face = face;
+    this.place(1);
+  }
+  protected forget() {
+    this.act.set(null);
+  }
+  protected override won(b: Band) {
+    if (!this.map.packs[(b as Group).i].boss) return;
+    this.world.setPortal(true);
+    this.later(1600, () => this.say('Jefe derrotado', '#ffd257', 'Abre su cofre'));
+  }
+  protected soil() {
+    return { dust: '#8b84a6', bare: true };
+  }
+  protected busy() {
+    return (
+      this.caught ||
+      this.fallen() ||
+      this.leaving() ||
+      !!this.found() ||
+      !!this.done() ||
+      !!this.game.levelUp()
+    );
   }
 
   /* ---------- every frame ---------- */
-  private frame(dt: number) {
+  private frame(real: number) {
+    const dt = this.tempo(real);
     if (this.frames++ === 2) this.veil.set(false);
     // One figure per frame, so arriving does not freeze the phone.
-    if (this.frames > 3) this.raise();
-    const busy = this.caught || !!this.found() || this.leaving() || !!this.done();
-    this.walk(dt, busy);
-    for (const g of this.groups) this.think(g, dt, busy);
+    if (this.frames > 3 && !this.call()) this.raise();
+    const busy = this.busy();
+    this.steer(dt, busy);
+    this.clash(dt, busy);
+    for (const [k, g] of this.groups) this.think(k, g, dt, busy);
+    this.follow(dt);
     this.hero.update(dt);
     this.world.update(dt);
-    this.place(1 - Math.exp(-dt * 6));
-    this.marks = this.marks.filter((m) => {
-      m.t += dt;
-      m.s.position.y += dt * 0.5;
-      if (m.t < 0.9) return true;
-      m.s.removeFromParent();
-      m.s.material.map?.dispose();
-      m.s.material.dispose();
-      return false;
-    });
+    this.place(1 - Math.exp(-real * 6));
+    this.stage.camera.lookAt(this.stage.look);
+    this.stage.camera.updateMatrixWorld();
+    this.brawl()!.draw();
     this.clock += dt;
     if (this.clock > 0.1) {
       this.clock = 0;
@@ -297,61 +340,69 @@ export class Delve implements AfterViewInit, OnDestroy {
   private place(k: number) {
     const s = this.stage;
     const { x, z } = this.at;
-    this.hero.root.position.set(x, 0, z);
-    this.hero.root.rotation.y = this.face;
+    this.plant();
+    const foe = this.rival();
+    // It leans towards whom one is fighting, so both are always in view.
+    const k2 = !foe ? 0 : foe === this.fight.lock ? 0.4 : 0.25;
+    const [cx, cz] = foe ? [x + (foe.x - x) * k2, z + (foe.z - z) * k2] : [x, z];
     // Tall phones see little to the sides, so the camera goes further back.
     const far = 11.4 + Math.max(0, 0.62 - s.camera.aspect) * 9;
-    s.camera.position.lerp(new Vector3(x, far * 0.74, z + far * 0.7), k);
-    s.look.lerp(new Vector3(x, 0.75, z - 0.5), k);
-  }
-  private walk(dt: number, busy: boolean) {
-    let [x, y] = this.stick ? [this.stick.x, this.stick.y] : [0, 0];
-    const on = (...k: string[]) => (k.some((c) => this.keys.has(c)) ? 1 : 0);
-    x += on('d', 'arrowright') - on('a', 'arrowleft');
-    y += on('s', 'arrowdown') - on('w', 'arrowup');
-    const l = Math.hypot(x, y);
-    const go = !busy && l > 0.15;
-    if (go) {
-      const v = (Math.min(1, l) * SPEED * dt) / l;
-      this.at = slide(this.map, this.at, x * v, y * v, RADIUS, !this.now().door);
-      this.face = turn(this.face, Math.atan2(x, y), dt * 12);
-    }
-    this.hero.walking += ((go ? 1 : 0) - this.hero.walking) * Math.min(1, dt * 10);
+    s.camera.position.lerp(new Vector3(cx, far * 0.74, cz + far * 0.7), k);
+    s.look.lerp(new Vector3(cx, 0.75, cz - 0.5), k);
   }
   private raise() {
-    const next = this.groups
-      .filter((g) => g.actors.length < this.map.packs[g.i].count)
+    const next = [...this.groups.values()]
+      .filter((g) => g.actors.length < g.enc.foes.length)
       .sort((a, b) => this.gap(a) - this.gap(b))[0];
     if (!next) return;
     const p = this.map.packs[next.i];
     const a = buildMonster(p.monster, p.boss);
-    a.root.add(shadow(p.boss ? 3.4 : 1.8));
+    this.settle(a, p.boss ? 3.4 : 1.8);
     this.stage.scene.add(a.root);
     next.actors.push(a);
+    if (next.actors.length === next.enc.foes.length)
+      next.foes = this.fight.add(
+        'p' + next.i,
+        next.enc,
+        next.actors.map((_, k) => this.beside(next, k)),
+      );
   }
-  private gap(g: { x: number; z: number }) {
-    return Math.hypot(g.x - this.at.x, g.z - this.at.z);
+  protected override beside(b: Band, k: number) {
+    return super.beside(b, k, 0.65);
   }
 
-  private think(g: Group, dt: number, busy: boolean) {
+  private think(key: string, g: Group, dt: number, busy: boolean) {
+    // Those beaten lie there for a moment.
+    if (g.gone && performance.now() - g.gone > 1900) {
+      g.actors.forEach((a) => a.dispose());
+      this.fight.remove(key);
+      this.groups.delete(key);
+      return;
+    }
     const p = this.map.packs[g.i];
     const far = this.gap(g);
     const sealed = !this.now().door;
     g.daze -= dt;
     let speed = 0;
-    if (!busy) {
-      const spotted = g.daze <= 0 && far < SIGHT && sees(this.map, g, this.at, sealed);
-      const home = Math.hypot(g.x - p.x, g.z - p.z);
-      if (spotted && g.state !== 'caza' && home < 7) {
-        g.state = 'caza';
-        this.shout(g);
-      } else if (g.state === 'caza' && (home > 9 || far > SIGHT * 1.7)) {
-        g.state = 'vuelta';
-        g.daze = 2;
+    if (!busy && g.foes.length && !g.gone) {
+      const seen = sees(this.map, g, this.at, sealed);
+      const home = this.gap(g, p);
+      // Those that have been hit join the fight, wherever they were.
+      if (g.state !== 'caza' && g.foes.some((r) => r.awake)) this.rouse(key, g);
+      if (g.state !== 'caza' && g.daze <= 0 && far < SIGHT && seen && home < 7) this.rouse(key, g);
+      else if (g.state === 'caza') {
+        // Out of sight for a while, or too far from its room: it goes back.
+        g.lost = seen ? 0 : g.lost + dt;
+        if (g.lost > 2.5 || home > 11) {
+          this.tire(key, g);
+          g.daze = 1.5;
+          g.lost = 0;
+        }
       }
       if (g.state === 'caza') {
-        g.goal = { ...this.at };
-        speed = p.boss ? 2.4 : 2.9;
+        // The fight moves them now.
+        const r = g.foes.find((r) => r.hp > 0);
+        if (r) [g.x, g.z] = [r.x, r.z];
       } else if (g.state === 'vuelta') {
         g.goal = { x: p.x, z: p.z };
         speed = 2.2;
@@ -372,39 +423,17 @@ export class Delve implements AfterViewInit, OnDestroy {
     let moved = 0;
     if (speed && d > 0.05) {
       const step = Math.min(d, speed * dt) / d;
-      const to = slide(this.map, g, dx * step, dz * step, 0.4, sealed);
+      const to = slide(this.map, g, dx * step, dz * step, p.boss ? 0.76 : 0.4, sealed);
       moved = Math.hypot(to.x - g.x, to.z - g.z);
       g.x = to.x;
       g.z = to.z;
       // Blocked on its round: thinks of somewhere else to go.
       if (g.state === 'calma' && moved < speed * dt * 0.2) g.goal = { x: g.x, z: g.z };
       g.face = turn(g.face, Math.atan2(dx, dz), dt * 7);
-    } else if (p.boss) g.face = turn(g.face, 0, dt * 3);
+    } else if (p.boss && g.state === 'calma') g.face = turn(g.face, 0, dt * 3);
     const shown = far < 15;
-    g.actors.forEach((a, k) => {
-      a.root.visible = shown;
-      if (!shown) return;
-      const off = p.count > 1 ? (k ? -0.65 : 0.65) : 0;
-      a.root.position.set(
-        g.x + Math.cos(g.face) * off,
-        0,
-        g.z - Math.sin(g.face) * off - (k ? 0.25 : 0),
-      );
-      a.root.rotation.y = g.face;
-      a.walking += ((moved > 0.001 ? 1 : 0) - a.walking) * Math.min(1, dt * 8);
-      a.update(dt);
-    });
-    if (!busy && g.actors.length && far < TOUCH * (p.boss ? 1.5 : 1) && g.daze <= 0)
-      this.engage(g, false);
-  }
-  private shout(g: Group) {
-    const a = g.actors[0];
-    if (!a) return;
-    a.play('roar');
-    const s = alarm(new Vector3(g.x, a.height + 0.5, g.z));
-    this.stage.scene.add(s);
-    this.marks.push({ s, t: 0 });
-    navigator.vibrate?.(30);
+    g.actors.forEach((a) => (a.root.visible = shown));
+    if (shown) this.parade(g, moved, busy, dt);
   }
 
   /** What is within reach, for the button, and which room this is. */
@@ -413,10 +442,14 @@ export class Delve implements AfterViewInit, OnDestroy {
     const r = this.now();
     const by = (p: { x: number; z: number }, d: number) => this.gap(p) < d;
     let act: Act | null = null;
+    const soul = this.feel();
     const chest = l.chests.findIndex(
       (c, i) => !r.opened.includes(i) && by(c, 1.55) && (c.kind !== 'jefe' || cleared(l, r)),
     );
-    if (chest >= 0) act = { kind: 'cofre', i: chest };
+    if (this.body.aloft || this.fight.active) act = null;
+    else if (soul) act = { kind: 'alma', soul };
+    else if (this.brawl()!.hot) act = null;
+    else if (chest >= 0) act = { kind: 'cofre', i: chest };
     else if (!r.drunk && by(l.spring, 2)) act = { kind: 'fuente' };
     else if (!r.door && by(l.door, 2.4)) act = { kind: 'puerta' };
     else if (cleared(l, r) && by(l.portal, 1.2)) act = { kind: 'portal' };
@@ -424,10 +457,10 @@ export class Delve implements AfterViewInit, OnDestroy {
     const old = this.act();
     if (
       old?.kind !== act?.kind ||
-      (act?.kind === 'cofre' && old?.kind === 'cofre' && old.i !== act.i)
+      (act?.kind === 'cofre' && old?.kind === 'cofre' && old.i !== act.i) ||
+      (act?.kind === 'alma' && old?.kind === 'alma' && old.soul !== act.soul)
     )
       this.act.set(act);
-    this.prey.set(!!this.target());
     const room = roomAt(l, this.at.x, this.at.z);
     if (room < 0 || room === this.room) return;
     this.room = room;
@@ -435,58 +468,12 @@ export class Delve implements AfterViewInit, OnDestroy {
     if (l.rooms[room].kind === 'jefe' && !cleared(l, r)) {
       this.say(MONSTERS[l.packs[bossPack(l)].monster].boss, '#ff4f6d');
       this.stage.shake = 0.8;
-      this.groups.find((g) => g.i === bossPack(l))?.actors[0]?.play('roar');
+      this.groups.get('p' + bossPack(l))?.actors[0]?.play('roar');
     }
   }
-  private target(): Group | undefined {
-    return this.groups
-      .filter(
-        (g) =>
-          g.actors.length &&
-          this.gap(g) < REACH + (this.map.packs[g.i].boss ? 0.6 : 0) &&
-          sees(this.map, this.at, g, !this.now().door),
-      )
-      .sort((a, b) => this.gap(a) - this.gap(b))[0];
-  }
-
   /* ---------- actions ---------- */
-  protected strike() {
-    if (this.caught || this.found() || this.leaving() || this.done()) return;
-    const basic = CLASSES[this.game.save()!.hero.cls].basic;
-    this.hero.play(basic === 'slash' ? 'attack' : basic);
-    const g = this.target();
-    if (g) this.engage(g, true);
-  }
-  private engage(g: Group, first: boolean) {
-    this.caught = true;
-    this.release();
-    const s = this.stage;
-    const foe = g.actors[0];
-    const at = foe.root.position.clone().add(new Vector3(0, foe.height * 0.6, 0));
-    const aim = Math.atan2(g.x - this.at.x, g.z - this.at.z);
-    this.face = aim;
-    if (first) {
-      this.later(140, () => {
-        g.actors.forEach((a) => a.hit());
-        s.slash(at, '#ffffff', 1.4);
-        s.burst(at, '#ffd257', 22, 1.4);
-        s.shake = 0.7;
-      });
-    } else {
-      foe.play('strike');
-      this.say('¡Te han pillado!', '#ff4f6d');
-      s.flash(at, '#ff4f6d', 3);
-      s.shake = 0.7;
-    }
-    navigator.vibrate?.([30, 40, 60]);
-    this.keep();
-    this.later(520, () => this.veil.set(true));
-    this.later(820, () => {
-      this.game.encounter.set(packEncounter(this.map, this.now(), g.i, first));
-      void this.router.navigateByUrl('/combate');
-    });
-  }
   protected look(a: Act) {
+    if (a.kind === 'alma') return this.soulLook();
     return {
       cofre: { icon: 'chest', label: 'Abrir' },
       fuente: { icon: 'drop', label: 'Beber' },
@@ -496,9 +483,12 @@ export class Delve implements AfterViewInit, OnDestroy {
     }[a.kind];
   }
   protected use(a: Act) {
-    if (this.caught || this.found()) return;
+    if (this.busy()) return;
     const s = this.stage;
     switch (a.kind) {
+      case 'alma':
+        this.raiseSoul(a.soul);
+        break;
       case 'cofre': {
         const c = this.map.chests[a.i];
         const got = this.game.loot(a.i);
@@ -573,32 +563,9 @@ export class Delve implements AfterViewInit, OnDestroy {
     // Leaves first, or the list of dungeons would flash by.
     void this.router.navigateByUrl(this.rift ? '/mundo' : '/').then(() => this.game.endRun());
   }
-  private readonly keep = () => {
-    if (this.game.run()) this.game.explore({ ...this.at, face: this.face });
-  };
-
-  /* ---------- controls ---------- */
-  protected move(e: PointerEvent, start = false) {
-    const el = e.currentTarget as HTMLElement;
-    if (start) el.setPointerCapture(e.pointerId);
-    else if (!this.stick) return;
-    const r = el.getBoundingClientRect();
-    let x = (e.clientX - r.left - r.width / 2) / (r.width / 2);
-    let y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
-    const l = Math.max(1, Math.hypot(x, y));
-    x /= l;
-    y /= l;
-    this.stick = { x, y };
-    this.knob.set({ x: x * 38, y: y * 38 });
-  }
-  protected release() {
-    this.stick = null;
-    this.knob.set({ x: 0, y: 0 });
-  }
-  private readonly key = (e: KeyboardEvent) => {
-    const k = e.key.toLowerCase();
-    if (e.type === 'keyup') this.keys.delete(k);
-    else this.keys.add(k);
+  protected readonly keep = () => {
+    // Whoever has fallen already wakes up at the entrance.
+    if (this.game.run() && !this.fight?.down) this.game.explore({ ...this.at, face: this.face });
   };
 
   /* ---------- small map ---------- */
@@ -643,8 +610,9 @@ export class Delve implements AfterViewInit, OnDestroy {
     });
     if (r.key && !r.door) dot(l.door.x, l.door.z, '#ffc94a', 7);
     if (cleared(l, r)) dot(l.portal.x, l.portal.z, '#ffd257', 6);
-    for (const p of this.groups)
-      if (r.seen.includes(l.packs[p.i].room)) dot(p.x, p.z, '#ff4f6d', l.packs[p.i].boss ? 7 : 4);
+    for (const p of this.groups.values())
+      if (!p.gone && r.seen.includes(l.packs[p.i].room))
+        dot(p.x, p.z, '#ff4f6d', l.packs[p.i].boss ? 7 : 4);
     g.save();
     g.translate(this.at.x * S, this.at.z * S);
     g.rotate(-this.face);
@@ -662,26 +630,8 @@ export class Delve implements AfterViewInit, OnDestroy {
     g.restore();
   }
 
-  private say(text: string, color: string) {
-    const b = { text, color };
-    this.banner.set(b);
-    this.later(1700, () => this.banner() === b && this.banner.set(null));
-  }
-  private later(ms: number, fn: () => void) {
-    const t = setTimeout(() => {
-      this.timers.delete(t);
-      fn();
-    }, ms);
-    this.timers.add(t);
-  }
   ngOnDestroy() {
-    this.timers.forEach(clearTimeout);
-    removeEventListener('keydown', this.key);
-    removeEventListener('keyup', this.key);
-    removeEventListener('pagehide', this.keep);
-    // Leaving by the back button also counts; a fight has already kept the place.
-    if (!this.caught) this.keep();
-    [this.hero, ...this.groups.flatMap((g) => g.actors)].forEach((a) => a?.dispose());
+    this.quit();
     this.world?.dispose();
     this.stage?.dispose();
   }

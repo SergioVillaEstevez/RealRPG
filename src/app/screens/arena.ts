@@ -1,0 +1,728 @@
+import { computed, Directive, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Router } from '@angular/router';
+import { Color, IcosahedronGeometry, Mesh, MeshBasicMaterial, Sprite, Vector3 } from 'three';
+import { Actor, turn } from '../art/actor';
+import { bound } from '../art/bound';
+import { alarm, glow, shadow } from '../art/dungeon-world';
+import { buildHunter } from '../art/hunter';
+import { TONE } from '../art/kit';
+import { Stage } from '../art/stage';
+import { edgeTrail } from '../art/tools';
+import { CLASSES, RANK_COLORS } from '../core/data';
+import { ELEMENTS } from '../core/elements';
+import { GameService } from '../core/game.service';
+import { Encounter, Loot, Shadow } from '../core/models';
+import { Body, RUN, SPRINT, WALK } from '../core/motion';
+import { At, Ground } from '../core/realm';
+import { randomSeed } from '../core/rng';
+import { rewards } from '../core/rules';
+import { kitOf } from '../core/skills';
+import { REACH, Rival, Skirmish } from '../core/skirmish';
+import { bindChance, prey, TRIES } from '../core/specs';
+import { Brawl } from './brawl';
+
+/** Monsters that go together. */
+export interface Band extends At {
+  enc: Encounter;
+  actors: Actor[];
+  /** The same ones, in the fight; empty until their figures are ready. */
+  foes: Rival[];
+  face: number;
+  state: 'calma' | 'caza' | 'vuelta';
+  /** When the last one fell. */
+  gone: number;
+}
+/** What is left of a fallen monster that could be bound. */
+export interface Soul extends At {
+  s: Shadow;
+  left: number;
+  until: number;
+  halo: Mesh;
+}
+
+const PUFF = new IcosahedronGeometry(1, 1);
+
+/** A place where one walks and fights without leaving it: the open world and the dungeons. */
+@Directive()
+export abstract class Arena {
+  readonly game = inject(GameService);
+  protected readonly router = inject(Router);
+  protected readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('c');
+  private readonly layer = viewChild.required<ElementRef<HTMLElement>>('layer');
+
+  readonly colors = RANK_COLORS;
+  readonly hp = computed(() => this.game.save()?.hp ?? 1);
+  readonly life = computed(() =>
+    Math.ceil(this.hp() * (this.game.derived()?.hp ?? 1)).toLocaleString('es'),
+  );
+  readonly potions = computed(() => this.game.save()?.potions ?? 0);
+  readonly level = computed(() => this.game.save()?.level ?? 1);
+  readonly kit = computed(() => kitOf(this.game.save()!));
+  readonly ultimate = computed(
+    () => this.kit().ultimate ?? CLASSES[this.game.save()!.hero.cls].ultimate,
+  );
+  readonly banner = signal<{ text: string; color: string; more?: string } | null>(null);
+  readonly knob = signal({ x: 0, y: 0 });
+  readonly prey = signal(false);
+  readonly brawl = signal<Brawl | null>(null);
+  readonly duel = computed(() => this.brawl()?.hud() ?? null);
+  readonly haul = signal<{ loot: Loot; overflow: number } | null>(null);
+  readonly fallen = signal(false);
+  readonly mounted = signal(false);
+  readonly breath = signal(1);
+  readonly winded = signal(false);
+  readonly aloft = signal(false);
+  readonly running = signal(false);
+  readonly veil = signal(true);
+
+  protected stage!: Stage;
+  protected hero!: Actor;
+  protected fight!: Skirmish;
+  protected abstract readonly ground: Ground;
+  protected abstract readonly body: Body;
+  protected abstract get bands(): ReadonlyMap<string, Band>;
+  /** Shadows or beasts that follow on foot. */
+  protected readonly pack = this.game
+    .squad()
+    .map((s) => ({ s, x: 0, z: 0, face: 0, cd: 1, a: null as Actor | null }));
+  protected souls: Soul[] = [];
+  protected face = 0;
+  /** Where the camera looks from. */
+  protected yaw = 0;
+  /** Something is happening that cannot be interrupted. */
+  protected caught = false;
+  protected stick: { x: number; y: number } | null = null;
+  protected readonly keys = new Set<string>();
+  protected dash = false;
+  protected dt = 0.016;
+  private readonly blobs = new WeakMap<Actor, Mesh>();
+  private marks: { s: Sprite; t: number }[] = [];
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Life last seen in the save, to know who changed it. */
+  private vital = 1;
+  private tap: { x: number; y: number; t: number } | null = null;
+  private steps = 0;
+  private worn = this.game.save()?.equip;
+  private unedge?: () => void;
+
+  protected get at(): At {
+    return this.body.at;
+  }
+  protected set at(p: At) {
+    this.body.place(p);
+  }
+
+  /* ---------- what each place decides ---------- */
+  /** Another window has the attention: nothing moves. */
+  protected abstract busy(): boolean;
+  /** Saves where one is. */
+  protected abstract readonly keep: () => void;
+  /** Goes to where the save says one wakes up. */
+  protected abstract respawn(): void;
+  /** The button of what is at hand. */
+  protected abstract forget(): void;
+  protected dismount() {}
+  /** A group has fallen. */
+  protected won(_b: Band) {}
+  /** What the feet raise, and whether they raise it at each step. */
+  protected abstract soil(): { dust: string; bare: boolean };
+
+  /* ---------- beginning and end ---------- */
+  /** The hunter and everything needed to fight, on a stage that already has a place. */
+  protected begin() {
+    const save = this.game.save()!;
+    this.stage.floor = this.ground.height;
+    this.dress();
+    const kit = this.kit();
+    this.vital = save.hp;
+    this.fight = new Skirmish(
+      save.hero.cls,
+      this.game.derived()!,
+      save.level,
+      save.hp,
+      kit,
+      randomSeed(),
+      this.ground,
+    );
+    this.brawl.set(
+      new Brawl(this.fight, {
+        stage: this.stage,
+        body: this.body,
+        layer: this.layer().nativeElement,
+        hero: () => this.hero,
+        view: (r) => {
+          const b = this.bands.get(r.group);
+          return b?.actors[b.foes.indexOf(r)];
+        },
+        hue: kit.element ? ELEMENTS[kit.element].color : save.hero.look.aura,
+        petHue: this.game.spec()?.color ?? '#ffffff',
+        say: (t, c, m) => this.say(t, c, m),
+        later: (ms, fn) => this.later(ms, fn),
+        cleared: (g, r) => this.cleared(g, r),
+        fallen: (by) => this.fall(by),
+      }),
+    );
+    addEventListener('keydown', this.key);
+    addEventListener('keyup', this.key);
+    addEventListener('pagehide', this.keep);
+  }
+  private dress() {
+    const { hero, equip } = this.game.save()!;
+    this.hero = buildHunter(hero, equip);
+    this.settle(this.hero, 1.5);
+    this.stage.scene.add(this.hero.root);
+    this.unedge?.();
+    this.unedge = edgeTrail(this.stage, this.hero, hero.cls, hero.look.aura);
+  }
+  /** Puts on what has just been chosen. True when it was something else. */
+  protected redress(): boolean {
+    const { equip } = this.game.save()!;
+    if (equip === this.worn) return false;
+    this.worn = equip;
+    const old = this.hero;
+    this.dress();
+    old.dispose();
+    return true;
+  }
+  /** Levels, gear and brews change how one fights. */
+  protected renew() {
+    const save = this.game.save()!;
+    this.vital = save.hp;
+    this.fight.renew(this.game.derived()!, save.level, save.hp, this.kit());
+  }
+  protected quit() {
+    if (this.fight) this.vitals();
+    this.brawl()?.dispose();
+    this.timers.forEach(clearTimeout);
+    removeEventListener('keydown', this.key);
+    removeEventListener('keyup', this.key);
+    removeEventListener('pagehide', this.keep);
+    if (!this.caught) this.keep();
+    [
+      this.hero,
+      ...[...this.bands.values()].flatMap((b) => b.actors),
+      ...this.pack.map((p) => p.a),
+    ].forEach((a) => a?.dispose());
+  }
+
+  /* ---------- every frame ---------- */
+  /** Seconds that go by in the world: great moments last a little longer. */
+  protected tempo(real: number): number {
+    const brawl = this.brawl()!;
+    this.dt = brawl.slow > 0 ? real * 0.28 : real;
+    brawl.slow -= real;
+    return this.dt;
+  }
+  protected clash(dt: number, busy: boolean) {
+    const brawl = this.brawl()!;
+    if (!busy) brawl.update(dt, this.face);
+    if (brawl.pain()) this.dismount();
+    this.marks = this.marks.filter((m) => {
+      m.t += dt;
+      m.s.position.y += dt * 0.5;
+      if (m.t < 0.9) return true;
+      m.s.removeFromParent();
+      m.s.material.map?.dispose();
+      m.s.material.dispose();
+      return false;
+    });
+  }
+  /** Ties a figure to the ground with a dark spot below. */
+  protected settle(a: Actor, size: number): Mesh {
+    const spot = shadow(size);
+    a.root.add(spot);
+    this.blobs.set(a, spot);
+    return spot;
+  }
+  /** Puts the hunter where the body is; the spot stays on the ground when the feet leave it. */
+  protected plant() {
+    const { x, z } = this.at;
+    this.hero.root.position.set(x, this.body.y, z);
+    this.hero.root.rotation.y = this.face;
+    const high = this.body.high;
+    const spot = this.blobs.get(this.hero);
+    spot?.position.setY(0.015 - high);
+    spot?.scale.setScalar(1 / (1 + high * 0.25));
+  }
+  /** Moves the body as the hand asks. Returns that wish, as seen on the screen. */
+  protected steer(dt: number, busy: boolean, mount = 0): { x: number; l: number } {
+    let [x, y] = this.stick ? [this.stick.x, this.stick.y] : [0, 0];
+    const on = (...k: string[]) => (k.some((c) => this.keys.has(c)) ? 1 : 0);
+    x += on('d', 'arrowright') - on('a', 'arrowleft');
+    y += on('s', 'arrowdown') - on('w', 'arrowup');
+    const b = this.body;
+    const l = busy ? 0 : Math.hypot(x, y);
+    const [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)];
+    // In the middle of a swing the feet hardly move.
+    const n = Math.max(1, l) * (this.brawl()!.swing > 0 ? 1.7 : 1);
+    const keys = this.keys.size > 0;
+    b.step(dt, {
+      x: l ? (x * c + y * s) / n : 0,
+      z: l ? (y * c - x * s) / n : 0,
+      sprint: this.dash || on('shift') > 0 || (!keys && l > 1.3),
+      mount,
+    });
+    const before = this.face;
+    const eye = this.caught ? null : this.brawl()!.gaze(l < 0.15 && b.roll <= 0);
+    if (eye !== null) this.face = turn(this.face, eye, dt * 16);
+    else if (b.speed > 0.4 && l > 0.05 && !this.caught)
+      this.face = turn(this.face, Math.atan2(b.vx, b.vz), dt * (b.gliding ? 3 : 11));
+    this.stride(dt, before);
+    return { x: x / n, l };
+  }
+  /** Legs, lean and dust, according to the speed. */
+  private stride(dt: number, before: number) {
+    const b = this.body;
+    const v = b.speed;
+    const h = this.hero;
+    const k = Math.min(1, dt * 10);
+    h.walking += (Math.min(1, v / 1.4) - h.walking) * k;
+    const run = Math.max(0, Math.min(1, (v - WALK) / (RUN - WALK)));
+    const fast = Math.max(0, Math.min(1, (v - RUN) / (SPRINT - RUN)));
+    h.gait ??= { phase: 0, run: 0 };
+    h.gait.run += (run + fast - h.gait.run) * k;
+    const old = h.gait.phase;
+    // One turn is two steps; their length grows with speed, so that feet do not skate.
+    h.gait.phase += (v * dt * Math.PI * 2) / (1.45 + run * 1.45 + fast * 0.7);
+    const spin = Math.atan2(Math.sin(this.face - before), Math.cos(this.face - before)) / dt;
+    const lean = Math.max(-0.3, Math.min(0.3, -spin * v * 0.014));
+    h.lean += (lean - h.lean) * Math.min(1, dt * 7);
+    h.air = !b.aloft ? null : b.gliding ? 'planea' : b.vy > 0 ? 'sube' : 'baja';
+    this.trace(Math.floor(old / Math.PI) !== Math.floor(h.gait.phase / Math.PI));
+  }
+  private trace(step: boolean) {
+    const b = this.body;
+    const at = new Vector3(this.at.x, b.y + 0.12, this.at.z);
+    const { dust, bare } = this.soil();
+    if (step && bare && !b.aloft && b.speed > RUN * 0.8) {
+      this.steps++;
+      if (b.speed > RUN * 1.1 || this.steps % 2) this.puff(at, dust, b.sprinting ? 0.55 : 0.32);
+    }
+    for (const f of b.feats) {
+      const ring = (n: number, size: number) => {
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * 6.28;
+          this.puff(
+            at.clone().add(new Vector3(Math.sin(a) * 0.35, 0, Math.cos(a) * 0.35)),
+            dust,
+            size,
+            a,
+          );
+        }
+      };
+      if (this.mounted() && f !== 'aterriza' && f !== 'golpe') continue;
+      if (f === 'salta') {
+        this.hero.play('leap');
+        ring(4, 0.35);
+      } else if (f === 'rueda') {
+        this.hero.play('roll');
+        ring(5, 0.45);
+      } else if (f === 'frena') {
+        this.hero.play('skid');
+        ring(4, 0.5);
+      } else if (f === 'planea') {
+        this.hero.free();
+        this.stage.burst(at, this.game.save()!.hero.look.aura, 18, 0.9);
+      } else {
+        const hard = f === 'golpe';
+        if (!this.mounted() && (hard || b.speed < RUN * 0.6)) this.hero.play('land');
+        ring(hard ? 9 : 4, hard ? 0.75 : 0.35);
+        if (hard) {
+          this.stage.shake = Math.max(this.stage.shake, 0.4);
+          navigator.vibrate?.(25);
+        }
+      }
+    }
+    b.feats.length = 0;
+  }
+  private puff(at: Vector3, color: string, size: number, way?: number) {
+    const m = new Mesh(
+      PUFF,
+      new MeshBasicMaterial({ color, transparent: true, opacity: 0.34, depthWrite: false }),
+    );
+    m.material.color.lerp(new Color('#ffffff'), 0.45).multiply(TONE.value);
+    m.position.copy(at);
+    const a = way ?? Math.random() * 6.28;
+    const v = way === undefined ? 0.35 : 1.7;
+    const s = size * (0.5 + Math.random() * 0.3);
+    this.stage.spawn(m, 0.5, (k, dt) => {
+      m.position.x += Math.sin(a) * v * dt * (1 - k);
+      m.position.z += Math.cos(a) * v * dt * (1 - k);
+      m.position.y += dt * 0.5;
+      m.scale.setScalar(s * (0.35 + (1 - (1 - k) ** 2) * 0.55));
+      m.material.opacity = 0.34 * (1 - k * k);
+    });
+  }
+
+  /* ---------- those who follow ---------- */
+  /** Builds the next one that is missing. True when it did. */
+  protected call(): boolean {
+    const pal = this.pack.find((p) => !p.a);
+    if (!pal) return false;
+    const a = (pal.a = bound(pal.s, this.game.spec()!));
+    a.root.scale.setScalar(Math.min(1, (pal.s.boss ? 1.5 : 1.25) / a.height));
+    this.settle(a, 1.7);
+    [pal.x, pal.z, pal.face] = [this.at.x, this.at.z, this.face];
+    this.stage.scene.add(a.root);
+    return true;
+  }
+  protected follow(dt: number) {
+    const prey = this.fight.active && !this.busy() ? this.rival() : undefined;
+    // Walls keep them closer, and send them back sooner when they get lost.
+    const walls = !!this.ground.clear;
+    this.pack.forEach((p, i) => {
+      if (!p.a) return;
+      const show = !this.mounted();
+      if (show !== p.a.root.visible) {
+        p.a.root.visible = show;
+        [p.x, p.z] = [this.at.x, this.at.z];
+      }
+      if (!show) return;
+      const foe = prey && this.gap(prey) < 11 && this.fight.sees(prey) ? prey : undefined;
+      const a = foe ? [1.9, -1.9, 3.1][i] + this.yaw : this.face + Math.PI + [1, -1, 1.5][i];
+      const d = foe ? foe.r + 0.95 : (i === 2 ? 3.6 : 2) * (walls ? 0.7 : 1);
+      const by = foe ?? this.at;
+      const [gx, gz] = [by.x + Math.sin(a) * d - p.x, by.z + Math.cos(a) * d - p.z];
+      p.cd -= dt;
+      const far = Math.hypot(gx, gz);
+      if (far > (walls ? 9 : 16) || (walls && far > 4 && !this.fight.sees(p)))
+        [p.x, p.z] = [this.at.x, this.at.z];
+      const go = far > 0.35 && (!!foe || this.gap(p) > 1.5);
+      if (foe && this.gap(foe, p) < foe.r + 2) {
+        p.face = turn(p.face, Math.atan2(foe.x - p.x, foe.z - p.z), dt * 10);
+        if (p.cd <= 0) {
+          p.cd = 1.2 + Math.random() * 0.4;
+          p.a.play('strike');
+          this.later(170, () => this.fight.bite(i, foe));
+        }
+      }
+      if (go) {
+        const v = Math.min(far, dt * Math.min(9, 2 + far * 2.2)) / far;
+        const to = walls
+          ? this.ground.move(p, gx * v, gz * v, 0.3)
+          : { x: p.x + gx * v, z: p.z + gz * v };
+        [p.x, p.z] = [to.x, to.z];
+        p.face = turn(p.face, Math.atan2(gx, gz), dt * 8);
+      }
+      p.a.root.position.set(p.x, this.ground.height(p.x, p.z), p.z);
+      p.a.root.rotation.y = p.face;
+      p.a.walking += ((go ? 1 : 0) - p.a.walking) * Math.min(1, dt * 8);
+      p.a.update(dt);
+    });
+  }
+  /** The group is made up of those chosen now. */
+  protected muster(from: At = this.at) {
+    const squad = this.game.squad();
+    for (let i = this.pack.length - 1; i >= 0; i--)
+      if (!squad.some((s) => s.key === this.pack[i].s.key)) this.pack.splice(i, 1)[0].a?.dispose();
+    for (const s of squad)
+      if (!this.pack.some((p) => p.s.key === s.key))
+        this.pack.push({ s, x: from.x, z: from.z, face: 0, cd: 1, a: null });
+    this.pack.sort(
+      (a, b) =>
+        squad.findIndex((s) => s.key === a.s.key) - squad.findIndex((s) => s.key === b.s.key),
+    );
+  }
+
+  /* ---------- monsters ---------- */
+  /** Those that come in pairs walk side by side. */
+  protected beside(b: Band, k: number, side = 0.8): At {
+    const off = b.enc.foes.length > 1 ? (k ? -side : side) : 0;
+    return { x: b.x + Math.cos(b.face) * off, z: b.z - Math.sin(b.face) * off };
+  }
+  /** Shows a group: in the fight each goes its own way; otherwise, side by side. */
+  protected parade(b: Band, moved: number, busy: boolean, dt: number) {
+    b.actors.forEach((a, k) => {
+      const r = b.foes[k];
+      const hunting = b.state === 'caza' && !!r;
+      let went = moved;
+      if (r && !hunting && !a.dead) {
+        // Back to its place by the other, without a jump.
+        const to = this.beside(b, k);
+        const d = Math.hypot(to.x - r.x, to.z - r.z);
+        const n = Math.min(1, (6 * dt) / (d || 1));
+        const [dx, dz] = [(to.x - r.x) * n, (to.z - r.z) * n];
+        const p = this.ground.clear
+          ? this.ground.move(r, dx, dz, r.r * 0.8)
+          : { x: r.x + dx, z: r.z + dz };
+        went = Math.max(moved, Math.hypot(p.x - r.x, p.z - r.z));
+        [r.x, r.z] = [p.x, p.z];
+        r.face = b.face;
+      }
+      const { x, z } = r ?? this.beside(b, k);
+      a.root.position.set(x, this.ground.height(x, z), z);
+      a.root.rotation.y = r?.face ?? b.face;
+      const rush = hunting && r.state === 'golpe' && r.blow === 'embestida';
+      const walks = !busy && (rush || (hunting ? r.moved : went) > 0.001);
+      a.walking += ((walks ? 1 : 0) - a.walking) * Math.min(1, dt * 8);
+      a.pace = rush ? 2.2 : 1;
+      a.update(dt);
+    });
+  }
+  /** They have seen us. */
+  protected rouse(key: string, b: Band) {
+    b.state = 'caza';
+    this.fight.wake(key);
+    this.shout(b);
+  }
+  protected shout(b: Band) {
+    const a = b.actors[0];
+    a.play('roar');
+    const s = alarm(this.spot3(b, a.height * a.root.scale.x + 0.5));
+    this.stage.scene.add(s);
+    this.marks.push({ s, t: 0 });
+    navigator.vibrate?.(30);
+  }
+  /** They lose interest and go back. */
+  protected tire(key: string, b: Band) {
+    b.state = 'vuelta';
+    this.fight.calm(key);
+    b.actors.forEach((a) => a.free());
+  }
+  /** The one we have fixed, or the closest that is after us. */
+  protected rival(): Rival | undefined {
+    if (this.fight.lock) return this.fight.lock;
+    return this.fight.rivals
+      .filter((r) => r.awake && this.gap(r) < 9)
+      .sort((a, b) => this.gap(a) - this.gap(b))[0];
+  }
+
+  /* ---------- several times a second ---------- */
+  /** Buttons and life. Returns what could be bound here, if anything. */
+  protected feel(): Soul | undefined {
+    this.breath.set(this.body.stamina / 100);
+    this.winded.set(this.body.spent);
+    this.aloft.set(this.body.aloft && !this.mounted());
+    this.running.set(this.body.sprinting);
+    this.prey.set(
+      this.fight.rivals.some(
+        (r) => r.hp > 0 && this.gap(r) - r.r < REACH + 0.4 && this.fight.sees(r),
+      ),
+    );
+    this.vitals();
+    this.souls = this.souls.filter((o) => {
+      if (o.until > performance.now()) return true;
+      o.halo.removeFromParent();
+      return false;
+    });
+    return this.souls.find((o) => this.gap(o) < 3.4);
+  }
+  /** Life in the fight and life in the save are the same: whichever changes, the other follows. */
+  protected vitals() {
+    const f = this.fight;
+    if (f.down) return;
+    const saved = this.game.save()!.hp;
+    if (saved !== this.vital) f.hp = Math.max(1, saved * f.me.hp);
+    else if (Math.abs(f.hp / f.me.hp - saved) > 0.001) this.game.wounded(f.hp / f.me.hp);
+    this.vital = this.game.save()!.hp;
+  }
+
+  /* ---------- the player ---------- */
+  strike() {
+    if (this.busy()) return;
+    this.dismount();
+    this.brawl()!.strike();
+  }
+  /** Held down, the blows follow one another. */
+  protected hold(e: PointerEvent) {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.strike();
+    this.brawl()!.holding = !this.busy();
+  }
+  protected unhold() {
+    this.brawl()!.holding = false;
+  }
+  cast(slot: 0 | 1 | 'ult') {
+    if (this.busy()) return;
+    this.dismount();
+    this.brawl()!.cast(slot);
+  }
+  protected drink() {
+    if (this.busy() || this.fight.potionCd > 0) return;
+    this.vitals();
+    this.game.sip();
+    this.vitals();
+    this.fight.potionCd = this.fight.active ? 6 : 0;
+    this.stage.burst(this.spot3(this.at, 1), '#4fe08f', 22, 1);
+  }
+  jump() {
+    if (this.busy()) return;
+    this.body.jump();
+  }
+  dodge(down: boolean) {
+    this.dash = down && !this.busy();
+    if (this.dash && !this.mounted()) this.body.dive(this.face);
+  }
+  protected move(e: PointerEvent, start = false) {
+    const el = e.currentTarget as HTMLElement;
+    if (start) el.setPointerCapture(e.pointerId);
+    else if (!this.stick) return;
+    const r = el.getBoundingClientRect();
+    let x = (e.clientX - r.left - r.width / 2) / (r.width / 2);
+    let y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
+    // Pulling well beyond the ring is asking to sprint.
+    const l = Math.hypot(x, y);
+    const m = l > 1.45 ? 1.4 / l : l > 1 ? 1 / l : 1;
+    x *= m;
+    y *= m;
+    this.stick = { x, y };
+    this.knob.set({ x: x * 38, y: y * 38 });
+  }
+  protected release() {
+    this.stick = null;
+    this.knob.set({ x: 0, y: 0 });
+  }
+  /** A finger on the view that comes and goes without moving chooses whom to fight. */
+  protected press(e: PointerEvent, alone = true) {
+    this.tap = alone ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+  }
+  /** Whether that finger still has not moved. */
+  protected pressing(e: PointerEvent): boolean {
+    const t = this.tap;
+    if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) > 12) this.tap = null;
+    return !!this.tap;
+  }
+  protected lift(e: PointerEvent) {
+    const t = this.pressing(e) ? this.tap : null;
+    this.tap = null;
+    if (!t || e.type !== 'pointerup' || e.timeStamp - t.t > 450 || this.busy()) return;
+    const r = this.canvas().nativeElement.getBoundingClientRect();
+    this.brawl()!.touch(e.clientX - r.left, e.clientY - r.top);
+  }
+  private readonly key = (e: KeyboardEvent) => {
+    const k = e.key.toLowerCase();
+    if (e.type === 'keyup') {
+      this.keys.delete(k);
+      if (k === 'shift') this.dodge(false);
+      return;
+    }
+    if (this.busy()) return;
+    // The space bar would press whatever button had the focus.
+    if (k === ' ') {
+      e.preventDefault();
+      if (!e.repeat) this.jump();
+      return;
+    }
+    if (k === 'shift' && !e.repeat) this.dodge(true);
+    if (k === 'j') this.strike();
+    if (k === 'q' && !e.repeat) this.brawl()!.toggle();
+    if (k === '1' || k === '2') this.cast(k === '1' ? 0 : 1);
+    if (k === '3') this.cast('ult');
+    this.keys.add(k);
+  };
+
+  /* ---------- how a fight ends ---------- */
+  /** The last one of a group has fallen: what they carried is ours, without stopping. */
+  private cleared(group: string, last: Rival) {
+    const b = this.bands.get(group);
+    if (!b || b.gone) return;
+    b.gone = performance.now();
+    const save = this.game.save()!;
+    this.game.finishFight(b.enc, true, this.fight.hp / this.fight.me.hp, save.potions);
+    const loot = rewards(b.enc, save.hero.cls, save.level, 'calma', randomSeed());
+    const overflow = this.game.collect(loot);
+    this.renew();
+    const h = { loot, overflow };
+    this.later(500, () => {
+      this.haul.set(h);
+      this.later(loot.items.length ? 5000 : 3200, () => this.haul() === h && this.haul.set(null));
+    });
+    this.won(b);
+    const soul = prey(save, b.enc);
+    if (!soul) return;
+    const halo = glow(this.game.spec()!.color, 3);
+    halo.position.copy(this.spot3(last, 0.3));
+    this.stage.scene.add(halo);
+    this.souls.push({
+      s: soul,
+      x: last.x,
+      z: last.z,
+      left: TRIES,
+      until: performance.now() + 25_000,
+      halo,
+    });
+  }
+  /** Tries to bind what is left of a monster. */
+  protected raiseSoul(o: Soul) {
+    const { color, pets } = this.game.spec()!;
+    const at = this.spot3(o, 0);
+    this.face = Math.atan2(o.x - this.at.x, o.z - this.at.z);
+    this.caught = true;
+    this.forget();
+    this.hero.play('cast');
+    this.stage.pillar(at, color, 1.5);
+    this.stage.shake = 0.7;
+    navigator.vibrate?.(40);
+    this.later(650, () => {
+      this.caught = false;
+      o.left--;
+      if (Math.random() < bindChance(o.s, this.level(), o.s.rank)) {
+        o.until = 0;
+        this.game.bind(o.s);
+        this.muster(o);
+        this.renew();
+        this.stage.shockwave(at, color, 2.6);
+        this.stage.burst(this.spot3(o, 1), color, 50, 2);
+        this.say(pets?.kind === 'sombra' ? 'Ahora te sirve' : 'Domado', color, o.s.name);
+      } else if (o.left > 0)
+        this.say(
+          'Se resiste',
+          '#ff4f6d',
+          o.left === 1 ? 'Queda 1 intento' : `Quedan ${o.left} intentos`,
+        );
+      else {
+        o.until = 0;
+        this.say('Se ha perdido', '#ff4f6d');
+      }
+    });
+  }
+  protected soulLook() {
+    return this.game.spec()?.pets?.kind === 'sombra'
+      ? { icon: 'skull', label: 'Alzar' }
+      : { icon: 'paw', label: 'Domar' };
+  }
+  private fall(by: Rival) {
+    this.dismount();
+    this.release();
+    // Saved right away, so closing the game does not undo it.
+    const { enc } = this.bands.get(by.group)!;
+    this.game.finishFight(enc, false, 0, this.game.save()!.potions);
+    this.caught = true;
+    this.later(1500, () => this.fallen.set(true));
+  }
+  awaken() {
+    this.fallen.set(false);
+    this.veil.set(true);
+    this.later(350, () => {
+      this.fight.down = false;
+      this.brawl()!.rest();
+      this.bands.forEach((b, k) => b.state === 'caza' && this.tire(k, b));
+      this.renew();
+      this.hero.rise();
+      this.respawn();
+      this.caught = false;
+      this.keep();
+    });
+    this.later(700, () => this.veil.set(false));
+  }
+
+  /* ---------- small things ---------- */
+  protected gap(p: At, from: At = this.at) {
+    return Math.hypot(p.x - from.x, p.z - from.z);
+  }
+  protected spot3(p: At, up = 0.6) {
+    return new Vector3(p.x, this.ground.height(p.x, p.z) + up, p.z);
+  }
+  protected say(text: string, color: string, more?: string) {
+    const b = { text, color, more };
+    this.banner.set(b);
+    this.later(2100, () => this.banner() === b && this.banner.set(null));
+  }
+  protected later(ms: number, fn: () => void) {
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      fn();
+    }, ms);
+    this.timers.add(t);
+  }
+}

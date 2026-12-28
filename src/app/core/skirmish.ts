@@ -2,7 +2,7 @@ import { matchOf, might, mitigation, Source } from './combat';
 import { CLASSES, MONSTERS, Skill } from './data';
 import { ELEMENTS, ElementId } from './elements';
 import { ClassId, Derived, Encounter, Foe, MonsterId } from './models';
-import { At, wander } from './realm';
+import { At, Ground, LAND } from './realm';
 import { Rng } from './rng';
 import { Kit } from './skills';
 
@@ -177,6 +177,7 @@ export class Skirmish {
     hp: number,
     public kit: Kit,
     seed: number,
+    private readonly ground: Ground = LAND,
   ) {
     this.rng = new Rng(seed);
     this.hp = Math.max(1, me.hp * hp);
@@ -194,6 +195,10 @@ export class Skirmish {
   }
   get ultimate(): Skill {
     return this.kit.ultimate ?? CLASSES[this.cls].ultimate;
+  }
+  /** Nothing solid between the hunter and it. */
+  sees(r: At, from: At = this.hero) {
+    return this.ground.clear?.(from, r) ?? true;
   }
   matches(r: Rival) {
     return matchOf(this.kit, r.foe);
@@ -265,10 +270,11 @@ export class Skirmish {
   /** Whom a blow would go for: the locked one, or the closest in front. */
   aim(reach = this.melee ? 4 : RANGE): Rival | undefined {
     const h = this.hero;
-    if (this.lock && this.lock.hp > 0 && gap(h, this.lock) < Math.max(reach, 9)) return this.lock;
+    if (this.lock && this.lock.hp > 0 && gap(h, this.lock) < Math.max(reach, 9))
+      if (this.sees(this.lock)) return this.lock;
     const worth = (r: Rival) => gap(h, r) - r.r + apart(way(h, r), h.face) * (r.awake ? 1.2 : 2);
     return this.rivals
-      .filter((r) => r.hp > 0 && gap(h, r) - r.r < reach)
+      .filter((r) => r.hp > 0 && gap(h, r) - r.r < reach && this.sees(r))
       .sort((a, b) => worth(a) - worth(b))[0];
   }
   attack(): { to?: Rival; last: boolean } | null {
@@ -337,7 +343,9 @@ export class Skirmish {
     if (p && to.hp > 0) this.hit(to, p, '', 'basic', false, true);
   }
   private around(to: Rival) {
-    return this.rivals.filter((r) => r.hp > 0 && (r === to || (r.awake && gap(r, to) < 2.8)));
+    return this.rivals.filter(
+      (r) => r.hp > 0 && (r === to || (r.awake && gap(r, to) < 2.8 && this.sees(r, to))),
+    );
   }
 
   /* ---------- time ---------- */
@@ -379,7 +387,7 @@ export class Skirmish {
     const main = this.aim(REACH);
     for (const r of [...this.rivals]) {
       const d = gap(h, r) - r.r;
-      if (r.hp <= 0 || d > REACH || h.high > 2.2) continue;
+      if (r.hp <= 0 || d > REACH || h.high > 2.2 || !this.sees(r)) continue;
       if (d < 0.25 || apart(way(h, r), h.face) < SWEEP)
         this.hit(r, q.mult * (r === main ? 1 : 0.6), '', 'basic');
     }
@@ -540,12 +548,13 @@ export class Skirmish {
     switch (r.state) {
       case 'acecha': {
         look(7);
+        const seen = this.sees(r);
         m.idle -= dt * pace;
         if (m.idle <= 0 && this.turn <= 0) {
           const can = STYLE[r.foe.monster ?? 'goblin'].filter(
             (b) => far >= BLOWS[b].from && far <= BLOWS[b].to,
           );
-          if (can.length) {
+          if (can.length && seen) {
             r.blow = this.rng.pick(can);
             r.state = 'carga';
             r.t = r.total = (BLOWS[r.blow].wind * Math.sqrt(tempo)) / pace;
@@ -558,13 +567,24 @@ export class Skirmish {
         }
         // Until its turn comes it walks around the hunter; then it goes in.
         const want = m.idle > 0 || this.turn > 0 ? 2.7 : 0.7;
-        const v = far > 6 ? 5.4 : far > want + 0.4 ? 4 : far < want - 0.8 ? -1.6 : 0;
-        const round = want > 1 && far < 5 ? 1.3 * m.side : 0;
+        // Round a corner, being near is not enough: it comes until it sees the hunter.
+        const v = !seen ? 4 : far > 6 ? 5.4 : far > want + 0.4 ? 4 : far < want - 0.8 ? -1.6 : 0;
+        const round = seen && want > 1 && far < 5 ? 1.3 * m.side : 0;
         const [s, c] = [Math.sin(to), Math.cos(to)];
         const before = { x: r.x, z: r.z };
         this.go(r, (s * v + c * round) * dt * pace, (c * v - s * round) * dt * pace);
         r.moved = gap(before, r);
-        if (round && r.moved < Math.abs(round) * dt * 0.3) m.side *= -1;
+        if (!seen) {
+          // Against the wall of a corner, all its strength goes along the wall.
+          if (r.moved < v * dt * 0.7) this.go(r, Math.sign(s) * v * dt, Math.sign(c) * v * dt);
+          r.moved = gap(before, r);
+        } else if (v > 0 && r.moved < v * dt * 0.15) {
+          // Something is in the way: it goes round it, and tries the other side if it cannot.
+          const k = 3.5 * m.side * dt * pace;
+          this.go(r, c * k, -s * k);
+          r.moved = gap(before, r);
+          if (r.moved < Math.abs(k) * 0.3) m.side *= -1;
+        } else if (round && r.moved < Math.abs(round) * dt * 0.3) m.side *= -1;
         break;
       }
       case 'carga': {
@@ -605,13 +625,15 @@ export class Skirmish {
     }
   }
   private go(r: Rival, dx: number, dz: number, through = false) {
-    const p = wander(r, dx, dz, r.r * 0.8);
-    [r.x, r.z] = [p.x, p.z];
+    const step = (x: number, z: number) => {
+      const p = this.ground.move(r, x, z, r.r * 0.8);
+      [r.x, r.z] = [p.x, p.z];
+    };
+    step(dx, dz);
     const off = (o: At, room: number) => {
       const d = gap(r, o);
       if (d >= room || d < 0.001) return;
-      r.x += ((r.x - o.x) / d) * (room - d);
-      r.z += ((r.z - o.z) / d) * (room - d);
+      step(((r.x - o.x) / d) * (room - d), ((r.z - o.z) / d) * (room - d));
     };
     for (const o of this.rivals) if (o !== r && o.hp > 0 && o.awake) off(o, r.r + o.r + 0.35);
     if (!through && this.hero.high < 1.2) off(this.hero, r.r + BODY);
@@ -629,6 +651,7 @@ export class Skirmish {
       return;
     }
     if (!within(r, h, BODY * 0.6) || h.high > 1.25 || this.mercy > 0) return;
+    if (!this.sees(r.blow === 'escupe' ? r.spot : r)) return;
     m.struck = true;
     this.hurt(r);
   }

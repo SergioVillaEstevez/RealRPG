@@ -205,8 +205,6 @@ export interface Encounter {
   spotUntil?: number;
   /** Dungeons only: which group of monsters this is. */
   pack?: number;
-  /** Part of its life the first foe has already lost. */
-  opening?: number;
   /** Met in the virtual world, where one goes back to afterwards. */
   world?: boolean;
   /** One of the unique monsters of that world. */

@@ -1,0 +1,208 @@
+import { Component, input } from '@angular/core';
+import type { Arena } from '../screens/arena';
+import { spellOf } from '../art/spells';
+import { Icon } from './icon';
+import { SkillGlyph } from './skill-glyph';
+
+/** At the top, below the life: breath and, while fighting, mana and the foe. */
+@Component({
+  selector: 'app-duel-bars',
+  imports: [Icon],
+  template: `
+    @let a = of();
+    <div class="breath" [class.full]="a.breath() >= 1" [class.spent]="a.winded()">
+      <i [style.transform]="'scaleX(' + a.breath() + ')'"></i>
+    </div>
+    @if (a.duel(); as d) {
+      <div class="bar mana"><i [style.transform]="'scaleX(' + d.mana / 100 + ')'"></i></div>
+      @if (d.foe; as f) {
+        <div class="foe">
+          <p class="row between">
+            <b class="impact">{{ f.name }}</b><span class="num small">Nv. {{ f.level }}</span>
+          </p>
+          <div class="bar foe big">
+            <i [style.transform]="'scaleX(' + f.hp + ')'"></i>
+          </div>
+          <p class="row small">
+            @if (f.weak; as w) {
+              <span class="hint" [style.color]="'color-mix(in srgb, ' + w.color + ' 50%, #fff)'"
+                ><app-icon [name]="w.icon" [size]="16" />Débil a {{ w.name }}</span
+              >
+            }
+            @for (t of f.status; track t.icon) {
+              <span class="hint" [style.color]="t.color"
+                ><app-icon [name]="t.icon" [size]="16" />{{ t.n > 1 ? 'x' + t.n : '' }}</span
+              >
+            }
+          </p>
+        </div>
+      }
+    }
+  `,
+  styles: `
+    :host {
+      display: contents;
+    }
+    .bar {
+      box-shadow:
+        0 0 0 1.5px #05060f,
+        0 0 0 2.5px rgba(200, 220, 255, 0.5);
+    }
+    .hint,
+    .num {
+      text-shadow:
+        0 0 4px #000,
+        0 1px 2px #000;
+    }
+    .hint {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+    }
+    /* Breath: only there while it is being used. */
+    .breath {
+      height: 5px;
+      width: 62%;
+      margin-top: -4px;
+      background: #05060f;
+      outline: 1px solid rgba(255, 224, 150, 0.45);
+      transform: skewX(-24deg);
+      transition: opacity 0.4s;
+    }
+    .breath i {
+      display: block;
+      height: 100%;
+      background: linear-gradient(90deg, #ff9f2e, #ffe07a);
+      transform-origin: left;
+      transition: transform 0.1s linear;
+    }
+    .breath.full {
+      opacity: 0;
+    }
+    .breath.spent i {
+      background: #ff4f6d;
+    }
+    .mana {
+      height: 6px;
+      width: 78%;
+      margin-top: -3px;
+    }
+    .mana > i {
+      background: #6f8dff;
+    }
+    div.foe:not(.bar) {
+      display: grid;
+      gap: 5px;
+      margin-top: 4px;
+    }
+    .foe .impact {
+      font-size: 1rem;
+      line-height: 1.15;
+      text-shadow: 2px 2px 0 #8c1230;
+    }
+  `,
+})
+export class DuelBars {
+  readonly of = input.required<Arena>();
+}
+
+/** Around the attack button: jumping, rolling, skills and fixing a foe; and what was won. */
+@Component({
+  selector: 'app-duel-pad',
+  imports: [Icon, SkillGlyph],
+  template: `
+    @let a = of();
+    <button class="move jump" (pointerdown)="a.jump()" [class.on]="wings() && a.aloft()">
+      <app-icon [name]="wings() && a.aloft() ? 'wing' : 'jump'" [size]="26" />
+      <span>{{ wings() && a.aloft() ? 'Planear' : 'Saltar' }}</span>
+    </button>
+    <button
+      class="move dash"
+      [class.on]="a.running()"
+      [class.urge]="a.brawl()?.danger()"
+      [disabled]="a.winded()"
+      (pointerdown)="a.dodge(true)"
+      (pointerup)="a.dodge(false)"
+      (pointercancel)="a.dodge(false)"
+      (pointerleave)="a.dodge(false)"
+      [attr.aria-label]="a.mounted() ? 'Galopar' : 'Rodar; si lo mantienes, correr más'"
+    >
+      <app-icon name="dodge" [size]="26" />
+      <span>{{ a.mounted() ? 'Galope' : 'Rodar' }}</span>
+    </button>
+
+    @if (a.duel(); as d) {
+      @for (k of a.kit().skills; track k.name; let i = $index) {
+        <button
+          class="orb"
+          [class.one]="!i"
+          [class.two]="i"
+          [class.ready]="a.brawl()!.ready(k, i, d)"
+          [style.--c]="k.color"
+          [disabled]="!a.brawl()!.ready(k, i, d)"
+          (pointerdown)="a.cast($any(i))"
+          [attr.aria-label]="k.name"
+        >
+          <span class="gem" [style.--k]="a.level() < k.level ? 0 : 1 - d.cd[i] / k.cd">
+            <app-glyph [kind]="a.level() < k.level ? 'lock' : spell(k)" />
+            @if (d.cd[i] > 0) {
+              <b class="wait num">{{ secs(d.cd[i]) }}</b>
+            }
+            <b class="cost num" [class.short]="d.mana < k.mana">{{
+              a.level() < k.level ? 'Nv ' + k.level : k.mana
+            }}</b>
+          </span>
+        </button>
+      }
+      <button
+        class="orb ult"
+        [class.ready]="d.ult >= 100"
+        [style.--c]="a.ultimate().color"
+        [disabled]="d.ult < 100"
+        (pointerdown)="a.cast('ult')"
+        [attr.aria-label]="a.ultimate().name"
+      >
+        <span class="gem" [style.--k]="d.ult / 100">
+          <app-glyph [kind]="spell(a.ultimate())" />
+          @if (d.ult < 100) {
+            <b class="cost num">{{ d.ult }}%</b>
+          }
+        </span>
+      </button>
+      <button class="fix" [class.on]="a.brawl()!.locked()" (click)="a.brawl()!.toggle()">
+        <i></i><span>{{ a.brawl()!.locked() ? 'Soltar' : 'Fijar' }}</span>
+      </button>
+    }
+    @if (a.haul(); as l) {
+      <div class="haul" role="status">
+        <p class="num">
+          <span style="color: var(--system)">+{{ l.loot.xp }} XP</span>
+          <span style="color: var(--gold)">+{{ l.loot.gold }} oro</span>
+          @if (l.loot.essence) {
+            <span style="color: #cdb8ff">+{{ l.loot.essence }} esencia</span>
+          }
+          @if (l.loot.potions) {
+            <span style="color: var(--life)">+{{ l.loot.potions }} poción</span>
+          }
+        </p>
+        @for (i of l.loot.items; track i.id) {
+          <p>
+            <b [style.color]="a.colors[i.rank]">{{ i.name }}</b>
+          </p>
+        }
+        @if (l.overflow) {
+          <p class="small">Mochila llena: se convierte en esencia</p>
+        }
+      </div>
+    }
+  `,
+  styleUrls: ['../screens/combat.css', './duel.css'],
+})
+export class DuelPad {
+  readonly of = input.required<Arena>();
+  /** There is a sky to open them in. */
+  readonly wings = input(false);
+  protected readonly spell = spellOf;
+  protected readonly secs = (t: number) => (t < 1 ? t.toFixed(1).replace('.', ',') : Math.ceil(t));
+}

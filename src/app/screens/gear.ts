@@ -9,6 +9,7 @@ import { HunterView } from '../ui/hunter-view';
 import { Icon } from '../ui/icon';
 import { ItemTile } from '../ui/item-tile';
 import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
+import { wide } from '../ui/wide';
 
 @Component({
   selector: 'app-gear',
@@ -21,7 +22,12 @@ import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
           @if (flat()) {
             <app-splash [hero]="s.hero" [equip]="s.equip" />
           } @else {
-            <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6" [aim]="0.92" />
+            <app-hunter-view
+              [hero]="s.hero"
+              [equip]="s.equip"
+              [distance]="wide() ? 5.4 : 6"
+              [aim]="0.92"
+            />
           }
           @if (hasFlat) {
             <button
@@ -267,9 +273,31 @@ import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
     .cmp > :nth-child(3n) {
       text-align: right;
     }
+    @media (max-height: 520px) and (orientation: landscape) {
+      .page {
+        grid-template: minmax(0, 1fr) / minmax(300px, 42%) minmax(0, 1fr);
+      }
+      .slots {
+        inset: 10px 12px calc(10px + env(safe-area-inset-bottom)) var(--left);
+      }
+      .slots button {
+        max-width: 80px;
+        max-height: 80px;
+      }
+      .bag {
+        padding: 12px var(--right) 0 16px;
+        border-top: 0;
+        border-left: 3px solid var(--violet);
+      }
+      .filters {
+        margin: 0 calc(-1 * var(--right)) 0 -16px;
+        padding: 0 var(--right) 0 16px;
+      }
+    }
   `,
 })
 export class Gear {
+  protected readonly wide = wide;
   protected readonly flat = flat;
   protected readonly hasFlat = HAS_FLAT;
   protected readonly toggle = toggleFlat;

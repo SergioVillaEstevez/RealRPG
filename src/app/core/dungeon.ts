@@ -1,5 +1,6 @@
 import { MONSTERS, RAID_LEVEL } from './data';
 import { Encounter, Loot, MonsterId, Rank, Run } from './models';
+import type { Ground } from './realm';
 import { Rng } from './rng';
 import { chestLoot, monsterFoe } from './rules';
 
@@ -289,6 +290,13 @@ export function sees(
   }
   return true;
 }
+/** The dungeon as ground to walk and fight on; `sealed` tells whether the door is still shut. */
+export const groundOf = (l: Layout, sealed: () => boolean): Ground => ({
+  height: () => 0,
+  move: (at, dx, dz, r) => slide(l, at, dx, dz, r, sealed()),
+  clear: (a, b) => sees(l, a, b, sealed()),
+});
+
 export function roomAt(l: Layout, x: number, z: number): number {
   return l.rooms.findIndex((r) => Math.max(Math.abs(x - r.x), Math.abs(z - r.z)) <= r.half + 0.5);
 }
@@ -316,8 +324,8 @@ export function newRun(seed: number, rank: Rank, playerLevel: number): Run {
 export const bossPack = (l: Layout) => l.packs.length - 1;
 export const cleared = (l: Layout, run: Run) => run.dead.includes(bossPack(l));
 
-/** The fight behind a group of monsters. Hitting first takes a bite out of the first one. */
-export function packEncounter(l: Layout, run: Run, i: number, first: boolean): Encounter {
+/** The fight behind a group of monsters. */
+export function packEncounter(l: Layout, run: Run, i: number): Encounter {
   const p = l.packs[i];
   const level = p.boss ? run.level + 1 : p.count > 1 ? Math.max(1, run.level - 2) : run.level;
   const foes = Array.from({ length: p.count }, () => monsterFoe(p.monster, level, p.boss));
@@ -334,7 +342,6 @@ export function packEncounter(l: Layout, run: Run, i: number, first: boolean): E
     rank: run.rank,
     seed: run.seed + i * 977,
     pack: i,
-    opening: first ? 0.15 : 0,
   };
 }
 
