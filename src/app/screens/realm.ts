@@ -137,9 +137,12 @@ type Act =
   | { kind: 'cristal' };
 
 const ZOOM = 'realrpg.zoom';
+const [NEAREST, FARTHEST] = [0.32, 2.1];
+/** With monsters or on a mount the camera never gets closer than this. */
+const ROOMY = 0.6;
 function zoomKept(): number {
   const z = Number(localStorage.getItem(ZOOM));
-  return z >= 0.6 && z <= 1.8 ? z : 1;
+  return z >= NEAREST && z <= FARTHEST ? z : 1;
 }
 const keepZoom = (z: number) => localStorage.setItem(ZOOM, z.toFixed(2));
 
@@ -228,6 +231,21 @@ const CHART = 1024;
         >
           <app-icon name="potion" /><b class="num">{{ potions() }}</b>
         </button>
+        @if (!duel()) {
+          <button
+            class="view"
+            [class.on]="posing()"
+            (click)="portrait()"
+            [attr.aria-label]="
+              posing() ? 'Volver a la vista normal' : 'Ver a tu personaje de cerca'
+            "
+          >
+            <app-icon name="camera" />
+          </button>
+          <button class="view" (click)="spin()" aria-label="Girar la pantalla">
+            <app-icon name="rotate" />
+          </button>
+        }
       </div>
 
       @if (banner(); as b) {
@@ -568,6 +586,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   /** Fingers on the view: two of them bring the camera near or far. */
   private readonly fingers = new Map<number, { x: number; y: number }>();
   private zoom = zoomKept();
+  /** Looking at the hunter from the front, and close. */
+  protected readonly posing = signal(false);
+  /** Where the view is turning to by itself. */
+  private orbit: number | null = null;
   /** Seconds since the view was last moved by hand. */
   private idle = 9;
   /** Smoothed distance and width of the view. */
@@ -743,6 +765,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const pace = Math.min(1, Math.max(0, (speed - WALK) / (SPRINT - WALK)));
     const foe = riding || gliding ? undefined : this.rival();
     const locked = !!foe && foe === this.fight.lock;
+    const asked = this.posing() ? 0.42 : this.zoom;
+    const zoom = foe || riding || gliding || this.shape() ? Math.max(ROOMY, asked) : asked;
     // Colossi do not fit in the usual view.
     const high = foe ? (this.brawl()!.view(foe)?.tall ?? 2) : 0;
     const want =
@@ -754,8 +778,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         (foe
           ? 0.9 + (foe.foe.boss ? 1.9 + Math.max(0, high - 3.2) * 1.15 : 0) + (locked ? 0.5 : 0)
           : 0)) *
-        this.zoom +
-      Math.max(0, 0.62 - s.camera.aspect) * 6;
+        zoom +
+      Math.max(0, 0.62 - s.camera.aspect) * 6 * Math.min(1, zoom);
     const slow = 1 - Math.exp(-this.dt * 2.6);
     this.lens.far += (want - this.lens.far) * (k === 1 ? 1 : slow);
     const fov = 47 + pace * 5 + (sprinting ? 4 : 0) + (gliding ? 5 : 0);
@@ -784,7 +808,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const d = room(p);
       if (d > far + 0.3) [far, pitch] = [d, p];
     }
-    if (far < 1.5) [far, pitch] = [6, 1];
+    if (far < Math.min(1.5, most - 0.1)) [far, pitch] = [6, 1];
     const c = spotAt(pitch, far);
     c.y = Math.max(c.y, heightAt(c.x, c.z) + 0.6);
     s.camera.position.lerp(c, k);
@@ -856,6 +880,13 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     w.update(dt, b.gliding);
     // The camera drifts behind when walking to a side, so one thumb is enough.
     this.idle += this.gaze ? -this.idle : dt;
+    // Walking or fighting ends the portrait.
+    if (this.posing() && (l > 0.15 || this.fight.active)) this.portrait();
+    if (this.gaze) this.orbit = null;
+    if (this.orbit !== null) {
+      this.yaw = turn(this.yaw, this.orbit, dt * 5);
+      if (Math.abs(Math.sin((this.yaw - this.orbit) / 2)) < 0.01) this.orbit = null;
+    }
     if (!this.gaze && l > 0.15) {
       if (!this.fight.lock) this.yaw -= x * dt * (0.7 + Math.min(1, v / RUN) * 0.45);
       if (this.idle > 2.5) this.pitch += (0.17 - this.pitch) * Math.min(1, dt * 0.5);
@@ -1842,9 +1873,16 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         const [a, b] = [...f.values()];
         return Math.hypot(a.x - b.x, a.y - b.y);
       };
-      const old = gap();
+      const slant = () => {
+        const [a, b] = [...f.values()];
+        return Math.atan2(b.y - a.y, b.x - a.x);
+      };
+      const [old, was] = [gap(), slant()];
       f.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.zoomBy((old + 40) / (gap() + 40));
+      // Twisting both fingers turns the view.
+      const d = slant() - was;
+      this.yaw += Math.atan2(Math.sin(d), Math.cos(d));
       return;
     }
     if (start || f.has(e.pointerId)) f.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1868,8 +1906,34 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const [left] = this.fingers;
     this.gaze = left ? { ...left[1], id: left[0] } : null;
   }
+  /** To the front of the hunter, or back behind. */
+  protected portrait() {
+    const on = !this.posing();
+    if (on && this.busy()) return;
+    if (on) this.dismount();
+    this.posing.set(on);
+    this.orbit = this.face + (on ? 0.35 : Math.PI);
+    this.pitch = on ? 0.06 : 0.2;
+  }
+  /** Turns the screen of the phone, where the browser lets a page do it. */
+  protected async spin() {
+    const wide = innerWidth > innerHeight;
+    const had = !!document.fullscreenElement;
+    try {
+      if (!had) await document.documentElement.requestFullscreen();
+      const o = screen.orientation as ScreenOrientation & { lock(to: string): Promise<void> };
+      await o.lock(wide ? 'portrait' : 'landscape');
+    } catch {
+      if (!had && document.fullscreenElement) void document.exitFullscreen();
+      this.game.notify('Gira el móvil. Si no cambia, quita el bloqueo de giro', '#8fc9ff');
+    }
+  }
   private zoomBy(k: number) {
-    this.zoom = Math.max(0.6, Math.min(1.8, this.zoom * k));
+    if (this.posing()) {
+      this.zoom = 0.42;
+      this.posing.set(false);
+    }
+    this.zoom = Math.max(NEAREST, Math.min(FARTHEST, this.zoom * k));
     keepZoom(this.zoom);
   }
   private readonly wheel = (e: WheelEvent) => {

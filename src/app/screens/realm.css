@@ -264,3 +264,11 @@ header .num {
     background: linear-gradient(90deg, #1a1f4c, #4a3fb0);
   }
 }
+
+.tools .view {
+  color: #bfe6ff;
+}
+.tools .view.on {
+  color: #251602;
+  background: linear-gradient(180deg, #ffe08a, #e0940f);
+}
