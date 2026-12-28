@@ -66,7 +66,7 @@ function coat(wind: number, open = 1): Pick<Pose, 'tails' | 'back'> {
           [172, 876],
         ]),
         out: blow([
-          [238, 410],
+          [236, 412],
           [208, 520],
           [176, 660],
           [152, 780],
@@ -82,10 +82,10 @@ function coat(wind: number, open = 1): Pick<Pose, 'tails' | 'back'> {
           [534, 850],
         ]),
         out: blow([
-          [446, 420],
-          [478, 520],
-          [514, 630],
-          [540, 740],
+          [424, 414],
+          [452, 520],
+          [492, 630],
+          [528, 740],
           [534, 850],
         ]),
       },
@@ -111,14 +111,14 @@ const WALK: Pose['legs'] = [
 ];
 const BOX: Pose['box'] = [330, -56, 660, 1046];
 /** Arm at rest beside the body. */
-const REST: Arm = { upper: 14, fore: 5, long: [130, 104], hand: 'ease' };
+const REST: Arm = { upper: 9, fore: 2, hand: 'ease' };
 
 export const POSES: Record<ClassId, Pose> = {
-  // Greatsword low at the side.
+  // Greatsword planted on the ground, a hand on its grip.
   guerrero: {
     lean: 0.03,
     tilt: -0.02,
-    arms: [{ upper: -20, fore: -34, hand: 'fist', hold: 196, turn: -66 }, REST],
+    arms: [{ upper: -17, fore: -34, long: [144, 104], hand: 'fist', hold: 180, turn: -82 }, REST],
     legs: STAND,
     near: 0,
     ...coat(0.35),
@@ -130,8 +130,8 @@ export const POSES: Record<ClassId, Pose> = {
     lean: -0.03,
     tilt: 0.03,
     arms: [
-      { upper: -22, fore: -30, long: [128, 102], hand: 'fist', hold: 168, turn: -66 },
-      { upper: 20, fore: 26, long: [128, 102], hand: 'fist', hold: 190, turn: 66 },
+      { upper: -12, fore: -16, hand: 'fist', hold: 214, turn: -44 },
+      { upper: 12, fore: 16, hand: 'fist', hold: 146, turn: 44 },
     ],
     legs: WALK,
     near: 0,
@@ -144,8 +144,8 @@ export const POSES: Record<ClassId, Pose> = {
     lean: 0.03,
     tilt: -0.04,
     arms: [
-      { upper: -24, fore: -66, long: [122, 92], hand: 'fist', hold: 0 },
-      { upper: 42, fore: -38, long: [116, 98], hand: 'hip' },
+      { upper: -15, fore: -56, long: [140, 94], hand: 'fist', hold: 0, turn: -80 },
+      { upper: 32, fore: -42, long: [138, 104], hand: 'hip' },
     ],
     legs: STAND,
     near: 0,
@@ -157,7 +157,7 @@ export const POSES: Record<ClassId, Pose> = {
   sanador: {
     lean: -0.02,
     tilt: 0.05,
-    arms: [{ upper: -22, fore: -60, long: [122, 90], hand: 'fist', hold: 0 }, REST],
+    arms: [{ upper: -13, fore: -52, long: [140, 92], hand: 'fist', hold: 0, turn: -80 }, REST],
     legs: WALK,
     near: 0,
     ...coat(0.2),
@@ -169,8 +169,8 @@ export const POSES: Record<ClassId, Pose> = {
     lean: 0,
     tilt: 0,
     arms: [
-      { upper: -22, fore: -34, hand: 'fist', hold: 196, turn: -66 },
-      { upper: 24, fore: -8, long: [116, 84], hand: 'fist' },
+      { upper: -13, fore: -18, hand: 'fist', hold: 212, turn: -46 },
+      { upper: 15, fore: -14, long: [140, 92], hand: 'fist' },
     ],
     legs: [
       { thigh: -12, shin: -4, shoe: 'front', foot: 4 },
@@ -186,8 +186,8 @@ export const POSES: Record<ClassId, Pose> = {
     lean: 0.03,
     tilt: -0.05,
     arms: [
-      { upper: -24, fore: -50, long: [124, 98], hand: 'fist', hold: 6 },
-      { upper: 42, fore: -38, long: [116, 98], hand: 'hip' },
+      { upper: -14, fore: -34, long: [144, 108], hand: 'fist', hold: 8, turn: -74 },
+      { upper: 32, fore: -42, long: [138, 104], hand: 'hip' },
     ],
     legs: WALK,
     near: 0,
@@ -222,7 +222,18 @@ const move = (p: P) => `M${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
 export const along = (p: P[]) => move(p[0]) + curve(p);
 
 /** Limb with a joint: outline, the side away from the light, and folds inside the bend. */
-export function tube(a: P, b: P, c: P, wa: number, wb: number, wc: number) {
+/** `ma` and `mb`: girth of the muscle between the joints. */
+export function tube(
+  a: P,
+  b: P,
+  c: P,
+  wa: number,
+  wb: number,
+  wc: number,
+  ma = wa * 0.55 + wb * 0.5,
+  mb = wb * 0.6 + wc * 0.46,
+  fade = false,
+) {
   const n = (u: P, v: P): P => {
     const m = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1;
     return [-(v[1] - u[1]) / m, (v[0] - u[0]) / m];
@@ -235,9 +246,9 @@ export function tube(a: P, b: P, c: P, wa: number, wb: number, wc: number) {
   // The inside of the bend sinks, the outside keeps the bone.
   const side = (s: number): P[] => [
     off(a, n1, s * wa),
-    off(between(a, b, 0.5), n1, s * (wa * 0.55 + wb * 0.5)),
+    off(between(a, b, 0.5), n1, s * ma),
     off(b, nb, s * wb * (s * turn > 0 ? 1 - 0.34 * Math.abs(turn) : 1 + 0.12 * Math.abs(turn))),
-    off(between(b, c, 0.4), n2, s * (wb * 0.6 + wc * 0.46)),
+    off(between(b, c, 0.4), n2, s * mb),
     off(c, n2, s * wc),
   ];
   const [l, r] = [side(1), side(-1)];
@@ -257,7 +268,8 @@ export function tube(a: P, b: P, c: P, wa: number, wb: number, wc: number) {
   const lit = nb[0] * 0.8 + nb[1] * 0.6 > 0 ? 1 : -1;
   const far = lit > 0 ? l : r;
   const spine = [a, between(a, b, 0.5), b, between(b, c, 0.5), c];
-  const mid = far.map((p, i) => between(spine[i], p, 0.42));
+  // Over a round shoulder the shadow starts from nothing.
+  const mid = far.map((p, i) => between(spine[i], p, fade && !i ? 1 : 0.42));
   const wide = far.map((p, i) => between(spine[i], p, 1.5));
   const dark =
     move(mid[0]) + curve(mid) + ` L${wide[4][0]} ${wide[4][1]}` + curve([...wide].reverse()) + 'Z';

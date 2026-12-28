@@ -28,8 +28,9 @@ function weapon(g: G, cls: ClassId, item: Item, foot: number) {
   else if (cls === 'mago' || cls === 'sanador') draw.staff(g, cls, item, foot);
   else {
     // The greatsword earns its name.
-    if (cls === 'guerrero') g.scale(1.26, 1.02);
-    draw.sword(g, cls, item);
+    const k = cls === 'guerrero' ? 1.24 : 1;
+    g.scale(k, k);
+    draw.sword(g, cls, item, (foot - 70) / k);
   }
 }
 const RAD = Math.PI / 180;
@@ -161,8 +162,8 @@ export function itemArt(item: Item, own: ClassId): string {
         g.rect(-1200, 0, 2400, 1560);
         g.clip();
         const rest = [0, 1].map((k) => {
-          const from: [number, number] = k ? [427, 198] : [262, 200];
-          const elbow = step(from, k ? 14 : -14, 130);
+          const from = body.SHOULDERS[k];
+          const elbow = step(from, k ? 12 : -12, 140);
           return [from, elbow, step(elbow, k ? 5 : -5, 100)] as [number, number][];
         });
         const { tails, back } = POSES.sanador;

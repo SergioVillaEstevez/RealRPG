@@ -97,6 +97,7 @@ export class Sheet {
     for (const [a, b, m, n, x, y, w] of folds)
       pen(g, this.at(a, b), this.at(m, n), this.at(x, y), w * 2.9, deep, 0.15);
     g.restore();
+    if (!line) return;
     g.strokeStyle = mix(dusk(c, 0.75), INK, 0.6);
     g.lineWidth = line;
     g.lineJoin = 'round';
@@ -171,20 +172,23 @@ export function shirt(s: Sheet, d: Dress) {
   const { g, girl } = s;
   const c = d.shirt;
   s.cloth(
-    'M270 166 C282 178 300 183 324 183 C346 182 360 174 370 164 C384 230 384 330 396 402 C350 404 300 412 254 424 C256 350 262 250 262 196Z',
+    'M270 166 C282 178 300 183 324 183 C346 182 360 174 370 164 C396 226 382 320 400 408 C350 418 296 418 248 408 C264 320 246 236 262 190Z',
     c,
     [
-      'M352 170 C350 240 366 330 372 420 L410 420 L400 160Z',
+      'M356 172 C368 240 350 330 366 420 L412 420 L410 160Z',
       girl
-        ? 'M262 256 C270 278 292 284 312 274 C298 292 274 294 262 284Z M334 276 C350 284 368 276 380 252 L380 288 C364 296 346 290 334 276Z'
-        : 'M262 262 C282 276 304 276 318 266 C300 284 280 288 262 282Z',
+        ? 'M266 256 C274 278 294 284 312 274 C300 292 278 294 266 284Z M332 276 C348 284 362 276 372 252 L376 284 C362 294 344 290 332 276Z'
+        : 'M268 254 C284 270 304 271 319 258 C304 279 282 282 268 272Z M324 258 C338 270 354 268 368 250 L370 268 C354 280 336 276 324 258Z',
     ],
     [
-      [380, 300, 330, 330, 258, 344, 5],
-      [384, 340, 340, 366, 270, 372, 4],
-      [262, 392, 300, 384, 350, 352, 5],
-      [356, 398, 330, 384, 306, 388, 4],
-      [288, 190, 300, 214, 296, 240, 3],
+      // Pulled from the armpits, gathered over the belt.
+      [276, 226, 286, 250, 290, 282, 3],
+      [366, 226, 352, 250, 350, 276, 3],
+      [266, 330, 290, 350, 330, 352, 4],
+      [374, 346, 352, 366, 318, 370, 4],
+      [262, 372, 284, 390, 312, 394, 5],
+      [384, 384, 366, 396, 340, 398, 4],
+      [321, 300, 325, 330, 322, 362, 2.4],
     ],
   );
   s.trim('M271 169 C284 181 302 186 324 186 C346 185 360 177 369 167', 5, shadow(c));
@@ -229,8 +233,8 @@ export function shirt(s: Sheet, d: Dress) {
     }
 }
 export function belt(s: Sheet, d: Dress) {
-  s.cloth('M244 406 C300 396 350 390 398 388 L402 404 C354 406 304 412 244 424Z', '#4a3a34');
-  s.metal('M310 393 L334 390 L336 410 L312 413Z', d.trim, 310, 390, 336, 412);
+  s.cloth('M247 398 C296 410 352 410 402 396 L405 413 C354 427 294 427 246 415Z', '#4a3a34');
+  s.metal('M313 403 L338 402 L339 424 L313 425Z', d.trim, 313, 402, 339, 425);
   if (d.item && d.item.rank >= 1)
     s.cloth('M254 412 C290 438 330 446 372 440 L374 450 C330 458 286 450 252 424Z', '#5b4436');
 }
@@ -238,13 +242,18 @@ export interface Bones {
   arms: [P, P, P][];
   legs: [P, P, P][];
 }
+/** Heads of the arm bones: just as far from the neck on both sides. */
+export const SHOULDERS: [P, P] = [
+  [225, 208],
+  [421, 207],
+];
 export function bones(s: Sheet, pose: Pose): Bones {
   const k = s.girl ? 0.93 : 1;
   return {
     arms: pose.arms.map((a, i) => {
-      const from = s.put(i ? 427 : 262, i ? 198 : 200);
-      const elbow = step(from, a.upper, (a.long?.[0] ?? 132) * k);
-      return [from, elbow, step(elbow, a.fore, (a.long?.[1] ?? 108) * k)] as [P, P, P];
+      const from = s.put(...SHOULDERS[i]);
+      const elbow = step(from, a.upper, (a.long?.[0] ?? 146) * k);
+      return [from, elbow, step(elbow, a.fore, (a.long?.[1] ?? 122) * k)] as [P, P, P];
     }),
     legs: pose.legs.map((l, i) => {
       const from: P = [i ? 363 : 291, 452];
@@ -260,7 +269,7 @@ export function legs(s: Sheet, d: Dress, pose: Pose, b: Bones, item?: Item) {
     for (const i of [1 - pose.near, pose.near]) {
       const [hip, knee, ankle] = b.legs[i];
       const far = i !== pose.near;
-      const t = tube(hip, knee, ankle, 42 * w, 31 * w, 21 * w);
+      const t = tube(hip, knee, ankle, 41 * w, 27 * w, 17 * w, 39 * w, 28 * w);
       const [, , k, , end] = t.hollow;
       const o = t.bump;
       const f = (p: P, q: P, bow: number, size: number): Fold => [
@@ -270,10 +279,10 @@ export function legs(s: Sheet, d: Dress, pose: Pose, b: Bones, item?: Item) {
         ...q,
         size,
       ];
-      shoeAt(s, ankle, pose.legs[i], far, item);
+
       s.cloth(
         t.outline,
-        far ? dusk(c, 0.14) : c,
+        c,
         [t.dark],
         [
           // Behind the knee, over the shoe and from the groin.
@@ -285,23 +294,29 @@ export function legs(s: Sheet, d: Dress, pose: Pose, b: Bones, item?: Item) {
           f(between(hip, t.l[1], 0.6), between(t.r[1], knee, 0.3), 6, 4),
         ],
       );
+      // The trouser goes into the boot.
+      shoeAt(s, ankle, pose.legs[i], far, item);
       if (item?.rank) greave(s, item, b.legs[i], far);
     }
     // Hips over both legs, without a line across the thighs.
     const [l, r] = b.legs;
-    const pelvis = `M252 408 C292 398 350 392 399 392 C408 420 409 436 ${r[0][0] + 41} 458 L331 490 L${l[0][0] - 42} 462 C246 440 248 424 252 408Z`;
+    const pelvis = `M249 404 C298 416 352 416 402 402 C405 424 408 440 ${r[0][0] + 40} 470 L332 498 L${l[0][0] - 40} 470 C246 440 247 424 249 404Z`;
     s.cloth(
       pelvis,
       c,
-      ['M310 396 L331 394 L331 494 L306 480Z', 'M380 388 L414 388 L414 470 L378 480Z'],
+      ['M386 398 L416 398 L416 490 L378 490 C384 456 388 426 386 398Z'],
       [
-        [256, 446, 284, 456, 318, 446, 4],
-        [400, 436, 376, 448, 346, 446, 4],
+        // Creases that fan out from the crotch.
+        [331, 478, 304, 474, 276, 456, 5],
+        [332, 480, 360, 476, 388, 458, 5],
+
+        [268, 420, 264, 436, 252, 446, 3],
+        [380, 420, 386, 434, 398, 444, 3],
       ],
       0,
     );
-    s.line([330, 412], [340, 440], [331, 482], 1.3);
-    s.line([331, 478], [331, 490], [330, 512], 1.6);
+    s.line([329, 424], [338, 450], [331, 480], 1.3);
+    s.line([331, 476], [332, 492], [331, 512], 1.6);
   });
 }
 /** High sneaker seen from the front; (x, y) is where the leg enters. */
@@ -448,12 +463,12 @@ export function shoes(s: Sheet, item: Item) {
 
 /* ---------- coat ---------- */
 type Tail = Pose['tails'][number];
-const UP_L = 'M298 150 C284 166 276 184 275 206 C272 280 268 340 257 420';
-const UP_R = 'M352 146 C354 172 354 196 358 220 C366 290 376 340 392 400';
+const UP_L = 'M298 150 C284 168 276 196 274 226 C271 290 268 340 257 420';
+const UP_R = 'M352 146 C360 170 366 196 368 228 C371 290 374 340 392 400';
 const linesOf = (r: number) => (r >= 3 ? 9 : 7);
 /** Lining, behind the legs. */
 export function coatBack(s: Sheet, d: Dress, back: P[]) {
-  const hem = [[262, 380] as P, ...back, [424, 386] as P];
+  const hem = [[262, 380] as P, ...back, [398, 392] as P];
   s.cloth(
     along(hem) + 'Z',
     dusk(d.coat, 0.36),
@@ -461,7 +476,7 @@ export function coatBack(s: Sheet, d: Dress, back: P[]) {
     back.map(([x, y], i): Fold => {
       const q = back[i + 1] ?? back[i];
       const [u, v] = between([x, y], q, 0.5);
-      const from = 268 + (i / back.length) * 150;
+      const from = 268 + (i / back.length) * 126;
       return [from, 400, (from + u) / 2 + (u - 340) * 0.12, (400 + v) / 2, u, v, 7];
     }),
   );
@@ -487,10 +502,15 @@ export function coatRight(s: Sheet, d: Dress, t: Tail) {
     UP_R +
       curve(t.in) +
       curve([...t.out].reverse()) +
-      ' C442 412 440 406 440 398 L450 200 C440 180 420 166 400 160 C380 154 366 148 352 146Z',
+      ' C413 384 403 356 405 326 C408 296 420 274 424 250 C446 238 456 212 442 194 C432 182 412 172 396 166 C378 160 364 152 352 146Z',
     d.coat,
-    ['M400 200 C404 290 412 340 424 400 L446 420 L440 200Z', under(t)],
-    [[364, 210, 384, 300, 404, 390, 3], [380, 170, 396, 230, 392, 320, 4], ...sway(t)],
+    ['M408 176 C398 250 382 330 408 424 L450 430 L462 200Z', under(t)],
+    [
+      [420, 262, 398, 290, 376, 300, 4],
+      [404, 336, 392, 352, 378, 356, 4],
+      [384, 176, 388, 220, 382, 270, 3],
+      ...sway(t),
+    ],
   );
   if (!r) return;
   s.trim(UP_R + curve(t.in), linesOf(r), d.trim);
@@ -502,10 +522,15 @@ export function coatLeft(s: Sheet, d: Dress, t: Tail) {
     UP_L +
       curve(t.in) +
       curve([...t.out].reverse()) +
-      ' C246 350 244 300 244 250 C246 215 250 190 262 170 C274 158 286 152 298 150Z',
+      ' C247 384 252 356 249 326 C245 296 230 274 226 250 C202 238 194 212 206 194 C216 182 238 174 256 167 C274 161 286 156 298 150Z',
     d.coat,
     [under(t)],
-    [[266, 240, 254, 330, 250, 410, 4], [286, 170, 268, 220, 264, 300, 4], ...sway(t)],
+    [
+      [230, 262, 248, 288, 268, 298, 4],
+      [250, 334, 260, 348, 270, 352, 3],
+      [270, 176, 260, 216, 264, 262, 3],
+      ...sway(t),
+    ],
   );
   if (r) s.trim(UP_L + curve(t.in), linesOf(r), d.trim);
 }
@@ -513,7 +538,7 @@ export function coatLeft(s: Sheet, d: Dress, t: Tail) {
 export function sleeve(s: Sheet, d: Dress, [a, b, c]: P[]) {
   const end = between(b, c, 0.34);
   const k = s.girl ? 0.86 : 1;
-  const t = tube(a, b, end, 31 * k, 27 * k, 30 * k);
+  const t = tube(a, b, end, 32 * k, 24 * k, 26 * k, 28 * k, undefined, true);
   const fold = (p: P, q: P, w: number): Fold => [
     ...p,
     ...between(p, between(b, q, 0.6), 0.7),
@@ -551,21 +576,21 @@ export function hood(s: Sheet, d: Dress) {
   const c = d.coat;
   if (d.hood) {
     s.cloth(
-      'M346 134 C358 126 374 128 386 122 C394 112 410 108 422 114 C446 122 478 134 488 152 C492 174 480 188 452 194 C440 180 422 172 406 166 C386 168 368 178 358 196 C352 176 348 154 346 134Z',
+      'M346 134 C356 126 368 128 378 122 C384 112 397 108 407 114 C426 122 452 134 460 152 C463 174 453 188 431 194 C421 180 407 172 394 166 C378 168 364 178 356 196 C351 176 348 154 346 134Z',
       c,
       [
-        'M386 124 C410 132 440 134 462 148 C470 160 462 176 448 190 C456 160 430 150 400 148 C376 148 362 160 356 184 L350 150Z',
+        'M378 124 C397 132 421 134 439 148 C445 160 439 176 428 190 C434 160 413 150 389 148 C370 148 359 160 354 184 L349 150Z',
       ],
       [
-        [392, 118, 430, 124, 474, 156, 5],
-        [360, 136, 380, 142, 404, 164, 4],
+        [383, 118, 413, 124, 448, 156, 5],
+        [357, 136, 373, 142, 392, 164, 4],
       ],
     );
     s.cloth(
-      'M304 142 C288 146 262 162 252 190 C262 182 272 180 276 192 C282 172 292 160 303 154Z',
+      'M304 138 C284 128 254 134 238 156 C230 170 236 186 250 192 C262 186 272 184 277 200 C282 178 292 164 303 156Z',
       c,
       [],
-      [[298, 150, 276, 162, 262, 182, 4]],
+      [[300, 148, 272, 148, 250, 172, 5]],
     );
   } else {
     // Tall open collar.
@@ -630,8 +655,8 @@ const armColour = (skin: string, gloves?: Item) =>
 export function forearm(s: Sheet, skin: string, [, b, c]: P[], gloves?: Item) {
   const color = armColour(skin, gloves);
   const k = s.girl ? 0.82 : 1;
-  const m = between(b, c, 0.5);
-  const t = tube(between(b, c, 0.05), m, c, 21 * k, 18 * k, 13 * k);
+  const m = between(b, c, 0.42);
+  const t = tube(between(b, c, 0.02), m, c, 17 * k, 19 * k, 11 * k, 19 * k, 16 * k);
   s.loose(() => {
     s.cloth(t.outline, color, [], [], 3.2);
     const far = t.dark;
@@ -648,14 +673,26 @@ type Hold = Pose['arms'][number];
 export function hand(s: Sheet, skin: string, [, b, c]: P[], a: Hold, gloves?: Item) {
   const color = armColour(skin, gloves);
   const q = wristTurn(a, angleOf(b, c));
-  const k = s.girl ? 0.84 : 0.96;
+  const k = s.girl ? 0.82 : 0.94;
+  // No line where the hand grows out of the arm.
+  const skinned = () => {
+    if (gloves) return;
+    const u = ((angleOf(b, c) + 90) * Math.PI) / 180;
+    const w = between(c, b, (4 * k) / Math.hypot(b[0] - c[0], b[1] - c[1]));
+    const at = (q: number): P => [w[0] + Math.sin(u) * q, w[1] + Math.cos(u) * q];
+    const lit = Math.sin(u) > 0 ? -1 : 1;
+    s.loose(() => s.line(at(12 * lit * k), at(3 * lit * k), at(-6 * lit * k), 4, color));
+  };
+  if (a.hand === 'ease') {
+    s.place(c, (-(a.turn ?? a.fore) * Math.PI) / 180, [318, 0], () => ease(s, color), k, k);
+    return skinned();
+  }
   s.place(
     c,
     q.turn,
     [148, 358],
     () => {
-      if (a.hand === 'fist' || a.hand === 'hip') fist(s, color, !!gloves);
-      else fingers(s, color, !!gloves, 0.25);
+      fist(s, color, !!gloves);
     },
     q.sx * k,
     k,
@@ -680,42 +717,28 @@ export function gripAt(s: Sheet, [, b, c]: P[], a: Hold): P {
     c[1] * 2.9 + 155 + x * Math.sin(turn) + y * Math.cos(turn),
   ];
 }
-function fingers(s: Sheet, c: string, gloved: boolean, open: number) {
-  const { g } = s;
+/** Hanging hand, thumb towards the thigh, fingers half closed. The wrist is at (318, 0). */
+function ease(s: Sheet, c: string) {
   const ink = mix(dusk(c, 0.75), INK, 0.6);
-  const bone = (a: P, m: P, b: P, w: number) => {
-    const p = new Path2D(s.path(`M${a[0]} ${a[1]} Q${m[0]} ${m[1]} ${b[0]} ${b[1]}`));
-    g.lineCap = 'round';
-    g.strokeStyle = ink;
-    g.lineWidth = w * 2.9 + 6;
-    g.stroke(p);
-    return () => {
-      g.strokeStyle = c;
-      g.lineWidth = w * 2.9;
-      g.stroke(p);
-    };
-  };
-  const fill = [0, 1, 2, 3].map((i) => {
-    const a = (i - 1.4) * 0.3 * open;
-    const long = [30, 35, 33, 26][i];
-    const from: P = [118, 347 + i * 7.6];
-    const at = (q: number, bow: number): P => [
-      from[0] - Math.cos(a) * q,
-      from[1] + Math.sin(a) * q + bow,
-    ];
-    return bone(from, at(long * 0.55, -3), at(long, 4 - open * 2), 7.4);
-  });
-  const thumb = bone([138, 348], [128, 328 - open * 4], [116 - open * 2, 326 - open * 10], 8);
   s.cloth(
-    'M150 344 C138 338 124 336 116 342 C110 352 112 368 118 375 C130 380 142 378 151 372Z',
+    'M307 -4 C304 10 301 22 303 34 C303 46 306 58 309 66 C311 73 317 74 319 68 C322 74 328 73 329 65 C334 68 338 63 337 55 C341 54 343 48 342 40 C341 24 334 10 329 -4Z',
     c,
-    ['M152 364 C140 366 126 366 112 360 L112 382 L152 382Z'],
+    ['M328 -6 C332 14 334 30 330 44 C328 56 322 64 314 66 L318 78 L346 70 L346 -6Z'],
     [],
     3,
   );
-  thumb();
-  fill.forEach((f) => f());
-  s.line([134, 346], [126, 354], [128, 366], 1.2, gloved ? shadow(c) : flesh(c));
+  s.line([314, 38], [316, 54], [319, 68], 1, ink);
+  s.line([324, 38], [328, 52], [329, 65], 1, ink);
+  s.line([333, 36], [337, 46], [337, 55], 1, ink);
+  // Thumb in front.
+  s.cloth(
+    'M307 4 C299 12 294 24 295 38 C295 46 298 51 302 50 C306 48 305 42 306 36 C308 30 312 26 315 21Z',
+    c,
+    [],
+    [],
+    3,
+  );
+  s.line([309, 8], [313, 15], [314, 20], 2.4, c);
 }
 function fist(s: Sheet, c: string, gloved: boolean) {
   const ink = mix(dusk(c, 0.7), INK, 0.4);

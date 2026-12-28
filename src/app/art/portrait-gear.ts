@@ -298,10 +298,11 @@ function blade(g: G, L: number, w: number, curve: number, span: number, grip: nu
   if (r) gem(g, 0, -46, 15, 24, c.glow, 18);
   else cel(g, 'M0 -66 L15 -46 L0 -24 L-15 -46Z', steel(g, -14, -60, 14, -30, c.plate));
 }
-export function sword(g: G, cls: ClassId, item: Item) {
+/** `long`: length of a greatsword that has to reach the ground. */
+export function sword(g: G, cls: ClassId, item: Item, long?: number) {
   const big = 1 + item.rank * 0.05;
   if (cls === 'guerrero')
-    blade(g, 760 * big, 46 * big, item.variant % 3 ? 34 : 0, 106 * big, 150, item);
+    blade(g, long ?? 760 * big, 46 * big, item.variant % 3 ? 34 : 0, 106 * big, 150, item);
   else if (cls === 'tanque') blade(g, 600 * big, 34 * big, 0, 80, 84, item);
   else blade(g, 380 * big, 26 * big, item.variant % 3 === 2 ? 104 : 50, 50, 74, item);
 }
