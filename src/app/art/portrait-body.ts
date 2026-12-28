@@ -1,6 +1,6 @@
 import { ClassId, Item } from '../core/models';
 import { paletteOf } from './gear';
-import { cel, dusk, edging, G, glow, INK, mix, P, pen, rnd, steel } from './ink';
+import { cel, dusk, edging, G, glow, INK, light, mix, P, pen, rnd, steel } from './ink';
 import { shade } from './kit';
 import { gem, horn } from './portrait-gear';
 import { along, angleOf, between, curve, Pose, step, tube } from './portrait-pose';
@@ -659,7 +659,7 @@ function pad(s: Sheet, d: Dress) {
 
 /* ---------- arms ---------- */
 const armColour = (skin: string, gloves?: Item) =>
-  gloves ? mix(paletteOf(gloves).dark, '#34303f', 0.45) : skin;
+  gloves ? mix(paletteOf(gloves).dark, '#504a62', 0.4) : skin;
 /** Bare or gloved forearm, down to the wrist. */
 export function forearm(s: Sheet, skin: string, [, b, c]: P[], gloves?: Item) {
   const color = armColour(skin, gloves);
@@ -683,25 +683,16 @@ export function hand(s: Sheet, skin: string, [, b, c]: P[], a: Hold, gloves?: It
   const color = armColour(skin, gloves);
   const q = wristTurn(a, angleOf(b, c));
   const k = s.girl ? 0.82 : 0.94;
-  // No line where the hand grows out of the arm.
-  const skinned = () => {
-    if (gloves) return;
-    const u = ((angleOf(b, c) + 90) * Math.PI) / 180;
-    const w = between(c, b, (4 * k) / Math.hypot(b[0] - c[0], b[1] - c[1]));
-    const at = (q: number): P => [w[0] + Math.sin(u) * q, w[1] + Math.cos(u) * q];
-    const lit = Math.sin(u) > 0 ? -1 : 1;
-    s.loose(() => s.line(at(12 * lit * k), at(3 * lit * k), at(-6 * lit * k), 4, color));
-  };
   if (a.hand === 'ease') {
     s.place(c, (-(a.turn ?? a.fore) * Math.PI) / 180, [318, 0], () => ease(s, color), k, k);
-    return skinned();
+    return;
   }
   s.place(
     c,
     q.turn,
     [148, 358],
     () => {
-      fist(s, color, !!gloves);
+      fist(s, color);
     },
     q.sx * k,
     k,
@@ -726,54 +717,157 @@ export function gripAt(s: Sheet, [, b, c]: P[], a: Hold): P {
     c[1] * 2.9 + 155 + x * Math.sin(turn) + y * Math.cos(turn),
   ];
 }
-/** Hanging hand, thumb towards the thigh, fingers half closed. The wrist is at (318, 0). */
-function ease(s: Sheet, c: string) {
-  const ink = mix(dusk(c, 0.75), INK, 0.6);
-  s.cloth(
-    'M307 -4 C304 10 301 22 303 34 C303 46 306 58 309 66 C311 73 317 74 319 68 C322 74 328 73 329 65 C334 68 338 63 337 55 C341 54 343 48 342 40 C341 24 334 10 329 -4Z',
-    c,
-    ['M328 -6 C332 14 334 30 330 44 C328 56 322 64 314 66 L318 78 L346 70 L346 -6Z'],
-    [],
-    3,
-  );
-  s.line([314, 38], [316, 54], [319, 68], 1, ink);
-  s.line([324, 38], [328, 52], [329, 65], 1, ink);
-  s.line([333, 36], [337, 46], [337, 55], 1, ink);
-  // Thumb in front.
-  s.cloth(
-    'M307 4 C299 12 294 24 295 38 C295 46 298 51 302 50 C306 48 305 42 306 36 C308 30 312 26 315 21Z',
-    c,
-    [],
-    [],
-    3,
-  );
-  s.line([309, 8], [313, 15], [314, 20], 2.4, c);
+/** A finger: a bent stroke with its own line, lit from the upper left. */
+function finger(s: Sheet, c: string, [a, m, b]: [P, P, P], w: number) {
+  const { g } = s;
+  const deep = shadeOf(c);
+  const go = (dx: number, dy: number, width: number, color: string) => {
+    const f = ([x, y]: P) => `${x + dx} ${y + dy}`;
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.stroke(new Path2D(s.path(`M${f(a)} Q${f(m)} ${f(b)}`)));
+  };
+  g.lineCap = 'round';
+  go(0, 0, w * 2.9 + 6, outlineOf(c));
+  go(0, 0, w * 2.9, deep);
+  go(-0.9, -0.7, w * 2.9 - 5.4, c);
 }
-function fist(s: Sheet, c: string, gloved: boolean) {
-  const ink = mix(dusk(c, 0.7), INK, 0.4);
-  // Back of the hand, then the fingers wrapped around the grip.
-  s.cloth(
-    'M144 342 C132 336 122 326 112 320 C104 320 104 328 108 336 L118 344 L118 374 C128 380 138 378 150 374Z',
+const outlineOf = (c: string) => mix(dusk(c, 0.75), INK, 0.6);
+const shadeOf = (c: string) => (light(c) > 0.4 ? flesh(c) : mix(c, '#0c0a14', 0.5));
+
+/** Piece of a hand: only the first stretch of its contour is inked. */
+function part(s: Sheet, c: string, edge: string, rest: string, dark?: string) {
+  const { g } = s;
+  s.cloth(edge + rest, c, [], [], 0);
+  if (dark) {
+    g.save();
+    g.clip(new Path2D(s.path(edge + rest)));
+    g.fillStyle = shadeOf(c);
+    g.fill(new Path2D(s.path(dark)));
+    g.restore();
+  }
+  g.strokeStyle = outlineOf(c);
+  g.lineWidth = 3;
+  g.lineCap = 'round';
+  g.stroke(new Path2D(s.path(edge)));
+}
+/** Hanging hand seen from the side of the thumb, fingers loose. The wrist is at (318, 0). */
+function ease(s: Sheet, c: string) {
+  const ink = outlineOf(c);
+  // From the little finger to the index: each one covers part of the last.
+  finger(
+    s,
     c,
-    ['M150 362 C140 366 130 364 120 358 L118 380 L152 380Z'],
-    [],
-    3,
+    [
+      [333, 26],
+      [338, 40],
+      [333, 51],
+    ],
+    6.4,
   );
-  const tips: [number, number, number][] = [
-    [338, 88, 124],
-    [350, 84, 124],
-    [361, 86, 122],
-    [371, 92, 120],
+  finger(
+    s,
+    c,
+    [
+      [328, 28],
+      [334, 46],
+      [328, 59],
+    ],
+    7,
+  );
+  finger(
+    s,
+    c,
+    [
+      [321, 29],
+      [327, 49],
+      [321, 63],
+    ],
+    7.4,
+  );
+  finger(
+    s,
+    c,
+    [
+      [313, 29],
+      [319, 46],
+      [313, 60],
+    ],
+    7.4,
+  );
+  part(
+    s,
+    c,
+    'M329 -1 C334 8 337 18 336.5 29',
+    ' C334 35 328 36 324 35 C318 37 311 37 309 32 C305 20 305 8 307 -1 C313 -4 323 -4 329 -1Z',
+    'M322.5 -6 C325 8 331 20 329 38 L342 38 L342 -6Z',
+  );
+  // Knuckles.
+  s.line([316.5, 29], [317, 34], [318, 40], 1.1, ink);
+  s.line([324.5, 29], [325.5, 34], [327, 40], 1.1, ink);
+  s.line([331, 28], [332.5, 32], [334, 37], 1, ink);
+  // The thumb rests against the index finger.
+  finger(
+    s,
+    c,
+    [
+      [308, 14],
+      [301, 27],
+      [306, 41],
+    ],
+    7.4,
+  );
+  part(s, c, 'M307 -1 C305 6 302 11 300.5 17', ' C304 22 308 22 312 20 C316 14 315 4 313 -2Z');
+  s.line([312, 12], [313, 19], [309.5, 26], 1.2, ink);
+}
+/** Fist seen from the back of the hand, reaching left; what it holds runs behind the knuckles. */
+function fist(s: Sheet, c: string) {
+  const ink = outlineOf(c);
+  const deep = shadeOf(c);
+  // First joints of the fingers, folded over the grip.
+  const rows: [number, number, number, number][] = [
+    [376, 111, 95, 8.4],
+    [367, 107, 89, 9.2],
+    [357.5, 105, 86, 9.8],
+    [347.5, 106, 88, 9.8],
   ];
-  for (const [y, a, b] of tips)
-    s.cloth(
-      `M${b} ${y - 5} C${b - 12} ${y - 8} ${a + 8} ${y - 8} ${a + 1} ${y - 4} C${a - 3} ${y} ${a - 2} ${y + 6} ${a + 4} ${y + 7} C${a + 14} ${y + 8} ${b - 10} ${y + 7} ${b + 4} ${y + 6}Z`,
-      c,
-      [`M${a - 4} ${y + 3} L${b + 6} ${y + 3} L${b + 6} ${y + 9} L${a - 4} ${y + 9}Z`],
-      [],
-      2.6,
+  for (const [y, x, end, w] of rows) {
+    const h = w / 2;
+    const d = `M${x + 8} ${y - h} L${end + 5} ${y - h} C${end} ${y - h} ${end - 2} ${y - h * 0.4} ${end - 2} ${y + 0.5} C${end - 2} ${y + h * 0.7} ${end} ${y + h} ${end + 5} ${y + h} L${x + 8} ${y + h}Z`;
+    s.cloth(d, c, [], [], 3);
+    s.g.save();
+    s.g.clip(new Path2D(s.path(d)));
+    s.g.fillStyle = deep;
+    // They turn away at the second joint.
+    s.g.fill(
+      new Path2D(
+        s.path(
+          `M${end - 4} ${y - h} L${end + 3.5} ${y - h} C${end + 5} ${y} ${end + 5} ${y + h * 0.3} ${end + 7} ${y + h * 0.45} L${x + 10} ${y + h * 0.5} L${x + 10} ${y + 9} L${end - 4} ${y + 9}Z`,
+        ),
+      ),
     );
-  s.line([126, 338], [130, 354], [126, 372], 1, gloved ? INK : ink);
+    s.g.restore();
+  }
+  // Back of the hand, open at the wrist so that it grows out of the arm.
+  part(
+    s,
+    c,
+    'M151 347 C143 346 132 342 122 341 C114 340 107 341 104 344 C101 347 101 351 103 353 C100 355 100 360 103 363 C101 366 103 370 106 372 C105 376 108 381 114 381 C126 381 140 375 150 369',
+    ' C159 366 160 350 151 347Z',
+    'M160 361 C142 368 126 373 104 372 L104 386 L160 386Z',
+  );
+  // Tendons fade from the knuckles.
+  s.line([104, 353], [111, 353], [119, 354], 1.2, deep);
+  s.line([104, 363], [111, 362], [119, 361], 1.2, deep);
+  // Thumb closing over the index finger.
+  part(
+    s,
+    c,
+    'M131 344 C125 337 119 333 112 332 C104 331 97 333 95 337 C94 342 98 345 104 345 C112 345 118 347 124 352',
+    ' C132 358 142 358 144 352 C142 348 136 346 131 344Z',
+  );
+  s.line([112, 344.5], [105, 345], [98, 342], 2, deep);
+  s.line([111, 334], [113, 337], [112, 340], 1, ink);
 }
 function bracer(s: Sheet, it: Item, elbow: P, wrist: P, k: number) {
   const p = paletteOf(it);
