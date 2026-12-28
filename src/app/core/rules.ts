@@ -330,6 +330,8 @@ export function rewards(
       rollItem(rng, top, cls, enc.rank),
     );
     loot.potions += 1;
+  } else if (enc.unique !== undefined) {
+    loot.items.push(rollItem(rng, top, cls, Math.min(5, enc.rank + 1)));
   } else if (rng.next() < (enc.kind === 'rival' ? 0.8 : 0.32)) {
     loot.items.push(rollItem(rng, top, cls, 0, zone === 'armas' ? 'arma' : undefined));
   }

@@ -74,7 +74,9 @@ export type CountId =
   | 'quests'
   | 'days'
   | 'raidRank'
-  | 'dungeons';
+  | 'dungeons'
+  | 'rifts'
+  | 'uniques';
 
 export interface Save {
   v: 1;
@@ -114,6 +116,10 @@ export interface Save {
   dev?: boolean;
   /** Dungeon left halfway. */
   run?: Run;
+  /** How one last went out to play. */
+  mode?: 'real' | 'virtual';
+  /** Place in the virtual world, and towns whose crystal has been touched. */
+  realm?: { x: number; z: number; face: number; towns: number[] };
   totals: { walk: number; wins: number; raids: number; chests: number };
 }
 
@@ -173,6 +179,10 @@ export interface Encounter {
   pack?: number;
   /** Part of its life the first foe has already lost. */
   opening?: number;
+  /** Met in the virtual world, where one goes back to afterwards. */
+  world?: boolean;
+  /** One of the unique monsters of that world. */
+  unique?: number;
 }
 
 /** A dungeon being explored. The map itself comes from the seed. */
@@ -192,6 +202,8 @@ export interface Run {
   door: boolean;
   /** The spring heals once. */
   drunk: boolean;
+  /** Rift of the virtual world it was entered by; it closes with the boss. */
+  rift?: { key: string; until: number };
 }
 
 export interface Loot {

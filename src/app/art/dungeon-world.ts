@@ -112,7 +112,7 @@ const noise = (x: number, y: number, z: number) => {
 };
 
 /** Grey drawing that the colours of the theme multiply. It repeats every four metres. */
-function surface(rough: boolean, seed: number): CanvasTexture {
+export function surface(rough: boolean, seed: number): CanvasTexture {
   const rng = new Rng(seed);
   const t = paint(512, (g) => {
     g.fillStyle = '#d9d9d9';
@@ -831,45 +831,10 @@ export class DungeonWorld {
   }
 
   private chest(c: Layout['chests'][number]) {
-    const rig = this.rig(0.0042);
-    const big = c.kind === 'jefe' ? 1.3 : 1;
-    const wood: Paint = { color: c.kind === 'cofre' ? '#8a4f2c' : '#5a2f7c' };
-    const gold: Paint = { color: c.kind === 'cofre' ? '#c9ced9' : '#ffc94a', metal: 1 };
-    rig.bone('base', null, [0, 0, 0]);
-    rig.bone('lid', 'base', [0, 0.36, -0.24]);
-    rig.add('base', facet(new BoxGeometry(0.82, 0.36, 0.5)), wood, { p: [0, 0.18, 0] });
-    rig.add(
-      'base',
-      facet(new BoxGeometry(0.7, 0.02, 0.38)),
-      { color: '#ffe08a', glow: 1 },
-      {
-        p: [0, 0.35, 0],
-      },
-    );
-    const lid = facet(
-      new CylinderGeometry(0.25, 0.25, 0.82, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2),
-    );
-    rig.add('lid', lid, wood, { p: [0, 0, 0.25], r: [0, 0, 0] });
-    for (const x of [-0.3, 0.3]) {
-      rig.add('base', facet(new BoxGeometry(0.09, 0.38, 0.54)), gold, { p: [x, 0.18, 0] });
-      const band = facet(
-        new CylinderGeometry(0.27, 0.27, 0.09, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2),
-      );
-      rig.add('lid', band, gold, { p: [x, 0, 0.25] });
-    }
-    rig.add('base', facet(new BoxGeometry(0.86, 0.06, 0.54)), gold, { p: [0, 0.03, 0] });
-    rig.add('lid', facet(new BoxGeometry(0.16, 0.18, 0.05)), gold, { p: [0, 0, 0.52] });
-    rig.add(
-      'lid',
-      new OctahedronGeometry(0.045),
-      { color: this.theme.lamp, glow: 1 },
-      {
-        p: [0, 0, 0.55],
-      },
-    );
-    rig.bake();
+    const rig = buildChest(c.kind !== 'cofre', this.theme.lamp);
+    this.rigs.push(rig);
     rig.root.position.set(c.x, 0, c.z);
-    rig.root.scale.setScalar(big);
+    rig.root.scale.setScalar(c.kind === 'jefe' ? 1.3 : 1);
     this.stage.scene.add(rig.root);
     const halo = this.glowDisc(1.1, c.kind === 'cofre' ? '#ffe2a0' : '#ffc94a', 0.4, dot());
     halo.rotation.x = -Math.PI / 2;
@@ -930,6 +895,47 @@ export class DungeonWorld {
     this.stage.scene.add(rig.root);
     return rig;
   }
+}
+
+/** Chest with a hinged `lid` bone. The rich ones are purple and gold. */
+export function buildChest(rich: boolean, lamp: string): Rig {
+  const rig = new Rig(new Skin(lamp, 0.0042));
+  const wood: Paint = { color: rich ? '#5a2f7c' : '#8a4f2c' };
+  const gold: Paint = { color: rich ? '#ffc94a' : '#c9ced9', metal: 1 };
+  rig.bone('base', null, [0, 0, 0]);
+  rig.bone('lid', 'base', [0, 0.36, -0.24]);
+  rig.add('base', facet(new BoxGeometry(0.82, 0.36, 0.5)), wood, { p: [0, 0.18, 0] });
+  rig.add(
+    'base',
+    facet(new BoxGeometry(0.7, 0.02, 0.38)),
+    { color: '#ffe08a', glow: 1 },
+    {
+      p: [0, 0.35, 0],
+    },
+  );
+  const lid = facet(
+    new CylinderGeometry(0.25, 0.25, 0.82, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2),
+  );
+  rig.add('lid', lid, wood, { p: [0, 0, 0.25], r: [0, 0, 0] });
+  for (const x of [-0.3, 0.3]) {
+    rig.add('base', facet(new BoxGeometry(0.09, 0.38, 0.54)), gold, { p: [x, 0.18, 0] });
+    const band = facet(
+      new CylinderGeometry(0.27, 0.27, 0.09, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2),
+    );
+    rig.add('lid', band, gold, { p: [x, 0, 0.25] });
+  }
+  rig.add('base', facet(new BoxGeometry(0.86, 0.06, 0.54)), gold, { p: [0, 0.03, 0] });
+  rig.add('lid', facet(new BoxGeometry(0.16, 0.18, 0.05)), gold, { p: [0, 0, 0.52] });
+  rig.add(
+    'lid',
+    new OctahedronGeometry(0.045),
+    { color: lamp, glow: 1 },
+    {
+      p: [0, 0, 0.55],
+    },
+  );
+  rig.bake();
+  return rig;
 }
 
 /** Soft dark spot that ties a figure to the ground. */

@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { Sprite, Vector3 } from 'three';
-import { Actor } from '../art/actor';
+import { Actor, turn } from '../art/actor';
 import { alarm, DungeonWorld, shadow, THEMES } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
@@ -156,8 +156,13 @@ type Act = { kind: 'cofre'; i: number } | { kind: 'fuente' | 'puerta' | 'salir' 
             <p class="row between">
               Cofres abiertos <b class="num">{{ d.chests }} / {{ map.chests.length }}</b>
             </p>
-            <button class="btn gold block" (click)="abandon()">Elegir otra mazmorra</button>
-            <button class="btn ghost block" (click)="finish()">Volver a casa</button>
+            @if (rift) {
+              <p>La brecha se ha cerrado.</p>
+              <button class="btn gold block" (click)="finish()">Volver al mundo</button>
+            } @else {
+              <button class="btn gold block" (click)="abandon()">Elegir otra mazmorra</button>
+              <button class="btn ghost block" (click)="finish()">Volver a casa</button>
+            }
           </div>
         </div>
       }
@@ -174,6 +179,7 @@ export class Delve implements AfterViewInit, OnDestroy {
 
   /** As it was on arrival; changes are read from `now`. */
   private readonly start = this.game.run()!;
+  protected readonly rift = !!this.start.rift;
   protected readonly map = layout(this.start.seed, this.start.rank, this.start.level);
   protected readonly info = DUNGEONS[this.start.rank];
   protected readonly rank = RANKS[this.start.rank];
@@ -542,16 +548,18 @@ export class Delve implements AfterViewInit, OnDestroy {
   }
   protected home() {
     this.keep();
-    void this.router.navigateByUrl('/');
+    void this.router.navigateByUrl(this.rift ? '/mundo' : '/');
   }
   /** Back to the list, which is what shows once there is no run. */
   protected abandon() {
+    if (this.rift) return this.finish();
     this.caught = true;
     this.game.endRun();
   }
   protected finish() {
-    this.abandon();
-    void this.router.navigateByUrl('/');
+    this.caught = true;
+    // Leaves first, or the list of dungeons would flash by.
+    void this.router.navigateByUrl(this.rift ? '/mundo' : '/').then(() => this.game.endRun());
   }
   private readonly keep = () => {
     if (this.game.run()) this.game.explore({ ...this.at, face: this.face });
@@ -665,10 +673,4 @@ export class Delve implements AfterViewInit, OnDestroy {
     this.world?.dispose();
     this.stage?.dispose();
   }
-}
-
-/** Turns towards an angle by the short way. */
-function turn(from: number, to: number, k: number) {
-  const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
-  return from + d * Math.min(1, k);
 }

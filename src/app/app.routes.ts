@@ -6,9 +6,9 @@ const hasHero: CanActivateFn = () =>
   !!inject(GameService).save() || inject(Router).parseUrl('/crear');
 const noHero: CanActivateFn = () => !inject(GameService).save() || inject(Router).parseUrl('/');
 const hasFight: CanActivateFn = () =>
-  !!inject(GameService).encounter() || inject(Router).parseUrl('/mapa');
+  !!inject(GameService).encounter() || inject(Router).parseUrl('/jugar');
 const hasShop: CanActivateFn = () =>
-  !!inject(GameService).shop() || inject(Router).parseUrl('/mapa');
+  !!inject(GameService).shop() || inject(Router).parseUrl('/jugar');
 
 export const routes: Routes = [
   {
@@ -60,6 +60,17 @@ export const routes: Routes = [
     canActivate: [hasHero, hasShop],
     data: { bare: true },
     loadComponent: () => import('./screens/shop').then((m) => m.Shop),
+  },
+  {
+    path: 'jugar',
+    canActivate: [hasHero],
+    loadComponent: () => import('./screens/play').then((m) => m.Play),
+  },
+  {
+    path: 'mundo',
+    canActivate: [hasHero],
+    data: { bare: true },
+    loadComponent: () => import('./screens/realm').then((m) => m.Realm),
   },
   {
     path: 'mazmorra',

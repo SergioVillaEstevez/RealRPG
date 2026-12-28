@@ -30,6 +30,8 @@ export type Metric =
   | 'days'
   | 'raidRank'
   | 'dungeons'
+  | 'rifts'
+  | 'uniques'
   | 'codex'
   | 'bestiary'
   | 'level'
@@ -68,6 +70,8 @@ export function measure(s: Save): Record<Metric, number> {
     days: get('days'),
     raidRank: get('raidRank'),
     dungeons: get('dungeons'),
+    rifts: get('rifts'),
+    uniques: get('uniques'),
     codex: s.codex?.items.length ?? 0,
     bestiary: all.filter(([, n]) => n > 0).length,
     level: s.level,
@@ -115,6 +119,8 @@ export const DAY_POOL: Quest[] = [
   q('d-emboscada', 'ambushes', 1, 'eye', 'Sobrevive a una emboscada', 2),
   q('d-grieta', 'raids', 1, 'portal', 'Cierra una incursión', 3),
   q('d-mazmorra', 'dungeons', 1, 'crown', 'Completa una mazmorra'),
+  q('d-brecha', 'rifts', 1, 'portal', 'Cierra una brecha del mundo virtual'),
+  q('d-unico', 'uniques', 1, 'eye', 'Vence a un monstruo único del mundo virtual', 4),
   q('d-fragua', 'upgrades', 2, 'hammer', 'Mejora 2 veces tu equipo en el herrero'),
   q('d-forja', 'forged', 1, 'hammer', 'Forja una pieza en el herrero', 3),
   q('d-pocion', 'potions', 2, 'potion', 'Bebe 2 pociones'),
@@ -137,6 +143,7 @@ export const WEEK_POOL: Quest[] = [
   q('s-jefes', 'bosses', 3, 'crown', 'Derriba a 3 jefes de incursión', 3),
   q('s-grietas', 'raids', 4, 'portal', 'Cierra 4 incursiones', 3),
   q('s-mazmorras', 'dungeons', 4, 'crown', 'Completa 4 mazmorras'),
+  q('s-brechas', 'rifts', 5, 'portal', 'Cierra 5 brechas del mundo virtual'),
   q('s-rivales', 'duels', 4, 'hunter', 'Vence a 4 cazadores rivales'),
   q('s-cofres', 'chests', 15, 'chest', 'Abre 15 cofres'),
   q('s-intacto', 'flawless', 10, 'heart', 'Gana 10 combates con el 90% de la vida o más'),
@@ -418,6 +425,24 @@ export const FEATS: Feat[] = [
     [1, 15, 60],
     'Completa # mazmorras',
     'Señor de las profundidades',
+  ),
+  f(
+    'brechas',
+    'Costurero del cielo',
+    'portal',
+    'rifts',
+    [1, 15, 60],
+    'Cierra # brechas del mundo virtual',
+    'Guardián de las brechas',
+  ),
+  f(
+    'unicos',
+    'Solo hay uno',
+    'eye',
+    'uniques',
+    [1, 10, 40],
+    'Vence a # monstruos únicos',
+    'Cazador de leyendas',
   ),
   f(
     'rango',

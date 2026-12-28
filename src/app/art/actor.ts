@@ -9,6 +9,12 @@ export interface Clip {
   keys: [number, Pose, number?][];
 }
 
+/** Turns towards an angle by the short way. */
+export function turn(from: number, to: number, k: number) {
+  const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  return from + d * Math.min(1, k);
+}
+
 /** Anything alive on stage. Poses are targets the bones chase, which blends every clip for free. */
 export class Actor {
   readonly root: Group;

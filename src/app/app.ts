@@ -15,7 +15,7 @@ import { Icon } from './ui/icon';
 
     @if (!bare()) {
       <nav>
-        @for (t of tabs; track t.to) {
+        @for (t of tabs(); track t.to) {
           <a
             [routerLink]="t.to"
             routerLinkActive="on"
@@ -343,13 +343,16 @@ export class App {
   protected readonly game = inject(GameService);
   private readonly geo = inject(GeoService);
   private readonly router = inject(Router);
-  protected readonly tabs = [
+  /** The second tab goes back to wherever one last played. */
+  protected readonly tabs = computed(() => [
     { to: '/', label: 'Cazador', icon: 'hunter', kanji: '狩', color: '#58c7ff' },
-    { to: '/mapa', label: 'Mapa', icon: 'map', kanji: '地', color: '#4fe08f' },
+    this.game.save()?.mode === 'real'
+      ? { to: '/mapa', label: 'Mapa', icon: 'map', kanji: '地', color: '#4fe08f' }
+      : { to: '/jugar', label: 'Jugar', icon: 'portal', kanji: '遊', color: '#4fe08f' },
     { to: '/misiones', label: 'Misiones', icon: 'scroll', kanji: '任', color: '#ff6b84' },
     { to: '/habilidades', label: 'Habilidades', icon: 'tree', kanji: '技', color: '#a07bff' },
     { to: '/equipo', label: 'Equipo', icon: 'bag', kanji: '装', color: '#ffb84d' },
-  ];
+  ]);
   protected readonly bare = signal(true);
   protected readonly fighting = signal(false);
   protected readonly newRank = computed(() => {

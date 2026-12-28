@@ -1,3 +1,4 @@
+import { TOWNS } from './realm';
 import { itemName, RANKS, SLOTS } from './data';
 import { itemKey, PAGES } from './lore';
 import { CountId, Item, Save, Slot, StatId } from './models';
@@ -57,6 +58,8 @@ function unlockAll(s: Save): Save {
     'quests',
     'days',
     'dungeons',
+    'rifts',
+    'uniques',
   ];
   for (const k of COUNTS) counts[k] = Math.max(counts[k] ?? 0, goal(k));
   counts.bestPlus = 10;
@@ -97,6 +100,7 @@ function unlockAll(s: Save): Save {
       chests: total('chests'),
     },
     codex: { items, kills },
+    realm: { x: 0, z: 3, face: 0, ...s.realm, towns: TOWNS.map((_, i) => i) },
     story: STORY.flatMap((c) => c.quests.map((q) => q.id)),
     feats: Object.fromEntries(FEATS.map((f) => [f.id, 3])),
   });

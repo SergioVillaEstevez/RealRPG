@@ -14,6 +14,7 @@ import {
   Spot,
   StatId,
 } from './models';
+import { plaza, TOWNS } from './realm';
 import { bossPack, chestIn, layout, newRun, RUN_VERSION } from './dungeon';
 import {
   derive,
@@ -376,6 +377,7 @@ export class GameService {
         duels: enc.kind === 'rival' ? 1 : 0,
         ambushes: enc.kind === 'emboscada' ? 1 : 0,
         flawless: hp >= 0.9 ? 1 : 0,
+        uniques: enc.unique === undefined ? 0 : 1,
       })!;
       if (raid) counts.raidRank = Math.max(counts.raidRank ?? 0, enc.rank + 1);
       return {
@@ -392,6 +394,27 @@ export class GameService {
     });
     if (win && enc.spotKey) this.use(enc.spotKey, enc.spotUntil ?? 0);
     if (enc.kind === 'mazmorra') this.afterPack(enc, win);
+    // Falling in the virtual world means waking up in the last town, rested.
+    if (enc.world && !win) this.wake();
+  }
+
+  /* ---------- virtual world ---------- */
+  readonly realm = computed(
+    () => this.save()?.realm ?? { ...plaza(TOWNS[0]), face: 0, towns: [0] },
+  );
+  setMode(mode: 'real' | 'virtual') {
+    if (this.save()?.mode !== mode) this.patch(() => ({ mode }));
+  }
+  roam(change: Partial<NonNullable<Save['realm']>>) {
+    const realm = { ...this.realm(), ...change };
+    this.patch(() => ({ realm }));
+  }
+  /** The nearest town already known. */
+  private wake() {
+    const r = this.realm();
+    const gap = (i: number) => Math.hypot(TOWNS[i].x - r.x, TOWNS[i].z - r.z);
+    const near = r.towns.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+    this.patch(() => ({ hp: 1, realm: { ...r, ...plaza(TOWNS[near]), face: 0 } }));
   }
 
   /* ---------- dungeons ---------- */
@@ -401,8 +424,8 @@ export class GameService {
     return r?.v === RUN_VERSION ? r : null;
   });
   /** Everyone starts rested: at home there is no tavern to go to. */
-  startRun(rank: Rank) {
-    this.patch((s) => ({ run: newRun(randomSeed(), rank, s.level), hp: 1 }));
+  startRun(rank: Rank, rift?: Run['rift']) {
+    this.patch((s) => ({ run: { ...newRun(randomSeed(), rank, s.level), rift }, hp: 1 }));
   }
   explore(change: Partial<Run>) {
     if (this.run()) this.patch((s) => ({ run: { ...s.run!, ...change } }));
@@ -423,8 +446,9 @@ export class GameService {
     const boss = enc.pack === bossPack(map);
     this.patch((s) => ({
       run: { ...run, dead: [...new Set([...run.dead, enc.pack!])] },
-      counts: this.tally(s, { dungeons: boss ? 1 : 0 }),
+      counts: this.tally(s, { dungeons: boss ? 1 : 0, rifts: boss && run.rift ? 1 : 0 }),
     }));
+    if (boss && run.rift) this.use(run.rift.key, run.rift.until);
   }
   /** Opens a chest of the run and gives what it holds. */
   loot(i: number): { loot: Loot; overflow: number } | null {

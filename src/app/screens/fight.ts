@@ -14,6 +14,7 @@ import { Actor } from '../art/actor';
 import { THEMES } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
+import { Clearing } from '../art/realm-world';
 import { Stage } from '../art/stage';
 import { Combat, CombatEvent } from '../core/combat';
 import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
@@ -48,7 +49,7 @@ const SEATS = [
       <div class="hurt" [class.on]="pain()"></div>
       <div #numbers class="numbers" aria-hidden="true"></div>
 
-      <header>
+      <header [class.day]="enc.world">
         <div class="row between">
           <h2 class="clip grow">{{ h().foe }}</h2>
           <span class="num dim">Nv. {{ h().foeLevel }}</span>
@@ -218,6 +219,11 @@ const SEATS = [
                   Pierdes un 5% de tu oro y despiertas en la entrada, ya curado. Los enemigos que
                   venciste no vuelven.
                 </p>
+              } @else if (enc.world) {
+                <p>
+                  Pierdes un 5% de tu oro y despiertas, ya curado, en la ciudad más cercana que
+                  conoces.
+                </p>
               } @else {
                 <p>
                   Pierdes un 5% de tu oro. Cúrate en una taberna, mejora tu equipo en el herrero y
@@ -230,7 +236,13 @@ const SEATS = [
               </p>
             }
             <button class="btn block" (click)="leave()">
-              {{ enc.kind === 'mazmorra' ? 'Seguir explorando' : 'Volver al mapa' }}
+              {{
+                enc.world
+                  ? 'Volver al mundo'
+                  : enc.kind === 'mazmorra'
+                    ? 'Seguir explorando'
+                    : 'Volver al mapa'
+              }}
             </button>
           </div>
         </div>
@@ -300,6 +312,20 @@ const SEATS = [
       inset: 0 0 auto;
       padding: calc(14px + env(safe-area-inset-top)) 16px 24px;
       background: linear-gradient(180deg, rgba(7, 7, 15, 0.9), transparent);
+    }
+    /* Daylight behind the words. */
+    header.day {
+      padding-bottom: 40px;
+      background: linear-gradient(
+        180deg,
+        rgba(7, 7, 15, 0.92),
+        rgba(7, 7, 15, 0.7) 68%,
+        transparent
+      );
+    }
+    .day .flee,
+    .day .dim {
+      color: #dfe4fa;
     }
     .tags {
       gap: 6px 12px;
@@ -775,6 +801,8 @@ export class Fight implements AfterViewInit, OnDestroy {
 
   private stage!: Stage;
   private foe!: Actor;
+  /** Open ground, for fights in the virtual world. */
+  private outside?: Clearing;
   private team: Actor[] = [];
   private corpses: Actor[] = [];
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -786,6 +814,8 @@ export class Fight implements AfterViewInit, OnDestroy {
 
   ngAfterViewInit() {
     const s = (this.stage = new Stage(this.canvas().nativeElement, {
+      open: this.enc.world,
+      bloom: this.enc.world ? 0.3 : undefined,
       aura:
         this.enc.kind === 'mazmorra'
           ? THEMES[this.enc.rank].lamp
@@ -793,6 +823,7 @@ export class Fight implements AfterViewInit, OnDestroy {
             ? this.color
             : '#5a6cff',
     }));
+    if (this.enc.world) this.outside = new Clearing(s, this.enc.rank, this.enc.seed);
     this.team = [this.save, ...this.enc.allies].map((m, i) => {
       const a = buildHunter(m.hero, m.equip);
       a.root.position.copy(SEATS[i]);
@@ -850,6 +881,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     );
     s.look.lerp(new Vector3(0, 0.72 + (tall - 1.9) * 0.22, -0.9), k);
 
+    this.outside?.update(dt);
     this.team.forEach((a) => a.update(g));
     this.foe.update(g);
     this.corpses.forEach((c) => c.update(g));
@@ -1029,7 +1061,8 @@ export class Fight implements AfterViewInit, OnDestroy {
     let loot: Loot | undefined;
     let overflow = 0;
     if (win) {
-      const pos = this.enc.kind !== 'mazmorra' && this.geo.pos();
+      const home = this.enc.world || this.enc.kind === 'mazmorra';
+      const pos = !home && this.geo.pos();
       loot = rewards(
         this.enc,
         this.save.hero.cls,
@@ -1053,7 +1086,9 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.leave();
   }
   protected leave() {
-    this.router.navigateByUrl(this.enc.kind === 'mazmorra' ? '/mazmorra' : '/mapa');
+    this.router.navigateByUrl(
+      this.enc.world ? '/mundo' : this.enc.kind === 'mazmorra' ? '/mazmorra' : '/mapa',
+    );
   }
 
   private say(text: string, color: string) {
@@ -1083,6 +1118,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.timers.forEach(clearTimeout);
     this.game.encounter.set(null);
     [...this.team, this.foe, ...this.corpses].forEach((a) => a?.dispose());
+    this.outside?.dispose();
     this.stage?.dispose();
   }
 }

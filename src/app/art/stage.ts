@@ -102,6 +102,8 @@ export interface StageOptions {
   bare?: boolean;
   /** Bloom but no backdrop: the scene brings its own place. */
   open?: boolean;
+  /** Strength of the glow around lights; daylight wants little. */
+  bloom?: number;
   aura?: string;
 }
 
@@ -152,7 +154,9 @@ export class Stage {
       const rt = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass((this.bloom = new UnrealBloomPass(new Vector2(4, 4), 0.6, 0.5, 0.88)));
+      this.composer.addPass(
+        (this.bloom = new UnrealBloomPass(new Vector2(4, 4), opts.bloom ?? 0.6, 0.5, 0.88)),
+      );
       this.composer.addPass(new OutputPass());
     }
     this.resize = new ResizeObserver(() => this.fit());

@@ -376,7 +376,8 @@ void main() {
 }`;
 const FRAG = /* glsl */ `
 uniform vec3 uKey, uRimA, uRimB, uFlashColor;
-uniform float uTime, uOutline, uFlash, uDissolve, uDim;
+uniform vec3 uFog;
+uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole;
 uniform sampler2D uMap;
 uniform vec2 uMapSize;
 varying vec3 vN, vW, vC, vP, vS;
@@ -384,6 +385,14 @@ varying vec2 vFx, vM;
 float h1(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
 float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 void main() {
+  // Air in the distance, only outdoors.
+  float far = length(cameraPosition - vW) * uHaze;
+  float haze = 1. - exp(-far * far);
+  // Opens a hole in front of the hunter, who stands uHole metres away.
+  if (uHole > 0.) {
+    vec3 e = (viewMatrix * vec4(vW, 1.)).xyz;
+    if (-e.z < uHole - .7 && (length(e.xy) < 1.5 || -e.z < 1.4) && mod(gl_FragCoord.x + gl_FragCoord.y * 2., 5.) > .9) discard;
+  }
   if (uDissolve > 0.) {
     float n = h(vW);
     if (n < uDissolve) discard;
@@ -396,7 +405,7 @@ void main() {
   if (uOutline > 0.) {
     // Ink takes the colour of what it surrounds.
     vec3 line = vFx.y < -1.5 ? vC * .16 : vFx.y < -.5 ? vC * vec3(.2, .09, .1) : vC * .1;
-    gl_FragColor = vec4(mix(line + vec3(.004, .003, .01), vC * 1.2, vFx.x * .6), 1.);
+    gl_FragColor = vec4(mix(mix(line + vec3(.004, .003, .01), vC * 1.2, vFx.x * .6), uFog, haze), 1.);
     #include <colorspace_fragment>
     return;
   }
@@ -451,7 +460,7 @@ void main() {
   float hot = painted ? smoothstep(.8, .88, max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b))) : 0.;
   c = mix(c, base * (1.35 + .35 * sin(uTime * 2.6)) + .04, max(vFx.x, hot));
   c = mix(c, uFlashColor, uFlash);
-  gl_FragColor = vec4(c, 1.);
+  gl_FragColor = vec4(mix(c, uFog, haze), 1.);
   #include <colorspace_fragment>
 }`;
 
@@ -472,6 +481,9 @@ export class Skin {
     uRimB: { value: new Color('#3fa8ff') },
     uMap: { value: BLANK as Texture },
     uMapSize: { value: new Vector2(1, 1) },
+    uFog: { value: new Color('#ffffff') },
+    uHaze: { value: 0 },
+    uHole: { value: 0 },
     uFlashColor: { value: new Color('#ffffff') },
   };
   readonly fill = new ShaderMaterial({
@@ -678,7 +690,7 @@ function flip(g: BufferGeometry) {
 }
 
 /** Averaged per position, so the ink hull stays closed around hard edges. */
-function smoothNormals(g: BufferGeometry): BufferAttribute {
+export function smoothNormals(g: BufferGeometry): BufferAttribute {
   const p = g.attributes['position'];
   const n = g.attributes['normal'];
   const sum = new Map<string, Vector3>();

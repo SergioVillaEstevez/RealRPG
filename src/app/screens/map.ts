@@ -348,6 +348,7 @@ export class WorldMap implements AfterViewInit, OnDestroy {
   }
 
   ngAfterViewInit() {
+    this.game.setMode('real');
     setWorkerUrl(new URL('maplibre/maplibre-gl-worker.mjs', document.baseURI).href);
     const start = this.geo.pos() ?? { lat: 40.4169, lng: -3.7035 };
     try {

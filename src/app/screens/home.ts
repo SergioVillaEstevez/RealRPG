@@ -92,15 +92,10 @@ const PANELS = {
               Códice
             </a>
           </div>
-          <a class="btn gold block go" routerLink="/mazmorra"
-            ><app-icon name="crown" [size]="30" /><span class="impact">{{
-              game.run() ? 'Seguir mazmorra' : 'Mazmorra'
-            }}</span
+          <a class="btn gold block go" routerLink="/jugar"
+            ><app-icon name="portal" [size]="30" /><span class="impact">Jugar</span
             ><i class="shine"></i
           ></a>
-          <a class="btn block go out" routerLink="/mapa"
-            ><app-icon name="portal" [size]="26" /><span class="impact">Salir de caza</span></a
-          >
         </section>
 
         @if (panel(); as p) {
@@ -431,10 +426,6 @@ const PANELS = {
       --slant: 20px;
       min-height: 64px;
       font-size: 1.375rem;
-    }
-    .go.out {
-      min-height: 52px;
-      font-size: 1.125rem;
     }
     .val {
       font-size: 1.375rem;
