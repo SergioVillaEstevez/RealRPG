@@ -1,7 +1,7 @@
-import { gathered, MATS, RECIPES } from './craft';
+import { felled, gathered, MATS, RECIPES } from './craft';
 import { Save } from './models';
 import { MOUNTS, mountOf } from './mounts';
-import { sources, TOWNS, UNIQUES } from './realm';
+import { propsNear, sources, TOWNS, UNIQUES } from './realm';
 import {
   advance,
   chatWith,
@@ -74,6 +74,8 @@ describe('tale and errands', () => {
   it('gathers what recipes ask for', () => {
     const all = sources({ x: 0, z: 0 }, 400, 1e12);
     const got = new Set(all.flatMap((x) => Object.keys(gathered(x, false, false))));
+    for (const p of propsNear({ x: 0, z: 0 }, 100))
+      for (const m of Object.keys(felled(p, 1))) got.add(m);
     expect([...got].sort()).toEqual(Object.keys(MATS).sort());
     for (const r of RECIPES) for (const m of Object.keys(r.needs)) expect(got.has(m)).toBe(true);
     expect(mountOf(save()).id).toBe('lobo');

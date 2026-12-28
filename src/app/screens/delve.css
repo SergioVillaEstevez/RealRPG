@@ -141,7 +141,7 @@ header > .grow {
   box-shadow:
     0 0 0 4px #05060f,
     0 0 0 6px color-mix(in srgb, var(--c) 60%, #1c1a30);
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
 }
 .act.near {
   box-shadow:

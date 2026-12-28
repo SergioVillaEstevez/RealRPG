@@ -33,6 +33,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RANK_COLORS } from '../core/data';
 import { Rank } from '../core/models';
 import {
+  GONE,
+  stuffOf,
   At,
   EDGE,
   heightAt,
@@ -422,8 +424,54 @@ const tuft = (c: string, n: number, h: number, flower?: string): Part[] =>
     ];
   }).flat();
 
-/** What can be gathered, whatever the land. */
+/** What can be gathered, whatever the land, and what is left of a tree and a rock. */
 const FINDS: Record<string, () => Part[]> = {
+  tocon: () => [
+    { g: stem(0.34, 0.24, 0.23), c: '#7a4f38' },
+    {
+      g: facet(new CylinderGeometry(0.22, 0.22, 0.03, 9)),
+      c: '#e8bd84',
+      p: [0, 0.35, 0],
+    },
+    { g: facet(new CylinderGeometry(0.11, 0.11, 0.02, 8)), c: '#c98f58', p: [0, 0.37, 0] },
+  ],
+  cascote: () =>
+    [0, 1, 2, 3, 4].map((i): Part => ({
+      g: ball(0),
+      c: i % 2 ? '#8d93a8' : '#a9aebd',
+      p: [Math.cos(i * 1.3) * 0.45, 0.06, Math.sin(i * 1.3) * 0.4],
+      s: [0.2, 0.13, 0.17],
+      r: [i, i, 0],
+    })),
+  escudo: () => [
+    ...[0, 1, 2, 3, 4, 5].map((i): Part => ({
+      g: ball(),
+      c: i % 2 ? '#2f9fd0' : '#46c4ee',
+      p: [Math.cos(i * 1.05) * 0.26, 0.3 + (i % 2) * 0.12, Math.sin(i * 1.05) * 0.26],
+      s: [0.17, 0.3, 0.05],
+      r: [0.5, 1.57 - i * 1.05, 0],
+    })),
+    { g: spike(0.75, 0.05), c: '#2f8a6a' },
+    { g: new OctahedronGeometry(0.11), c: '#d9f6ff', glow: true, p: [0, 0.82, 0], s: [1, 1.4, 1] },
+  ],
+  diamante: () => [
+    ...boulder('#8f98b8'),
+    ...[0, 1, 2, 3, 4, 5].map((i): Part => ({
+      g: new OctahedronGeometry(0.2 + (i % 3) * 0.07),
+      c: i % 2 ? '#ffffff' : '#bfeeff',
+      glow: true,
+      p: [Math.cos(i * 1.05) * 0.68, 0.45 + (i % 3) * 0.28, Math.sin(i * 1.05) * 0.62],
+      r: [0.4, i, 0.3],
+      s: [0.8, 1.25, 0.8],
+    })),
+    {
+      g: new OctahedronGeometry(0.34),
+      c: '#ffffff',
+      glow: true,
+      p: [0, 1.22, 0],
+      s: [0.8, 1.3, 0.8],
+    },
+  ],
   planta: () => [
     ...tuft('#3f9a52', 6, 0.55),
     ...[0, 1, 2].map((i): Part => ({
@@ -582,6 +630,16 @@ function scaledAt(p: V3 | undefined, k: number): V3 {
   return (p ?? [0, 0, 0]).map((v) => v * k) as V3;
 }
 
+function partsOf(bed: string): () => Part[] {
+  const [rank, kind] = bed.split(':');
+  return rank === 'x'
+    ? FINDS[kind]
+    : kind === 'hierba'
+      ? () => tuft(LANDS[+rank].grass, 5, 0.34)
+      : FLORA[+rank][kind as Prop['kind']];
+}
+const bedOf = (s: Source) =>
+  s.kind === 'planta' && s.rare ? 'flor' : s.kind === 'veta' && s.rare ? 'mana' : s.kind;
 /** Everything that grows near the hunter, drawn in a handful of calls. */
 class Garden {
   private readonly beds = new Map<string, InstancedMesh[]>();
@@ -614,6 +672,17 @@ class Garden {
     this.beds.set(key, b);
     return b;
   }
+  /** One of them on its own, to be shaken or thrown down. */
+  single(bed: string): Group {
+    const o = new Group();
+    for (const m of this.bed(bed, partsOf(bed), true)) {
+      const one = new InstancedMesh(m.geometry, m.material, 1);
+      one.setMatrixAt(0, new Matrix4());
+      one.frustumCulled = false;
+      o.add(one);
+    }
+    return o;
+  }
   plant(list: { x: number; y: number; z: number; size: number; turn: number; bed: string }[]) {
     const m = new Matrix4();
     const groups = new Map<string, typeof list>();
@@ -623,13 +692,8 @@ class Garden {
       else groups.set(p.bed, [p]);
     }
     for (const [bed, all] of groups) {
-      const [rank, kind] = bed.split(':');
-      const parts =
-        rank === 'x'
-          ? FINDS[kind]
-          : kind === 'hierba'
-            ? () => tuft(LANDS[+rank].grass, 5, 0.34)
-            : FLORA[+rank][kind as Prop['kind']];
+      const kind = bed.split(':')[1];
+      const parts = partsOf(bed);
       for (const mesh of this.bed(bed, parts, kind !== 'hierba' && kind !== 'pesca')) {
         mesh.count = Math.min(all.length, this.room);
         for (let i = 0; i < mesh.count; i++) {
@@ -973,7 +1037,7 @@ export class RealmWorld {
   /** Crystals over the stones of the ruins, by ruin and stone. */
   private readonly gems = new Map<string, Mesh<OctahedronGeometry, MeshBasicMaterial>>();
   private readonly names: { s: Sprite; at: At }[] = [];
-  private litter: { x: number; z: number; bed: string; seed: number }[] = [];
+  private litter: { x: number; z: number; bed: string; seed: number; key: string }[] = [];
   private readonly pool = new Color(LANDS[0].water);
   private time = 0;
 
@@ -1088,24 +1152,77 @@ export class RealmWorld {
         x: s.x,
         z: s.z,
         seed: s.seed,
-        bed:
-          'x:' +
-          (s.kind === 'pesca'
-            ? 'pesca'
-            : s.kind === 'planta'
-              ? s.rare
-                ? 'flor'
-                : 'planta'
-              : s.rare
-                ? 'mana'
-                : 'veta'),
+        key: s.key,
+        bed: 'x:' + bedOf(s),
       })),
-      ...sheets.map((i) => ({ x: pages()[i].x, z: pages()[i].z, seed: i, bed: 'x:pagina' })),
+      ...sheets.map((i) => ({
+        x: pages()[i].x,
+        z: pages()[i].z,
+        seed: i,
+        bed: 'x:pagina',
+        key: 'n' + i,
+      })),
     ];
     const id = (l: typeof next) => l.map((x) => x.bed + x.x).join();
     if (id(next) === id(this.litter)) return;
     this.litter = next;
     this.planted = { x: 1e9, z: 0 };
+  }
+  private held: { o: Group; key: string; shake: number; fall: number; dir: number; up: boolean }[] =
+    [];
+  /** Takes a tree, a rock or a vein out of the rows, to work on it. */
+  lift(p: Prop | Source) {
+    const tree = 'size' in p;
+    const bed = tree ? `${p.region}:${p.kind}` : 'x:' + bedOf(p);
+    const o = this.garden.single(bed);
+    o.position.set(p.x, heightAt(p.x, p.z) - (tree ? 0.06 : 0), p.z);
+    o.rotation.order = 'YXZ';
+    o.scale.setScalar(tree ? p.size : 1);
+    // The turn goes inside, so that it leans towards where it is told.
+    o.children.forEach((c) => (c.rotation.y = tree ? p.turn : p.seed % 6));
+    this.stage.scene.add(o);
+    this.held.push({
+      o,
+      key: p.key,
+      shake: 0,
+      fall: -1,
+      dir: 0,
+      up: tree && stuffOf(p) === 'madera',
+    });
+    this.replant();
+  }
+  /** A blow on it. */
+  knock(key: string, dir: number) {
+    const h = this.held.find((x) => x.key === key);
+    if (h) [h.shake, h.dir] = [1, dir];
+  }
+  /** The last one: trunks fall away from the hunter, stones break. */
+  fell(key: string, dir: number) {
+    const h = this.held.find((x) => x.key === key);
+    if (h) [h.fall, h.dir] = [0, dir];
+    this.replant();
+  }
+  replant() {
+    this.planted = { x: 1e9, z: 0 };
+  }
+  private work(dt: number) {
+    this.held = this.held.filter((h) => {
+      h.shake = Math.max(0, h.shake - dt * 3.2);
+      const s = Math.sin(h.shake * 26) * h.shake;
+      h.o.rotation.y = h.dir;
+      h.o.rotation.x = s * (h.up ? 0.05 : 0.035);
+      if (h.fall < 0) return true;
+      h.fall += dt;
+      if (h.up) {
+        h.o.rotation.x = Math.min(1.5, 1.9 * h.fall ** 2.6);
+        if (h.fall > 1.25) h.o.position.y -= dt * 1.6;
+      } else {
+        h.o.scale.multiplyScalar(Math.max(0, 1 - dt * 14));
+      }
+      if (h.fall < (h.up ? 2.1 : 0.3)) return true;
+      h.o.removeFromParent();
+      return false;
+    });
   }
   /** Lights the crystals of a ruin that have been touched. */
   light(s: Site, on: number[]) {
@@ -1313,6 +1430,7 @@ void main(){
   /** `at` is the hunter; `build` allows one heavy thing to be made in this frame. */
   update(dt: number, at: At, build: boolean) {
     this.time += dt;
+    this.work(dt);
     const rank = regionAt(at.x, at.z);
     this.sky.update(dt, rank);
     this.water.material.map!.offset.set(this.time * 0.012, this.time * 0.02);
@@ -1344,18 +1462,26 @@ void main(){
     if (Math.hypot(at.x - this.planted.x, at.z - this.planted.z) > 3) {
       this.planted = { ...at };
       this.garden.plant([
-        ...propsNear(at, 62).map((p) => ({
-          ...p,
-          y: heightAt(p.x, p.z) - 0.06,
-          bed: `${p.region}:${p.kind}`,
-        })),
+        ...propsNear(at, 62)
+          .filter((p) => GONE.has(p.key) || !this.held.some((h) => h.key === p.key))
+          .map((p) => ({
+            ...p,
+            y: heightAt(p.x, p.z) - 0.06,
+            bed: !GONE.has(p.key)
+              ? `${p.region}:${p.kind}`
+              : stuffOf(p) === 'madera'
+                ? 'x:tocon'
+                : 'x:cascote',
+          })),
         ...this.blades(at),
-        ...this.litter.map((l) => ({
-          ...l,
-          y: l.bed === 'x:pesca' ? WATER + 0.05 : heightAt(l.x, l.z),
-          size: 1,
-          turn: l.seed % 6,
-        })),
+        ...this.litter
+          .filter((l) => !this.held.some((h) => h.key === l.key))
+          .map((l) => ({
+            ...l,
+            y: l.bed === 'x:pesca' ? WATER + 0.05 : heightAt(l.x, l.z),
+            size: 1,
+            turn: l.seed % 6,
+          })),
       ]);
     }
     for (const p of this.spots) {

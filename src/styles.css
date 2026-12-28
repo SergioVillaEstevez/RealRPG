@@ -29,6 +29,10 @@
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
+/* Fast taps, or two fingers at once, never zoom: only scrolling is left. */
+:where(*) {
+  touch-action: pan-x pan-y;
+}
 html,
 body {
   height: 100%;
@@ -94,7 +98,7 @@ button {
   background: none;
   padding: 0;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
 }
 button:disabled {
   cursor: default;

@@ -10,15 +10,17 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { Vector3 } from 'three';
-import { Actor } from '../art/actor';
+import { Actor, Anim } from '../art/actor';
 import { bound } from '../art/bound';
 import { THEMES } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
 import { Clearing } from '../art/realm-world';
+import { castSpell, Spell, spellOf, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
+import { edgeTrail } from '../art/tools';
 import { Combat, CombatEvent } from '../core/combat';
-import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
+import { CLASSES, RANK_COLORS, RANKS, Skill } from '../core/data';
 import { AFFINITY, ELEMENTS } from '../core/elements';
 import { kitOf } from '../core/skills';
 import { GameService } from '../core/game.service';
@@ -29,6 +31,7 @@ import { derive, rewards } from '../core/rules';
 import { randomSeed } from '../core/rng';
 import { zoneAt } from '../core/world';
 import { Icon } from '../ui/icon';
+import { SkillGlyph } from '../ui/skill-glyph';
 import { PortraitView } from '../ui/portrait-view';
 import { LootList } from '../ui/loot-list';
 
@@ -42,12 +45,31 @@ const SEATS = [
   new Vector3(1.3, 0, 0.75),
 ];
 
+/** How the body moves for each family of skills. */
+const POSE: Record<Spell, (anim: Skill['anim'], hits: number) => Anim> = {
+  quake: () => 'slam',
+  blades: (_, hits) => (hits > 4 ? 'spin' : 'attack'),
+  cut: () => 'thrust',
+  wave: () => 'thrust',
+  ice: () => 'cast',
+  meteor: () => 'cast',
+  void: () => 'cast',
+  holy: (anim) => (anim === 'slash' ? 'slam' : anim),
+  ward: () => 'guard',
+  heal: () => 'guard',
+  arrows: () => 'shoot',
+  pierce: () => 'shoot',
+  wind: () => 'shoot',
+  souls: (anim) => (anim === 'slash' ? 'spin' : anim),
+  breath: () => 'cast',
+};
+
 /** Where the creatures of the player stand. */
 const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector3(-1.5, 0, -0.5)];
 
 @Component({
   selector: 'app-fight',
-  imports: [Icon, LootList, PortraitView],
+  imports: [Icon, LootList, PortraitView, SkillGlyph],
   template: `
     <div class="screen">
       <div class="scene"><canvas #c></canvas></div>
@@ -159,37 +181,54 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
           </div>
           <div class="pad">
             <button
-              class="act potion"
+              class="orb potion"
               [disabled]="!h().potions || h().potionCd > 0"
               (pointerdown)="fight.drink()"
               aria-label="Beber poción"
             >
-              <app-icon name="potion" /><span class="num">{{ h().potions }}</span>
+              <span class="gem" [style.--k]="1 - h().potionCd / 6">
+                <app-glyph kind="potion" />
+                @if (h().potionCd > 0) {
+                  <b class="wait num">{{ secs(h().potionCd) }}</b>
+                }
+                <b class="cost num">{{ h().potions }}</b>
+              </span>
+              <span class="tag">Poción</span>
             </button>
             @for (s of kit.skills; track s.name; let i = $index) {
               <button
-                class="act"
+                class="orb"
+                [class.ready]="level >= s.level && h().cd[i] <= 0 && h().mana >= s.mana"
                 [style.--c]="s.color"
                 [disabled]="level < s.level || h().cd[i] > 0 || h().mana < s.mana"
                 (pointerdown)="fight.cast($any(i))"
               >
-                <i class="cool" [style.transform]="'scaleY(' + h().cd[i] / s.cd + ')'"></i>
-                @if (level < s.level) {
-                  <app-icon name="lock" /><span>Nivel {{ s.level }}</span>
-                } @else {
-                  <app-icon [name]="i ? 'star' : 'bolt'" /><span>{{ s.name }}</span>
-                }
+                <span class="gem" [style.--k]="level < s.level ? 0 : 1 - h().cd[i] / s.cd">
+                  <app-glyph [kind]="level < s.level ? 'lock' : spell(s)" />
+                  @if (h().cd[i] > 0) {
+                    <b class="wait num">{{ secs(h().cd[i]) }}</b>
+                  }
+                  @if (level >= s.level) {
+                    <b class="cost num" [class.short]="h().mana < s.mana">{{ s.mana }}</b>
+                  }
+                </span>
+                <span class="tag">{{ level < s.level ? 'Nivel ' + s.level : s.name }}</span>
               </button>
             }
             <button
-              class="act ult"
+              class="orb ult"
               [class.ready]="h().ult >= 100"
               [style.--c]="ultimate.color"
               [disabled]="h().ult < 100"
               (pointerdown)="fight.cast('ult')"
             >
-              <i class="fill" [style.transform]="'scaleY(' + h().ult / 100 + ')'"></i>
-              <app-icon name="portal" /><span>{{ ultimate.name }}</span>
+              <span class="gem" [style.--k]="h().ult / 100">
+                <app-glyph [kind]="spell(ultimate)" />
+                @if (h().ult < 100) {
+                  <b class="cost num">{{ percent(h().ult) }}%</b>
+                }
+              </span>
+              <span class="tag">{{ ultimate.name }}</span>
             </button>
             <button
               class="act dodge"
@@ -623,8 +662,150 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
     .pad {
       margin-top: 12px;
       display: grid;
-      gap: 9px 3px;
-      grid-template: 'p a b u' 68px 'd d h h' 84px / 0.66fr 1fr 1fr 1fr;
+      gap: 10px 3px;
+      grid-template: 'p a b u' auto 'd d h h' 84px / 0.86fr 1fr 1fr 1.14fr;
+    }
+    .pad .act {
+      grid-column: span 2;
+    }
+    /* A jewel in a ring that fills up while it recovers. */
+    .orb {
+      --c: var(--system);
+      display: grid;
+      align-content: end;
+      justify-items: center;
+      gap: 5px;
+      color: var(--ink);
+      touch-action: none;
+    }
+    .gem {
+      --s: 66px;
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: var(--s);
+      height: var(--s);
+      border-radius: 50%;
+      isolation: isolate;
+      background: conic-gradient(var(--c) calc(var(--k) * 1turn), #2a3050 0);
+      box-shadow:
+        0 0 0 3px #07070f,
+        0 4px 0 3px #04040b;
+      transition: transform 0.08s;
+    }
+    .gem::before {
+      content: '';
+      position: absolute;
+      inset: 5px;
+      z-index: -1;
+      border-radius: 50%;
+      border: 2.5px solid #07070f;
+      background:
+        radial-gradient(
+          60% 34% at 50% 15%,
+          rgba(255, 255, 255, 0.5),
+          rgba(255, 255, 255, 0.08) 80%,
+          transparent
+        ),
+        radial-gradient(
+          circle at 50% 88%,
+          color-mix(in srgb, var(--c) 78%, #0b0d1c),
+          color-mix(in srgb, var(--c) 26%, #0b0d1c) 58%,
+          #0b0d1c
+        );
+    }
+    /* Four claws hold it. */
+    .gem::after {
+      content: '';
+      position: absolute;
+      inset: -5px;
+      z-index: -2;
+      background: linear-gradient(160deg, #fff, var(--c) 45%, #1c2140);
+      clip-path: polygon(
+        50% 0,
+        58% 12%,
+        42% 12%,
+        50% 0,
+        100% 50%,
+        88% 42%,
+        88% 58%,
+        100% 50%,
+        50% 100%,
+        42% 88%,
+        58% 88%,
+        50% 100%,
+        0 50%,
+        12% 58%,
+        12% 42%,
+        0 50%
+      );
+    }
+    .gem app-glyph {
+      width: 50%;
+      height: 50%;
+    }
+    .orb .tag {
+      display: grid;
+      place-items: center;
+      min-height: 2.1em;
+      font: 600 0.8125rem/1.05 var(--head);
+      text-align: center;
+      text-shadow: 0 1px 3px #000;
+    }
+    .wait {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      font: 400 1.5rem/1 var(--impact);
+      color: #fff;
+      -webkit-text-stroke: 5px #07070f;
+      paint-order: stroke fill;
+    }
+    .cost {
+      position: absolute;
+      right: -5px;
+      bottom: -3px;
+      min-width: 24px;
+      padding: 2px 5px;
+      border-radius: 12px;
+      border: 2px solid #07070f;
+      background: #3d58d8;
+      color: #fff;
+      font-size: 0.8125rem;
+      line-height: 1.15;
+      text-align: center;
+    }
+    .cost.short {
+      background: #8c1f3a;
+    }
+    .orb:disabled app-glyph {
+      filter: grayscale(0.75) brightness(0.6);
+    }
+    .orb:disabled .gem::before {
+      filter: grayscale(0.6) brightness(0.55);
+    }
+    .orb:disabled .tag {
+      color: #a9b2d4;
+    }
+    .orb.ready .gem {
+      box-shadow:
+        0 0 0 3px #07070f,
+        0 4px 0 3px #04040b,
+        0 0 16px 5px color-mix(in srgb, var(--c) 60%, transparent);
+    }
+    .orb:active:not(:disabled) .gem {
+      transform: scale(0.88);
+      filter: brightness(1.5);
+    }
+    .ult .gem {
+      --s: 78px;
+    }
+    .ult .cost {
+      background: #1d2242;
+    }
+    .ult.ready .gem {
+      animation: pulse 0.9s infinite alternate;
     }
     .act {
       --c: var(--system);
@@ -678,19 +859,6 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
     }
     .act:disabled app-icon {
       color: #69739a;
-    }
-    .cool,
-    .fill {
-      position: absolute !important;
-      inset: 0;
-      transform-origin: bottom;
-      background: rgba(4, 5, 14, 0.72);
-    }
-    .fill {
-      background: color-mix(in srgb, var(--c) 42%, transparent);
-    }
-    .ult.ready {
-      animation: pulse 0.9s infinite alternate;
     }
     @keyframes pulse {
       to {
@@ -838,6 +1006,11 @@ export class Fight implements AfterViewInit, OnDestroy {
   /** Presentation of a rival before the fight. */
   protected readonly versus = signal<Encounter['foes'][number]['hunter']>(undefined);
   protected holding = false;
+  protected readonly spell = spellOf;
+  protected readonly secs = (t: number) => (t < 1 ? t.toFixed(1).replace('.', ',') : Math.ceil(t));
+  protected readonly percent = Math.floor;
+  /** Seconds each one still stays by the foe, and how far it has got, from 0 to 1. */
+  private readonly dash = SEATS.map(() => ({ hold: 0, k: 0 }));
 
   protected readonly over = computed(() => (this.frame(), this.fight.over === 'win'));
 
@@ -876,8 +1049,10 @@ export class Fight implements AfterViewInit, OnDestroy {
       a.root.position.copy(SEATS[i]);
       a.root.rotation.y = Math.atan2(FOE.x - SEATS[i].x, FOE.z - SEATS[i].z);
       s.scene.add(a.root);
+      edgeTrail(s, a, m.hero.cls, i ? m.hero.look.aura : this.mine);
       return a;
     });
+    warmUp(s);
     this.squad.forEach((p, i) => this.pets.push(this.call(p, DENS[i])));
     this.nextFoe();
     if (this.enc.opening) this.say('Golpe por sorpresa', '#ffd257');
@@ -946,7 +1121,10 @@ export class Fight implements AfterViewInit, OnDestroy {
     s.look.lerp(new Vector3(0, 0.72 + (tall - 1.9) * 0.22, -0.9), k);
 
     this.outside?.update(dt);
-    this.team.forEach((a) => a.update(g));
+    this.team.forEach((a, i) => {
+      this.run(a, i, g);
+      a.update(g);
+    });
     this.pets.forEach((a) => a.update(g));
     this.foe.update(g);
     this.corpses.forEach((c) => c.update(g));
@@ -955,6 +1133,29 @@ export class Fight implements AfterViewInit, OnDestroy {
       this.hudClock = 0;
       this.frame.update((n) => n + 1);
     }
+  }
+
+  /** Those who fight up close go to the foe to strike, and come back when they stop. */
+  private run(a: Actor, i: number, dt: number) {
+    const d = this.dash[i];
+    d.hold -= dt;
+    const to = d.hold > 0 && !a.dead ? 1 : 0;
+    d.k += (to - d.k) * (1 - Math.exp(-dt * (to ? 17 : 6)));
+    const seat = SEATS[i];
+    const foe = this.foe.root.position;
+    // Each one from its own side, and further from the big ones.
+    const side = [-0.42, 0.95, -1.15, 0.6][i];
+    const gap = 1.15 + Math.max(0, this.foe.height - 1.9) * 0.45;
+    a.root.position.set(
+      seat.x + (foe.x + side * gap - seat.x) * d.k,
+      0,
+      seat.z + (foe.z + gap - seat.z) * d.k,
+    );
+    a.walking = to ? 0 : Math.min(1, d.k * 2.4);
+    a.root.rotation.y = Math.atan2(foe.x - a.root.position.x, foe.z - a.root.position.z);
+  }
+  private charge(i: number, time: number) {
+    this.dash[i].hold = Math.max(this.dash[i].hold, time);
   }
 
   private chest(a: Actor, k = 0.62): Vector3 {
@@ -975,14 +1176,18 @@ export class Fight implements AfterViewInit, OnDestroy {
         const cls = e.who ? this.enc.allies[e.who - 1].hero : this.save.hero;
         const basic = CLASSES[cls.cls].basic;
         a.play(basic === 'slash' ? 'attack' : basic);
-        if (basic !== 'slash')
+        if (basic === 'slash') this.charge(e.who, 0.75);
+        else
           this.later(90, () => s.bolt(this.chest(a), foeAt, e.who ? cls.look.aura : this.mine, 1));
         break;
       }
       case 'skill': {
         const me = this.team[0];
         const k = e.skill;
-        me.play(k.anim === 'slash' ? 'attack' : k.anim);
+        const kind = spellOf(k);
+        const near = k.anim === 'slash' && kind !== 'wave' && kind !== 'ward';
+        const wait = e.ultimate ? CUT * 1000 : 0;
+        me.play(e.ultimate || !k.mult ? 'guard' : POSE[kind](k.anim, k.hits));
         s.flash(this.chest(me), k.color, e.ultimate ? 4 : 2);
         if (e.ultimate) {
           const c = { text: k.name, color: k.color };
@@ -991,27 +1196,27 @@ export class Fight implements AfterViewInit, OnDestroy {
           this.freeze = CUT;
           this.slow = CUT + 0.45;
           s.shockwave(me.root.position, k.color, 2);
+          this.later(wait - 100, () => me.play(POSE[kind](k.anim, k.hits)));
         }
-        if (k.heal || k.shield)
-          this.team.forEach((a) => !a.dead && s.pillar(a.root.position, k.color, 0.8));
-        for (let i = 0; i < k.hits; i++)
-          this.later((e.ultimate ? CUT * 1000 : 170) + i * 90, () => {
-            if (k.anim === 'shoot')
-              s.bolt(
-                k.hits > 3
-                  ? foeAt.clone().add(new Vector3((Math.random() - 0.5) * 2, 4, 0.5))
-                  : this.chest(me),
-                foeAt,
-                k.color,
-                e.ultimate ? 3 : 1.6,
-              );
-            else if (k.anim === 'cast')
-              i % 2 === 0
-                ? s.pillar(this.foe.root.position, k.color, e.ultimate ? 1.8 : 1.1)
-                : s.burst(foeAt, k.color, 14, 1.3);
-            else s.slash(foeAt, k.color, (e.ultimate ? 1.7 : 1.15) * (this.foe.height / 1.9));
+        if (near) this.later(Math.max(0, wait - 200), () => this.charge(0, 0.5 + k.hits * 0.09));
+        this.later(Math.max(0, wait - 170), () => {
+          const land = castSpell(s, {
+            skill: k,
+            kind,
+            big: e.ultimate,
+            me: this.chest(me),
+            foe: foeAt,
+            base: this.foe.root.position.clone(),
+            size: this.foe.height / 1.9,
+            team: this.team.filter((a) => !a.dead).map((a) => a.root.position.clone()),
           });
-        if (e.ultimate) this.later(CUT * 1000 + 100, () => (s.shake = 1.2));
+          if (k.mult && (k.heal || k.shield))
+            this.team.forEach((a) => !a.dead && s.pillar(a.root.position, k.color, 0.7));
+          for (let i = 0; i < Math.max(1, k.hits); i++) this.later(170 + i * 90, () => land(i));
+          // Long flurries keep the arms moving.
+          if (near && kind !== 'quake')
+            for (let t = 420; t < k.hits * 90; t += 380) this.later(t, () => me.play('attack'));
+        });
         break;
       }
       case 'damage':
@@ -1076,7 +1281,7 @@ export class Fight implements AfterViewInit, OnDestroy {
       case 'strike':
         this.foe.play('strike');
         s.shake = Math.max(s.shake, e.heavy ? 0.8 : 0.3);
-        if (e.heavy) s.shockwave(SEATS[0], '#ff4f6d', 1.4);
+        if (e.heavy) s.shockwave(this.team[0].root.position, '#ff4f6d', 1.4);
         break;
       case 'hurt': {
         const a = this.team[e.who];
@@ -1097,6 +1302,7 @@ export class Fight implements AfterViewInit, OnDestroy {
         break;
       }
       case 'dodge':
+        this.dash[0].hold = 0;
         this.team[0].play('dodge');
         if (e.perfect) {
           this.slow = 0.5;

@@ -1,13 +1,21 @@
 import { MatId, Save } from './models';
-import type { Source } from './realm';
+import { type Prop, type Source, stuffOf } from './realm';
 import { Rng } from './rng';
 
 export const MATS: Record<MatId, { name: string; icon: string; color: string; from: string }> = {
+  madera: { name: 'Madera', icon: 'log', color: '#e0a468', from: 'Talando cualquier árbol' },
+  piedra: { name: 'Piedra', icon: 'rock', color: '#b9c2dc', from: 'Picando cualquier roca' },
   hierba: {
     name: 'Hierba clara',
     icon: 'leaf',
     color: '#8fe06a',
     from: 'Matas de puntas brillantes',
+  },
+  escudo: {
+    name: 'Hoja de escudo',
+    icon: 'ward',
+    color: '#5fd0ff',
+    from: 'Plantas azules de hoja ancha',
   },
   flor: {
     name: 'Flor de luna',
@@ -27,6 +35,12 @@ export const MATS: Record<MatId, { name: string; icon: string; color: string; fr
     color: '#7fdcff',
     from: 'Rocas con cristales azules',
   },
+  diamante: {
+    name: 'Diamante',
+    icon: 'gem',
+    color: '#e6fbff',
+    from: 'Rocas blancas que brillan. Hay pocas',
+  },
   pez: { name: 'Pez plateado', icon: 'fish', color: '#cfe4f5', from: 'Círculos en el agua' },
   dorado: {
     name: 'Pez dorado',
@@ -45,6 +59,10 @@ export function gathered(s: Source, night: boolean, rain: boolean, skill = 1): B
   switch (s.kind) {
     case 'planta':
       return s.rare ? { flor: night ? 2 : 1, hierba: 1 } : { hierba: rng.int(1, 2) + more };
+    case 'escudo':
+      return { escudo: rng.int(1, 2) + more };
+    case 'diamante':
+      return { diamante: s.rare ? 2 : 1, piedra: rng.int(1, 2) };
     case 'veta':
       return s.rare ? { cristal: 1, hierro: 1 } : { hierro: rng.int(1, 2) + more };
     case 'pesca': {
@@ -54,9 +72,24 @@ export function gathered(s: Source, night: boolean, rain: boolean, skill = 1): B
   }
 }
 
+/** What a tree or a rock leaves behind. */
+export function felled(p: Prop, seed: number): Bill {
+  const rng = new Rng(seed);
+  const n = rng.int(2, 3) + (p.region >= 3 ? 1 : 0);
+  if (stuffOf(p) === 'madera') return { madera: n };
+  return {
+    piedra: n,
+    ...(rng.next() < 0.14 && { hierro: 1 }),
+    ...(p.region >= 4 && rng.next() < 0.04 && { diamante: 1 }),
+  };
+}
+
 export interface Recipe {
   id: string;
-  shop: 'herrero' | 'alquimista' | 'taberna';
+  /** `campo` is anywhere: in the journal of the virtual world. */
+  shop: 'herrero' | 'alquimista' | 'taberna' | 'campo';
+  /** Made in a shop, but also anywhere. */
+  hand?: boolean;
   name: string;
   text: string;
   icon: string;
@@ -81,6 +114,22 @@ export const RECIPES: Recipe[] = [
     needs: { hierro: 12, cristal: 6 },
   },
   {
+    id: 'filo',
+    shop: 'herrero',
+    name: 'Arma de diamante',
+    text: 'Un arma para ti, de rango A o mejor.',
+    icon: 'sword',
+    needs: { madera: 10, hierro: 10, diamante: 5 },
+  },
+  {
+    id: 'coraza',
+    shop: 'herrero',
+    name: 'Pechera de diamante',
+    text: 'Una pechera de tu nivel, de rango A o mejor.',
+    icon: 'shield',
+    needs: { piedra: 14, hierro: 10, diamante: 4 },
+  },
+  {
     id: 'fundir',
     shop: 'herrero',
     name: 'Fundir mena',
@@ -94,7 +143,25 @@ export const RECIPES: Recipe[] = [
     name: 'Poción de vida',
     text: 'Igual que las que se compran.',
     icon: 'potion',
+    hand: true,
     needs: { hierba: 2 },
+  },
+  {
+    id: 'guarda',
+    shop: 'alquimista',
+    name: 'Poción protectora',
+    text: 'Durante 20 minutos, empiezas ante cada enemigo con un escudo del 20% de tu vida.',
+    icon: 'ward',
+    hand: true,
+    needs: { escudo: 2, hierba: 1 },
+  },
+  {
+    id: 'hoguera',
+    shop: 'campo',
+    name: 'Hoguera',
+    text: 'Descansas junto al fuego y recuperas toda la vida.',
+    icon: 'flame',
+    needs: { madera: 4, piedra: 2 },
   },
   {
     id: 'furia',
@@ -129,6 +196,8 @@ export const RECIPES: Recipe[] = [
     needs: { dorado: 1, pez: 1, hierba: 2 },
   },
 ];
+export const madeAt = (shop: string) =>
+  RECIPES.filter((r) => r.shop === shop || (shop === 'campo' && r.hand));
 export const canMake = (s: Pick<Save, 'mats'>, needs: Bill) =>
   MAT_IDS.every((m) => (s.mats?.[m] ?? 0) >= (needs[m] ?? 0));
 export const added = (have: Bill | undefined, more: Bill, sign = 1): Bill => {

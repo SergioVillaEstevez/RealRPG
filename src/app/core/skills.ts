@@ -730,11 +730,14 @@ export function kitOf(s: {
   spec?: string;
   shadows?: Save['shadows'];
   squad?: string[];
+  brews?: Save['brews'];
 }): Kit {
   const spec = specOf(s.hero.cls, s.spec);
   const [a, b] = equippedSkills(s.hero.cls, s.skills, s.loadout);
+  const bonus = { ...bonusOf(s.hero.cls, s.skills, s.spec) };
+  if ((s.brews?.ward ?? 0) > Date.now()) bonus.barrier += 0.2;
   return {
-    bonus: bonusOf(s.hero.cls, s.skills, s.spec),
+    bonus,
     ultimate: spec?.ultimate,
     pets: squadOf(s).map((p) => spec!.pets!.power * worth(p)),
     skills: [a.skill, b.skill],

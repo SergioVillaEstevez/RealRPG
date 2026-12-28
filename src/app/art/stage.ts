@@ -130,6 +130,7 @@ export class Stage {
   private last = 0;
   private time = 0;
   private fx: Fx[] = [];
+  private readonly trails = new Set<(dt: number) => void>();
   private circle?: Mesh;
   private motes?: Points;
   private readonly tinted: { color: Color }[] = [];
@@ -186,10 +187,11 @@ export class Stage {
       this.last = now;
       return;
     }
-    const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
+    const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000 || 0.016));
     this.last = now;
     this.time += dt;
     this.onFrame?.(dt);
+    this.trails.forEach((f) => f(dt));
     for (const f of this.fx) {
       f.t += dt;
       f.step(Math.min(1, f.t / f.life), dt);
@@ -356,7 +358,7 @@ export class Stage {
   }
 
   /* ---------- effects ---------- */
-  private spawn(o: Object3D, life: number, step: Fx['step']) {
+  spawn(o: Object3D, life: number, step: Fx['step']) {
     this.scene.add(o);
     step(0, 0);
     this.fx.push({ o, life, t: 0, step });
@@ -369,7 +371,7 @@ export class Stage {
       (m.material as MeshBasicMaterial | undefined)?.dispose?.();
     });
   }
-  private glow(color: string, opacity = 1) {
+  glow(color: string, opacity = 1) {
     return new MeshBasicMaterial({
       color,
       transparent: true,
@@ -381,31 +383,99 @@ export class Stage {
     });
   }
 
+  /** A crescent that runs along its own edge: hot rim, torn tail. */
   slash(at: Vector3, color: string, size = 1, angle = Math.random() * Math.PI) {
-    const g = new RingGeometry(0.72, 1, 40, 1, 0, Math.PI * 1.15);
-    // Pinch both ends into a crescent.
+    const g = new RingGeometry(0.42, 1, 44, 1, 0, Math.PI * 1.2);
     const p = g.attributes['position'];
-    for (let i = 0; i <= 40; i++) {
-      const k = Math.sin((i / 40) * Math.PI);
-      const x = p.getX(i + 41),
-        y = p.getY(i + 41);
-      const r = 1 - 0.3 * k;
-      p.setXY(i, x * (1 - 0.0) * r, y * r);
+    const uv = g.attributes['uv'];
+    for (let i = 0; i <= 44; i++) {
+      const k = Math.sin((i / 44) * Math.PI);
+      // Pinched at both ends.
+      const r = 1 - 0.5 * k;
+      p.setXY(i, p.getX(i + 45) * r, p.getY(i + 45) * r);
+      uv.setXY(i, i / 44, 0);
+      uv.setXY(i + 45, i / 44, 1);
     }
-    const o = new Group();
-    o.add(new Mesh(g, this.glow(color)), new Mesh(g, this.glow('#ffffff', 0.7)));
-    o.children[1].scale.setScalar(0.97);
+    const m = new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+      blending: AdditiveBlending,
+      uniforms: { c: { value: new Color(color) }, k: { value: 0 } },
+      vertexShader: `varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader: `uniform vec3 c; uniform float k; varying vec2 p;
+void main(){ float x=p.x-k*1.5; float a=smoothstep(.02,-.04,x-.1)*smoothstep(-1.,-.1,x);
+  float s=.65+.35*sin(p.y*46.+p.x*5.); float e=pow(p.y,1.7);
+  gl_FragColor=vec4(mix(c*1.15,vec3(1.05),smoothstep(.8,.98,p.y)),a*e*mix(s,1.,p.y)*(1.-k*k)*.72); }`,
+    });
+    const o = new Mesh(g, m);
     o.position.copy(at);
     o.lookAt(this.camera.position);
     o.rotateZ(angle);
     o.rotateX(0.5);
-    this.spawn(o, 0.24, (k) => {
-      o.scale.setScalar(size * (0.55 + k * 0.6));
-      o.rotateZ(-0.09);
-      o.children.forEach(
-        (c, i) => (((c as Mesh).material as MeshBasicMaterial).opacity = (1 - k) * (i ? 0.7 : 1)),
-      );
+    this.spawn(o, 0.3, (k) => {
+      o.scale.setScalar(size * (0.85 + k * 0.35));
+      m.uniforms['k'].value = k;
     });
+  }
+  /** Ribbon behind a weapon. It draws only while `on` says so. */
+  trail(o: Object3D, y0: number, y1: number, color: string, on: () => boolean): () => void {
+    const N = 16;
+    const pos = new Float32Array(N * 6);
+    const age = new Float32Array(N * 4);
+    const idx: number[] = [];
+    for (let i = 0; i < N; i++) {
+      age.set([i / (N - 1), 0, i / (N - 1), 1], i * 4);
+      if (i) idx.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setAttribute('uv', new BufferAttribute(age, 2));
+    g.setIndex(idx);
+    const m = new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+      blending: AdditiveBlending,
+      uniforms: { c: { value: new Color(color) }, o: { value: 0 } },
+      vertexShader: `varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
+      fragmentShader: `uniform vec3 c; uniform float o; varying vec2 p;
+void main(){ float a=(1.-p.x)*(1.-p.x)*p.y*o; gl_FragColor=vec4(mix(c,vec3(1.),smoothstep(.8,1.,p.y)*.8),a*.8); }`,
+    });
+    const mesh = new Mesh(g, m);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    this.scene.add(mesh);
+    const v = new Vector3();
+    let time = 0;
+    const tick = (dt: number) => {
+      const u = m.uniforms['o'];
+      const lit = on();
+      if (lit && u.value < 0.05) for (let i = 0; i < N; i++) put(i);
+      u.value = Math.max(0, Math.min(1, u.value + dt * (lit ? 14 : -7)));
+      mesh.visible = u.value > 0;
+      if (!mesh.visible) return;
+      // One sample every sixtieth of a second, whatever the screen does.
+      time += dt;
+      const steps = Math.min(4, Math.floor(time * 60));
+      time -= steps / 60;
+      if (steps) pos.copyWithin(steps * 6, 0, (N - steps) * 6);
+      put(0);
+      // Fills what fell between two frames.
+      for (let i = 1; i < steps; i++)
+        for (let q = 0; q < 6; q++)
+          pos[i * 6 + q] = pos[q] + ((pos[steps * 6 + q] - pos[q]) * i) / steps;
+      g.attributes['position'].needsUpdate = true;
+    };
+    const put = (i: number) => {
+      o.localToWorld(v.set(0, y0, 0)).toArray(pos, i * 6);
+      o.localToWorld(v.set(0, y1, 0)).toArray(pos, i * 6 + 3);
+    };
+    this.trails.add(tick);
+    return () => {
+      this.trails.delete(tick);
+      this.free(mesh);
+    };
   }
   burst(at: Vector3, color: string, count = 14, power = 1) {
     const n = count;
@@ -451,9 +521,11 @@ export class Stage {
       }),
     );
     s.position.copy(at);
+    // Never enough to turn the screen white.
+    const most = Math.min(3, size);
     this.spawn(s, 0.22, (k) => {
-      s.scale.setScalar(size * (0.6 + k * 1.6));
-      s.material.opacity = 1 - k;
+      s.scale.setScalar(most * (0.6 + k * 1.3));
+      s.material.opacity = 0.62 * (1 - k);
     });
   }
   shockwave(at: Vector3, color: string, size = 1) {
@@ -501,14 +573,15 @@ export class Stage {
       1,
     );
     const o = new Group();
-    o.add(new Mesh(g, this.glow(color, 0.5)), new Mesh(g, this.glow('#ffffff', 0.4)));
+    o.add(new Mesh(g, this.glow(color, 0.35)), new Mesh(g, this.glow('#ffffff', 0.2)));
     o.children[1].scale.set(0.45, 1, 0.45);
     o.position.set(at.x, 0, at.z);
     this.spawn(o, 0.6, (k) => {
       const w = size * Math.sin(Math.min(1, k * 1.15) * Math.PI);
       o.scale.set(Math.max(0.01, w), 1, Math.max(0.01, w));
       o.children.forEach(
-        (c, i) => (((c as Mesh).material as MeshBasicMaterial).opacity = (1 - k) * (i ? 0.5 : 0.6)),
+        (c, i) =>
+          (((c as Mesh).material as MeshBasicMaterial).opacity = (1 - k) * (i ? 0.2 : 0.35)),
       );
     });
   }

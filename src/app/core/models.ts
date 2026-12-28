@@ -142,7 +142,7 @@ export interface Save {
   finds?: string[];
   mats?: Partial<Record<MatId, number>>;
   /** Until when each brew lasts. */
-  brews?: Partial<Record<'atk' | 'def', number>>;
+  brews?: Partial<Record<'atk' | 'def' | 'ward', number>>;
   /** Place in the tale of the virtual world, and how much of the step is done. */
   tale?: { step: number; n: number };
   /** Errands of the day, by their id: how much is done, or -1 once paid. */
@@ -214,7 +214,17 @@ export interface Encounter {
   /** After dark there is more to win. */
   night?: boolean;
 }
-export type MatId = 'hierba' | 'flor' | 'hierro' | 'cristal' | 'pez' | 'dorado';
+export type MatId =
+  | 'madera'
+  | 'piedra'
+  | 'hierba'
+  | 'escudo'
+  | 'flor'
+  | 'hierro'
+  | 'cristal'
+  | 'diamante'
+  | 'pez'
+  | 'dorado';
 
 /** A dungeon being explored. The map itself comes from the seed. */
 export interface Run {

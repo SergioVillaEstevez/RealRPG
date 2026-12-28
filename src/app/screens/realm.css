@@ -171,7 +171,7 @@ header .num {
   padding: 0 26px calc(60px + env(safe-area-inset-bottom));
   text-align: center;
   background: linear-gradient(0deg, rgba(5, 14, 34, 0.9), transparent 55%);
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
 }
 .fishing .impact {
   font-size: 2rem;

@@ -424,7 +424,16 @@ export interface Prop extends At {
   turn: number;
   /** Zero when it can be walked through. */
   r: number;
+  key: string;
 }
+/** Trees and rocks taken down, until they grow back. */
+export const GONE = new Set<string>();
+export const REGROW = 10 * 60_000;
+/** In some lands what stands like a tree is stone. */
+export const stuffOf = (p: Pick<Prop, 'kind' | 'region'>): 'madera' | 'piedra' =>
+  p.kind === 'roca' || p.region === 5 || (p.kind === 'alto' && (p.region === 2 || p.region === 4))
+    ? 'piedra'
+    : 'madera';
 export const CELL = 5;
 const props = new Map<number, Prop | null>();
 const seedOf = (...n: (string | number)[]) => hash(n.join());
@@ -462,6 +471,7 @@ export function propIn(i: number, j: number): Prop | null {
       x,
       z,
       size,
+      key: `pr:${i},${j}`,
       region: regionAt(x, z),
       turn: rng.range(0, 6.28),
       r: kind === 'mata' ? 0 : (kind === 'roca' ? 0.95 : 0.42) * size,
@@ -496,7 +506,7 @@ export function wander(at: At, dx: number, dz: number, r: number): At {
       const [ux, uz] = d > 0.001 ? [(x - px) / d, (z - pz) / d] : [0, 1];
       [x, z] = [px + ux * reach, pz + uz * reach];
     };
-    for (const p of propsNear({ x, z }, 3)) if (p.r) push(p.x, p.z, p.r + r);
+    for (const p of propsNear({ x, z }, 3)) if (p.r && !GONE.has(p.key)) push(p.x, p.z, p.r + r);
     for (const s of sites())
       if (Math.abs(s.x - x) < 9 && Math.abs(s.z - z) < 9)
         for (const b of s.blocks) push(b.x, b.z, b.r + r);
@@ -665,7 +675,7 @@ export function caches(at: At, d: number, now: number): Cache[] {
   return out;
 }
 
-export type NodeKind = 'planta' | 'veta' | 'pesca';
+export type NodeKind = 'planta' | 'escudo' | 'veta' | 'diamante' | 'pesca';
 export interface Source extends At {
   key: string;
   until: number;
@@ -699,8 +709,9 @@ export function sources(at: At, d: number, now: number): Source[] {
               heightAt(x + Math.cos(q * 0.785) * 4.4, z + Math.sin(q * 0.785) * 4.4) > WATER + 0.1,
           );
           if (shore) kind = 'pesca';
-        } else if (dice < 0.62 && wild(x, z, 3.4) && bare(x, z))
-          kind = dice < 0.36 ? 'planta' : 'veta';
+        } else if (dice < 0.74 && wild(x, z, 3.4) && bare(x, z))
+          kind =
+            dice < 0.34 ? 'planta' : dice < 0.46 ? 'escudo' : dice < 0.68 ? 'veta' : 'diamante';
         if (!kind || sites().some((s) => Math.hypot(s.x - x, s.z - z) < ROOM[s.kind])) continue;
         if (Math.hypot(x - at.x, z - at.z) < d)
           out.push({

@@ -1,0 +1,702 @@
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  Color,
+  CylinderGeometry,
+  DoubleSide,
+  Group,
+  IcosahedronGeometry,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  OctahedronGeometry,
+  PlaneGeometry,
+  Quaternion,
+  RingGeometry,
+  ShaderMaterial,
+  SphereGeometry,
+  Texture,
+  TorusGeometry,
+  Vector3,
+} from 'three';
+import { Skill } from '../core/data';
+import { facet, spike } from './kit';
+import { paint, sigil, Stage } from './stage';
+
+/** The families of effects a skill can have. */
+export type Spell =
+  | 'quake'
+  | 'blades'
+  | 'cut'
+  | 'wave'
+  | 'ice'
+  | 'meteor'
+  | 'void'
+  | 'holy'
+  | 'ward'
+  | 'heal'
+  | 'arrows'
+  | 'pierce'
+  | 'wind'
+  | 'souls'
+  | 'breath';
+
+const BY_NAME: Record<string, Spell> = {
+  'Tajo sísmico': 'quake',
+  'Grito de guerra': 'ward',
+  'Verdugo del abismo': 'cut',
+  'Danza de sombras': 'blades',
+  'Punto vital': 'cut',
+  'Mil cuchillas': 'blades',
+  'Lanza glacial': 'ice',
+  'Tormenta de fuego': 'meteor',
+  'Colapso estelar': 'void',
+  'Embate de escudo': 'wave',
+  Bastión: 'ward',
+  'Juicio del coloso': 'quake',
+  'Flecha perforante': 'pierce',
+  'Lluvia de flechas': 'arrows',
+  'Cometa cazador': 'pierce',
+  'Luz sanadora': 'heal',
+  'Castigo sagrado': 'holy',
+  Amanecer: 'holy',
+  'Torbellino carmesí': 'blades',
+  Rompetierra: 'quake',
+  'Onda rúnica': 'wave',
+  Sentencia: 'cut',
+  'Paso espectral': 'souls',
+  'Lluvia de dagas': 'arrows',
+  Meteoro: 'meteor',
+  'Prisión de hielo': 'ice',
+  Singularidad: 'void',
+  Fortaleza: 'ward',
+  'Martillo del juicio': 'quake',
+  Consagración: 'holy',
+  'Disparo al corazón': 'pierce',
+  Vendaval: 'wind',
+  'Flecha primordial': 'pierce',
+  Santuario: 'heal',
+  'Lanza del alba': 'holy',
+  Eclipse: 'void',
+  'Mil batallas': 'blades',
+  'Aliento del dragón': 'breath',
+  'Legión oscura': 'souls',
+  'Última campanada': 'cut',
+  'Marcha fúnebre': 'souls',
+  'Lluvia de astros': 'meteor',
+  'Veredicto de luz': 'holy',
+  Derrumbe: 'quake',
+  'Cacería salvaje': 'arrows',
+  Horizonte: 'pierce',
+};
+export function spellOf(k: Pick<Skill, 'name' | 'anim' | 'mult' | 'heal'>): Spell {
+  return (
+    BY_NAME[k.name] ??
+    (!k.mult
+      ? k.heal
+        ? 'heal'
+        : 'ward'
+      : k.anim === 'slash'
+        ? 'blades'
+        : k.anim === 'shoot'
+          ? 'arrows'
+          : 'holy')
+  );
+}
+
+/* ---------- materials ---------- */
+const NOISE = `float h(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5); }
+float noise(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
+  mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
+/** Boiling ball: white heart, coloured flames, ragged edge. `dark` turns it into a hole. */
+function boil(color: string, dark = false) {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    uniforms: { c: { value: new Color(color) }, t: { value: Math.random() * 9 }, o: { value: 1 } },
+    vertexShader: `${NOISE} uniform float t; varying vec3 n,v,q;
+void main(){ q=position; float d=noise(position*3.+vec3(0.,-t*3.,t));
+  vec4 m=modelViewMatrix*vec4(position*(1.+(d-.4)*${dark ? '.12' : '.55'}),1.);
+  n=normalize(normalMatrix*normal); v=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`,
+    fragmentShader: `${NOISE} uniform vec3 c; uniform float t,o; varying vec3 n,v,q;
+void main(){ float f=abs(dot(n,v)); float w=noise(q*4.+vec3(0.,-t*4.,t*2.));
+  ${
+    dark
+      ? 'float r=pow(1.-f,2.2); gl_FragColor=vec4(mix(vec3(.01,.0,.03),c*2.2+.15,smoothstep(.25,.8,r+w*.2)),o);'
+      : `float e=f*(.5+w); float a=smoothstep(.2,.26,e);
+  vec3 k=mix(c*.62,c,smoothstep(.4,.44,e)); k=mix(k,mix(c,vec3(1.,.95,.72),.75),smoothstep(.6,.64,e));
+  k=mix(k,vec3(1.),smoothstep(.86,.9,e)); gl_FragColor=vec4(k,a*o);`
+  } }`,
+  });
+}
+/** Beam of light, torn by what runs along it. */
+function ray(color: string) {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+    uniforms: { c: { value: new Color(color) }, t: { value: 0 }, o: { value: 1 } },
+    vertexShader: `varying vec2 p; varying vec3 n,v; void main(){ p=uv; vec4 m=modelViewMatrix*vec4(position,1.); n=normalize(normalMatrix*normal); v=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`,
+    fragmentShader: `${NOISE} uniform vec3 c; uniform float t,o; varying vec2 p; varying vec3 n,v;
+void main(){ float f=abs(dot(n,v)); float w=noise(vec3(p.x*14.,p.y*5.-t*9.,t));
+  float a=pow(f,1.6)*(.45+w*.8)*smoothstep(1.,.75,p.y);
+  gl_FragColor=vec4(mix(c,vec3(1.),pow(f,6.)*.7),min(1.,a*o)*.62); }`,
+  });
+}
+let cracked: Texture | undefined;
+const cracks = () =>
+  (cracked ??= paint(256, (g) => {
+    g.translate(128, 128);
+    g.strokeStyle = '#fff';
+    g.lineCap = 'round';
+    for (let i = 0; i < 11; i++) {
+      let [a, r] = [(i / 11) * 6.28 + Math.sin(i * 9) * 0.2, 6];
+      g.beginPath();
+      g.moveTo(0, 0);
+      while (r < 88 + ((i * 37) % 36)) {
+        g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        a += Math.sin(i * 13 + r) * 0.32;
+        r += 15;
+      }
+      for (const [w, o] of [
+        [13, 0.2],
+        [6, 0.5],
+        [2.6, 1],
+      ]) {
+        g.lineWidth = w;
+        g.globalAlpha = o;
+        g.stroke();
+      }
+    }
+  }));
+let circle: Texture | undefined;
+const seal = () => (circle ??= sigil());
+
+const rand = (n: number) => (Math.random() - 0.5) * n;
+const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
+const UP = V(0, 1, 0);
+const inOut = (k: number, a: number, b: number) =>
+  Math.min(1, k / a) * Math.min(1, Math.max(0, (1 - k) / b));
+
+/* ---------- pieces ---------- */
+/** Something flat on the ground that glows and goes. */
+function decal(
+  s: Stage,
+  at: Vector3,
+  map: Texture,
+  color: string,
+  size: number,
+  life: number,
+  turn = 0,
+) {
+  const m = s.glow(color);
+  m.map = map;
+  const o = new Mesh(new PlaneGeometry(1, 1), m);
+  o.rotation.set(-Math.PI / 2, 0, Math.random() * 6);
+  o.position.set(at.x, 0.03, at.z);
+  s.spawn(o, life, (k, dt) => {
+    o.scale.setScalar(size * (1 - (1 - Math.min(1, k * 6)) ** 3 * 0.7));
+    o.rotation.z += turn * dt;
+    m.opacity = inOut(k, 0.06, 0.6);
+  });
+}
+/** Solid pieces that fly, spin and fall. */
+export function debris(
+  s: Stage,
+  at: Vector3,
+  color: string,
+  n = 12,
+  power = 1,
+  size = 0.09,
+  glow = false,
+) {
+  const m = new MeshBasicMaterial({ color, transparent: true, fog: false });
+  const o = new InstancedMesh(new OctahedronGeometry(1), m, n);
+  o.frustumCulled = false;
+  const c = new Color();
+  const bits = Array.from({ length: n }, (_, i) => {
+    o.setColorAt(i, c.setScalar(glow ? 1.2 + (i % 3) * 0.3 : 0.6 + (i % 4) * 0.16));
+    return {
+      p: at.clone().add(V(rand(0.3), rand(0.2), rand(0.3))),
+      v: V(rand(4), 2 + Math.random() * 3.4, rand(4)).multiplyScalar(power),
+      q: V(rand(1), rand(1), rand(1)).normalize(),
+      s: size * (0.5 + Math.random()),
+    };
+  });
+  const floor = at.y - 1.6;
+  const [t, r, z] = [new Matrix4(), new Quaternion(), V()];
+  s.spawn(o, 0.95, (k, dt) => {
+    bits.forEach((b, i) => {
+      b.v.y -= 11 * dt;
+      b.p.addScaledVector(b.v, dt);
+      if (b.p.y < floor) b.p.y = floor;
+      const w = b.s * (1 - k ** 3);
+      t.compose(b.p, r.setFromAxisAngle(b.q, k * 14 + i), z.set(w, w * 1.6, w * 0.7));
+      o.setMatrixAt(i, t);
+    });
+    o.instanceMatrix.needsUpdate = true;
+  });
+}
+/** Points that break out of the ground and then crumble. */
+function fangs(
+  s: Stage,
+  at: Vector3,
+  color: string,
+  n: number,
+  size: number,
+  life: number,
+  glow: boolean,
+) {
+  const o = new Group();
+  const mat = new MeshBasicMaterial({ vertexColors: true, transparent: true, fog: false });
+  const tip = new Color(color).lerp(new Color('#ffffff'), glow ? 0.55 : 0.15);
+  const root = new Color(color).lerp(new Color(glow ? '#2c5f9c' : '#30263a'), glow ? 0.45 : 0.82);
+  const light = V(-0.5, 0.45, 0.75).normalize();
+  const [n3, c] = [V(), new Color()];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.28 + rand(0.4);
+    const d = size * (0.42 + (i % 3) * 0.17);
+    const tall = size * (0.75 + Math.random() * 0.75);
+    const g = facet(spike(tall, size * 0.13, 0, 5));
+    const p = g.attributes['position'];
+    const q = g.attributes['normal'];
+    const tint = new Float32Array(p.count * 3);
+    for (let v = 0; v < p.count; v++) {
+      const up = Math.max(0, p.getY(v) / tall);
+      // Each face takes one tone, like cut stone.
+      const l = n3.fromBufferAttribute(q, v).dot(light) > 0.25 ? 1.15 : 0.6;
+      c.copy(root)
+        .lerp(tip, up ** (glow ? 1 : 2.2))
+        .multiplyScalar(l)
+        .toArray(tint, v * 3);
+    }
+    g.setAttribute('color', new BufferAttribute(tint, 3));
+    const m = new Mesh(g, mat);
+    m.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+    m.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5);
+    o.add(m);
+  }
+  o.position.set(at.x, 0, at.z);
+  s.spawn(o, life, (k) => {
+    o.children.forEach((c, i) => {
+      const up = Math.min(1, Math.max(0, k * 9 - i * 0.12));
+      c.scale.set(1, Math.max(0.01, 1 - (1 - up) ** 3), 1);
+    });
+    mat.opacity = Math.min(1, (1 - k) * 3.5);
+  });
+}
+/** A ball that flies and bursts. Gives how long it takes. */
+function hurl(
+  s: Stage,
+  from: Vector3,
+  to: Vector3,
+  color: string,
+  size: number,
+  time: number,
+  end: () => void,
+) {
+  const m = boil(color);
+  const o = new Mesh(new IcosahedronGeometry(1, 3), m);
+  const tail = new Mesh(new CylinderGeometry(0.75, 0.02, 4.2, 14, 1, true), ray(color));
+  tail.geometry.translate(0, -2.1, 0).rotateX(Math.PI);
+  const g = new Group().add(o, tail);
+  g.position.copy(from);
+  tail.quaternion.setFromUnitVectors(UP, from.clone().sub(to).normalize());
+  let done = false;
+  s.spawn(g, time, (k, dt) => {
+    g.position.lerpVectors(from, to, k);
+    g.scale.setScalar(size);
+    m.uniforms['t'].value += dt;
+    (tail.material as ShaderMaterial).uniforms['t'].value -= dt;
+    if (k < 1 || done) return;
+    done = true;
+    end();
+  });
+}
+/** Ball of fire that opens and burns out. */
+function blast(s: Stage, at: Vector3, color: string, size: number) {
+  const m = boil(color);
+  const o = new Mesh(new IcosahedronGeometry(1, 3), m);
+  o.position.copy(at);
+  s.spawn(o, 0.45, (k, dt) => {
+    o.scale.setScalar(size * (0.4 + (1 - (1 - k) ** 3) * 0.6));
+    m.uniforms['t'].value += dt * 1.6;
+    m.uniforms['o'].value = Math.min(1, (1 - k) * 2.2);
+  });
+  s.flash(at, color, size * 2);
+}
+/** Beam between two points that thins until it breaks. */
+function beam(s: Stage, from: Vector3, to: Vector3, color: string, width: number, life: number) {
+  const L = from.distanceTo(to);
+  const g = new CylinderGeometry(1, 1, L, 18, 1, true).translate(0, L / 2, 0);
+  const a = ray(color);
+  const b = s.glow('#ffffff');
+  const o = new Group().add(new Mesh(g, a), new Mesh(g, b));
+  o.children[1].scale.set(0.28, 1, 0.28);
+  o.position.copy(from);
+  o.quaternion.setFromUnitVectors(UP, to.clone().sub(from).normalize());
+  s.spawn(o, life, (k, dt) => {
+    const w = Math.max(0.01, width * Math.min(1, k * 9) * (1 - k ** 2));
+    o.scale.set(w, 1, w);
+    a.uniforms['t'].value += dt;
+    a.uniforms['o'].value = 1.2 * (1 - k);
+    b.opacity = (1 - k) * 0.35;
+  });
+}
+/** Ring that opens facing a direction. */
+function halo(
+  s: Stage,
+  at: Vector3,
+  to: Vector3,
+  color: string,
+  size: number,
+  life = 0.4,
+  shrink = false,
+) {
+  const m = s.glow(color);
+  const o = new Mesh(new RingGeometry(0.94, 1, 56), m);
+  o.position.copy(at);
+  o.lookAt(to);
+  s.spawn(o, life, (k) => {
+    o.scale.setScalar(size * (shrink ? 1 - k * 0.95 : 0.15 + (1 - (1 - k) ** 2)));
+    m.opacity = shrink ? k * 0.8 : (1 - k) ** 1.6;
+  });
+}
+/** Thin cut across everything. */
+function gash(s: Stage, at: Vector3, color: string, size: number, angle: number) {
+  const g = new PlaneGeometry(1, 1, 24, 1);
+  const p = g.attributes['position'];
+  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (1 - (p.getX(i) * 2) ** 2));
+  const [a, b] = [s.glow(color), s.glow('#ffffff')];
+  const o = new Group().add(new Mesh(g, a), new Mesh(g, b));
+  o.children[1].scale.y = 0.4;
+  o.position.copy(at).addScaledVector(s.camera.position.clone().sub(at).normalize(), 0.7);
+  o.lookAt(s.camera.position);
+  o.rotateZ(angle);
+  s.spawn(o, 0.42, (k) => {
+    o.scale.set(size * Math.min(1, k * 7), Math.max(0.001, 0.3 * (1 - k) ** 2), 1);
+    a.opacity = b.opacity = 1 - k * k;
+  });
+}
+/** Lights that climb in a spiral. */
+function motes(s: Stage, at: Vector3, color: string, n = 16, r = 0.7) {
+  const m = s.glow(color);
+  const o = new InstancedMesh(new OctahedronGeometry(0.05), m, n);
+  o.frustumCulled = false;
+  const t = new Matrix4();
+  s.spawn(o, 1.15, (k) => {
+    for (let i = 0; i < n; i++) {
+      const q = Math.max(0, Math.min(1, k * 1.5 - (i / n) * 0.5));
+      const a = i * 2.4 + q * 4;
+      const w = Math.sin(q * Math.PI) * 1.5 + 0.001;
+      t.makeScale(w, w * 1.8, w).setPosition(
+        at.x + Math.cos(a) * r * (1 - q * 0.4),
+        q * 2.3,
+        at.z + Math.sin(a) * r * (1 - q * 0.4),
+      );
+      o.setMatrixAt(i, t);
+    }
+    o.instanceMatrix.needsUpdate = true;
+  });
+}
+/** Bubble of six‑sided plates. */
+function dome(s: Stage, at: Vector3, color: string, size: number, life = 1.1) {
+  const m = new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+    uniforms: { c: { value: new Color(color) }, k: { value: 0 } },
+    vertexShader: `varying vec3 q,n,v; void main(){ q=position; vec4 m=modelViewMatrix*vec4(position,1.); n=normalize(normalMatrix*normal); v=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`,
+    fragmentShader: `uniform vec3 c; uniform float k; varying vec3 q,n,v;
+void main(){ vec2 p=vec2(atan(q.x,q.z)*3.2,q.y*3.6); vec2 r=vec2(1.,1.732);
+  vec2 a=mod(p,r)-r*.5,b=mod(p-r*.5,r)-r*.5; vec2 g=dot(a,a)<dot(b,b)?a:b; g=abs(g);
+  float e=max(dot(g,vec2(.5,.866)),g.x); float line=smoothstep(.4,.49,e);
+  float f=pow(1.-abs(dot(n,v)),2.); float up=smoothstep(q.y-.12,q.y+.12,k*5.-1.2);
+  float band=smoothstep(.2,0.,abs(q.y-(k*3.4-1.2)));
+  gl_FragColor=vec4(c*.9+band*.2,(line*.4+f*.4+.03+band*.2)*up*min(1.,(1.-k)*3.)); }`,
+  });
+  const o = new Mesh(new SphereGeometry(1, 32, 24), m);
+  o.position.set(at.x, 0.85, at.z);
+  o.scale.setScalar(size);
+  s.spawn(o, life, (k) => (m.uniforms['k'].value = k));
+}
+/** Column of turning wind. */
+function twister(s: Stage, at: Vector3, color: string, life: number) {
+  const o = new Group();
+  for (let i = 0; i < 9; i++) {
+    const m = new Mesh(
+      new TorusGeometry(0.3 + i * 0.11, 0.022 + (i % 3) * 0.012, 4, 30, 3.6 + (i % 2)),
+      s.glow(color, 0.4),
+    );
+    m.rotation.set(Math.PI / 2 + rand(0.3), 0, i);
+    m.position.y = 0.15 + i * 0.3;
+    o.add(m);
+  }
+  o.position.set(at.x, 0, at.z);
+  s.spawn(o, life, (k, dt) => {
+    o.children.forEach((c, i) => {
+      c.rotation.z += dt * (17 - i);
+      c.position.x = Math.sin(k * 14 + i * 0.5) * 0.12;
+      ((c as Mesh).material as MeshBasicMaterial).opacity = 0.42 * inOut(k, 0.12, 0.3);
+    });
+  });
+}
+/** Hole that swallows light until it bursts. */
+function hole(s: Stage, at: Vector3, color: string, size: number, life: number) {
+  const m = boil(color, true);
+  const o = new Group();
+  const ball = new Mesh(new SphereGeometry(0.55, 28, 20), m);
+  const disc = new Mesh(new RingGeometry(0.72, 1.25, 48, 1), s.glow(color));
+  const thin = new Mesh(new RingGeometry(1.34, 1.4, 48, 1), s.glow('#ffffff'));
+  disc.rotation.x = thin.rotation.x = 1.25;
+  o.add(ball, disc, thin);
+  o.position.copy(at).addScaledVector(s.camera.position.clone().sub(at).normalize(), 0.6);
+  let done = false;
+  s.spawn(o, life, (k, dt) => {
+    const w = k < 0.85 ? 1 - (1 - Math.min(1, k * 3.5)) ** 3 : Math.max(0.02, (1 - k) / 0.15);
+    o.scale.setScalar(size * w);
+    m.uniforms['t'].value += dt;
+    disc.scale.setScalar(1 + Math.sin(k * 40) * 0.05);
+    thin.scale.setScalar(1 + (1 - ((k * 4) % 1)) * 0.8);
+    (thin.material as MeshBasicMaterial).opacity = (k * 4) % 1;
+    if (k < 1 || done) return;
+    done = true;
+    s.flash(at, color, size * 2.6);
+    s.shockwave(at, color, size * 1.7);
+    s.burst(at, color, 46, 2.4);
+    s.shake = Math.max(s.shake, 0.9);
+  });
+}
+/** A spirit that leaves the ground and dives into the foe. */
+function wisp(s: Stage, from: Vector3, to: Vector3, color: string, time: number) {
+  const m = boil(color);
+  const o = new Mesh(new IcosahedronGeometry(1, 2), m);
+  const mid = from
+    .clone()
+    .lerp(to, 0.35)
+    .add(V(rand(1.2), 1.5, 0.3));
+  const [a, b] = [V(), V()];
+  s.spawn(o, time, (k, dt) => {
+    a.lerpVectors(from, mid, k);
+    b.lerpVectors(mid, to, k);
+    o.position.lerpVectors(a, b, k);
+    o.lookAt(b);
+    o.scale.set(0.13, 0.13, 0.4);
+    m.uniforms['t'].value += dt;
+    if (k >= 1) s.burst(to, color, 8, 1);
+  });
+}
+
+/* ---------- skills ---------- */
+export interface Cast {
+  skill: Skill;
+  kind: Spell;
+  big: boolean;
+  /** Chest of the caster and of the foe, and the ground under it. */
+  me: Vector3;
+  foe: Vector3;
+  base: Vector3;
+  /** Size of the foe against a person. */
+  size: number;
+  team: Vector3[];
+}
+/** Starts a skill. Its first blow lands 170 ms later; what comes back is called on each one. */
+export function castSpell(s: Stage, c: Cast): (i: number) => void {
+  const { kind, me, foe, base, size, big } = c;
+  const { color, hits } = c.skill;
+  const w = (big ? 1.25 : 1) * Math.min(1.2, size);
+  const last = (i: number) => i === hits - 1;
+  const span = 0.2 + hits * 0.09;
+  const off = (n: number) => foe.clone().add(V(rand(n), rand(n), 0.2));
+  if (big) {
+    decal(s, c.team[0], seal(), color, 4.2, 1.1, 2);
+    s.flash(me, color, 4);
+  }
+  switch (kind) {
+    case 'quake':
+      return () => {
+        decal(s, base, cracks(), color, 4.4 * w, 1.5);
+        fangs(s, base, color, 9, 1.15 * w, 1.05, false);
+        debris(s, V(base.x, 0.4, base.z), '#8d8298', 16, 1.25, 0.11);
+        debris(s, V(base.x, 0.4, base.z), color, 10, 1.4, 0.06, true);
+        s.shockwave(base, color, 1.7 * w);
+        s.shockwave(base, '#ffffff', 1.1 * w);
+        s.slash(foe, color, 1.9 * w, 1.6);
+        s.shake = Math.max(s.shake, big ? 1.3 : 0.9);
+      };
+    case 'blades':
+      return (i) => {
+        s.slash(off(0.9), color, w * (0.75 + Math.random() * 0.4), i * 2.1);
+        if (i % 2) gash(s, off(0.6), color, 2.6 * w, rand(3));
+        if (!last(i)) return;
+        s.slash(foe, color, 1.6 * w, 0.7);
+        s.slash(foe, color, 1.6 * w, 2.4);
+        s.burst(foe, color, 34, 2);
+        s.shake = Math.max(s.shake, 0.6);
+      };
+    case 'cut':
+      return (i) => {
+        gash(s, foe, color, 9 * w, hits > 1 ? -0.6 + i * 0.75 : -0.5);
+        setTimeout(() => {
+          s.slash(foe, color, 1.7 * w, i * 1.4);
+          s.burst(foe, color, 20, 1.8);
+          halo(s, foe, s.camera.position, color, 1.6 * w);
+        }, 130);
+        s.shake = Math.max(s.shake, 0.5);
+      };
+    case 'wave':
+      return () => {
+        const o = new Group();
+        const g = new RingGeometry(0.8, 1, 30, 1, 0.5, Math.PI - 1).rotateX(-Math.PI / 2);
+        o.add(new Mesh(g, s.glow(color)), new Mesh(g, s.glow('#ffffff', 0.8)));
+        o.children[1].scale.setScalar(0.94);
+        const from = me.clone();
+        o.position.copy(from);
+        o.lookAt(foe);
+        // The arc opens towards where it goes.
+        o.rotateY(Math.PI);
+        o.rotateZ(rand(1.6));
+        let done = false;
+        s.spawn(o, 0.2, (k) => {
+          o.position.lerpVectors(from, foe, k);
+          o.scale.setScalar(w * (0.6 + k * 1.1));
+          if (k < 1 || done) return;
+          done = true;
+          s.burst(foe, color, 22, 1.7);
+          halo(s, foe, s.camera.position, color, 1.7 * w);
+          s.shockwave(base, color, 1.1 * w);
+          s.shake = Math.max(s.shake, 0.5);
+        });
+      };
+    case 'ice': {
+      const o = new Mesh(facet(new OctahedronGeometry(1)), s.glow('#d8f6ff'));
+      s.spawn(o, 0.17, (k) => {
+        o.position.lerpVectors(me, foe, k);
+        o.lookAt(foe);
+        o.scale.set(0.1, 0.1, 0.62);
+      });
+      halo(s, me, foe, color, 0.9);
+      return () => {
+        fangs(s, base, color, 11, 1.3 * w, 1.25, true);
+        decal(s, base, cracks(), '#c9f3ff', 3.6 * w, 1.3);
+        debris(s, foe, '#bfeeff', 18, 1.1, 0.08, true);
+        s.burst(foe, '#e4faff', 30, 1.5);
+        s.shockwave(base, color, 1.4 * w);
+        s.shake = Math.max(s.shake, 0.5);
+      };
+    }
+    case 'meteor': {
+      const fall = (one: boolean) => {
+        const at = one ? foe : V(base.x + rand(1.5), 0.5 + rand(0.4), base.z + rand(0.8));
+        const r = (one ? 0.75 : 0.36) * w;
+        hurl(s, at.clone().add(V(-2.4 + rand(1), 6, 0.6)), at, color, r, one ? 0.24 : 0.17, () => {
+          blast(s, at, color, r * 1.55);
+          debris(s, at, color, one ? 22 : 7, one ? 1.4 : 0.9, 0.09, true);
+          s.shockwave(at, color, r * 2.6);
+          if (one) decal(s, base, cracks(), color, 4.4 * w, 1.6);
+          s.shake = Math.max(s.shake, one ? 1.2 : 0.4);
+        });
+      };
+      decal(s, base, seal(), color, 3.4 * w, span + 0.5, 3);
+      if (hits === 1) fall(true);
+      return () => hits > 1 && fall(false);
+    }
+    case 'void':
+      hole(s, foe, color, 0.95 * w, span + 0.4);
+      decal(s, base, seal(), color, 3.4 * w, span + 0.6, -4);
+      return () => {
+        halo(s, foe, s.camera.position, color, 2.6 * w, 0.3, true);
+        wisp(s, foe.clone().add(V(rand(4), rand(3), 0)), foe, color, 0.2);
+      };
+    case 'holy':
+      decal(s, base, seal(), color, 3.8 * w, span + 0.9, 1.5);
+      motes(s, base, color, 20, 1.1);
+      return (i) => {
+        const at = V(base.x + (hits > 1 ? rand(0.9) : 0), 0, base.z + rand(0.4));
+        beam(s, at, at.clone().add(V(0, 7, 0)), color, (last(i) ? 0.5 : 0.24) * w, 0.55);
+        s.burst(foe, color, 14, 1.5);
+        s.shockwave(at, color, (last(i) ? 1.5 : 0.8) * w);
+        if (last(i)) s.flash(foe, color, 2.4 * w);
+        s.shake = Math.max(s.shake, 0.4);
+      };
+    case 'ward':
+    case 'heal':
+      c.team.forEach((p, i) => {
+        decal(s, p, seal(), color, 2.5, 1.3, 1.5);
+        if (kind === 'ward' && !i) {
+          dome(s, p, color, 1.15);
+          s.shockwave(p, color, 1.6);
+        } else beam(s, V(p.x, 0, p.z), V(p.x, 4, p.z), color, 0.5, 0.8);
+        motes(s, p, color, kind === 'heal' ? 24 : 12);
+      });
+      return () => hits && s.burst(foe, color, 14, 1.3);
+    case 'arrows':
+      decal(s, base, seal(), color, 3 * w, span + 0.5, 2);
+      return (i) => {
+        const at = off(1.1);
+        s.bolt(at.clone().add(V(-1.6 + rand(1), 5, 0.6)), at, color, 2.1 * w, 0.11);
+        setTimeout(() => {
+          s.burst(at, color, 10, 1.3);
+          halo(s, at, s.camera.position, color, 0.6);
+        }, 110);
+        if (last(i)) s.shockwave(base, color, 1.5 * w);
+      };
+    case 'pierce':
+      for (let i = 0; i < 3; i++)
+        setTimeout(() => halo(s, me, foe, i % 2 ? '#ffffff' : color, 1.1 * w, 0.16, true), i * 45);
+      return () => {
+        const dir = foe.clone().sub(me).normalize();
+        beam(s, me, foe.clone().addScaledVector(dir, 7), color, (big ? 0.42 : 0.17) * w, 0.5);
+        [0.3, 0.6, 1].forEach((k, i) =>
+          halo(s, me.clone().lerp(foe, k), foe.clone().add(dir), color, (0.5 + i * 0.4) * w, 0.45),
+        );
+        s.burst(foe, color, 34, 2.2);
+        debris(s, foe, color, 14, 1.2, 0.07, true);
+        s.flash(foe, '#ffffff', 2.4 * w);
+        s.shake = Math.max(s.shake, big ? 1.3 : 0.7);
+      };
+    case 'wind':
+      twister(s, base, color, span + 0.5);
+      return (i) => {
+        s.bolt(me, off(0.9), '#ffffff', 1.5, 0.1);
+        s.slash(off(0.9), color, w * 0.8, i * 1.7);
+        if (last(i)) s.shockwave(base, color, 1.6 * w);
+      };
+    case 'souls':
+      decal(s, base, seal(), color, 3.6 * w, span + 0.8, -2);
+      return (i) => {
+        const a = i * 2.4;
+        wisp(s, V(base.x + Math.cos(a) * 1.7, 0, base.z + Math.sin(a) * 1.3), off(0.5), color, 0.3);
+        s.slash(off(0.7), color, w, i * 1.9);
+        if (last(i)) s.shockwave(base, color, 1.7 * w);
+      };
+    case 'breath':
+      halo(s, me, foe, color, 1.2);
+      return (i) => {
+        for (let q = 0; q < 2; q++) {
+          const at = off(0.7);
+          hurl(s, me.clone().add(V(rand(0.3), rand(0.3), 0)), at, color, 0.3 * w, 0.17, () =>
+            blast(s, at, color, 0.75 * w),
+          );
+        }
+        if (last(i)) decal(s, base, cracks(), color, 4 * w, 1.4);
+        s.shake = Math.max(s.shake, 0.4);
+      };
+  }
+}
+/** Builds the shaders out of sight, so the first skill does not stutter. */
+export function warmUp(s: Stage) {
+  const at = V(0, -60, 0);
+  const up = V(0, -58, 0);
+  hurl(s, at, up, '#000000', 0.01, 0.05, () => 0);
+  dome(s, at, '#000000', 0.01, 0.05);
+  hole(s, at, '#000000', 0.001, 0.02);
+  debris(s, at, '#000000', 1, 0, 0.001);
+  s.slash(at, '#000000', 0.01);
+  s.burst(at, '#000000', 1);
+}

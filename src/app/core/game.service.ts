@@ -568,16 +568,19 @@ export class GameService {
     const s = this.save();
     const r = RECIPES.find((x) => x.id === id);
     if (!s || !r || !canMake(s, r.needs)) return false;
-    const piece = id === 'pieza' || id === 'hoja';
+    const PIECES: Record<string, [Rank, Slot?]> = {
+      pieza: [2],
+      hoja: [3, 'arma'],
+      filo: [4, 'arma'],
+      coraza: [4, 'pecho'],
+    };
+    const piece = PIECES[id];
     if (piece && s.bag.length >= BAG_SIZE) return false;
     const mats = added(s.mats, r.needs, -1);
     const until = Date.now() + BREW;
     if (piece) {
       const rng = new Rng(randomSeed());
-      const item =
-        id === 'hoja'
-          ? rollItem(rng, s.level, s.hero.cls, 3, 'arma')
-          : rollItem(rng, s.level, s.hero.cls, 2);
+      const item = rollItem(rng, s.level, s.hero.cls, ...piece);
       this.patch((v) => ({
         mats,
         bag: [item, ...v.bag],
@@ -595,6 +598,8 @@ export class GameService {
       mats,
       ...(id === 'fundir' && { essence: v.essence + 6 }),
       ...(id === 'pocion' && { potions: v.potions + 1 }),
+      ...(id === 'guarda' && { brews: { ...v.brews, ward: until } }),
+      ...(id === 'hoguera' && { hp: 1 }),
       ...(id === 'furia' && { brews: { ...v.brews, atk: until } }),
       ...(id === 'piedra' && { brews: { ...v.brews, def: until } }),
       ...(id === 'asado' && feast(v, 1)),

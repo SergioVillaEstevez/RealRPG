@@ -1,5 +1,5 @@
 import { Component, computed, inject, input } from '@angular/core';
-import { canMake, MAT_IDS, MATS, Recipe, RECIPES } from '../core/craft';
+import { canMake, madeAt, MAT_IDS, MATS, Recipe } from '../core/craft';
 import { BAG_SIZE, GameService } from '../core/game.service';
 import { Icon } from './icon';
 
@@ -8,7 +8,7 @@ import { Icon } from './icon';
   selector: 'app-recipes',
   imports: [Icon],
   template: `
-    <h2 class="impact">Con tus materiales</h2>
+    <h2 class="impact">{{ shop() === 'campo' ? 'Hacer aquí mismo' : 'Con tus materiales' }}</h2>
     @for (r of list(); track r.id) {
       <div class="recipe" [class.can]="r.can">
         <app-icon [name]="r.icon" [size]="28" />
@@ -81,7 +81,7 @@ export class Recipes {
   private readonly game = inject(GameService);
   protected readonly list = computed(() => {
     const s = this.game.save()!;
-    return RECIPES.filter((r) => r.shop === this.shop()).map((r) => ({
+    return madeAt(this.shop()).map((r) => ({
       ...r,
       can: canMake(s, r.needs),
       bill: MAT_IDS.filter((m) => r.needs[m]).map((id) => ({

@@ -18,11 +18,13 @@ import { bound, buildMount } from '../art/bound';
 import { TONE } from '../art/kit';
 import { buildMonster } from '../art/monsters';
 import { chartOf, label, RealmWorld, SYMBOLS } from '../art/realm-world';
+import { debris } from '../art/spells';
 import { Stage } from '../art/stage';
+import { buildTool, edgeTrail, Tool } from '../art/tools';
 import { CLASSES, RAID_LEVEL, RANK_COLORS, RANKS } from '../core/data';
 import { canEnter, DUNGEONS } from '../core/dungeon';
 import { GameService } from '../core/game.service';
-import { gathered, MATS } from '../core/craft';
+import { felled, gathered, MATS } from '../core/craft';
 import { Loot, MatId, Rank } from '../core/models';
 import { mountOf } from '../core/mounts';
 import { hourAt, isNight, WEATHER, weatherAt } from '../core/sky';
@@ -45,11 +47,15 @@ import {
   Cache,
   caches,
   doorOf,
+  GONE,
   heightAt,
   House,
   pages,
   plaza,
+  Prop,
+  propsNear,
   regionAt,
+  REGROW,
   REGIONS,
   Rift,
   rifts,
@@ -62,6 +68,7 @@ import {
   Source,
   sources,
   stonesOf,
+  stuffOf,
   SPAN,
   TOWNS,
   townAt,
@@ -106,6 +113,7 @@ interface Person extends At {
 }
 type Act =
   | { kind: 'fuente'; source: Source }
+  | { kind: 'talar'; prop: Prop }
   | { kind: 'pagina'; page: number }
   | { kind: 'mirador' | 'tablilla' | 'cueva'; site: Site }
   | { kind: 'piedra'; site: Site; stone: number }
@@ -518,6 +526,7 @@ export class Realm implements AfterViewInit, OnDestroy {
     this.hero = buildHunter(save.hero, save.equip);
     this.hero.root.add(shadow(1.5));
     s.scene.add(this.hero.root);
+    this.edge();
     chart ??= chartOf(CHART);
     this.pose(1);
     s.onFrame = (dt) => this.frame(dt);
@@ -786,6 +795,15 @@ export class Realm implements AfterViewInit, OnDestroy {
     const open = rifts(now).filter((r) => !this.used(r.key));
     this.open.set(open);
     this.world.setRifts(open);
+    // What was cut down stays down until its time comes.
+    const down = Object.keys(this.game.save()!.used).filter(
+      (k) => k.startsWith('pr:') && this.used(k),
+    );
+    if (down.length !== GONE.size || down.some((k) => !GONE.has(k))) {
+      GONE.clear();
+      down.forEach((k) => GONE.add(k));
+      this.world.replant();
+    }
     this.near = sources(this.at, 58, now).filter((s) => !this.used(s.key));
     this.world.setLitter(
       this.near,
@@ -852,7 +870,7 @@ export class Realm implements AfterViewInit, OnDestroy {
       p.sign = { kind, s };
     }
   }
-  private brewed(id: 'atk' | 'def', name: string) {
+  private brewed(id: 'atk' | 'def' | 'ward', name: string) {
     const left = (this.game.save()!.brews?.[id] ?? 0) - Date.now();
     return left > 0 ? `. ${name} ${Math.ceil(left / 60_000)}\u00a0min` : '';
   }
@@ -867,7 +885,8 @@ export class Realm implements AfterViewInit, OnDestroy {
       text:
         (k > 0.3 ? `${part}, ${WEATHER[kind].toLowerCase()}` : part) +
         this.brewed('atk', 'Furia') +
-        this.brewed('def', 'Piedra'),
+        this.brewed('def', 'Piedra') +
+        this.brewed('ward', 'Escudo'),
     });
     if (dark === this.dark) return;
     this.dark = dark;
@@ -1035,13 +1054,15 @@ export class Realm implements AfterViewInit, OnDestroy {
               ? a.who.name
               : a.kind === 'fuente'
                 ? a.source.key
-                : a.kind === 'pagina'
-                  ? a.page
-                  : 'site' in a
-                    ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
-                    : a.kind === 'tienda'
-                      ? a.house.kind
-                      : '');
+                : a.kind === 'talar'
+                  ? a.prop.key
+                  : a.kind === 'pagina'
+                    ? a.page
+                    : 'site' in a
+                      ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
+                      : a.kind === 'tienda'
+                        ? a.house.kind
+                        : '');
     if (id(this.act()) !== id(act)) this.act.set(act);
     this.prey.set(!!this.target());
 
@@ -1107,7 +1128,13 @@ export class Realm implements AfterViewInit, OnDestroy {
     const source = this.near
       .filter((s) => !this.used(s.key) && by(s, s.kind === 'pesca' ? 5.6 : 1.8))
       .sort((a, b) => this.gap(a) - this.gap(b))[0];
-    return source ? { kind: 'fuente', source } : null;
+    if (source) return { kind: 'fuente', source };
+    // A monster at hand matters more than a tree.
+    if (this.target()) return null;
+    const prop = propsNear(this.at, 3)
+      .filter((p) => p.r && !GONE.has(p.key) && by(p, p.r + 1.05))
+      .sort((a, b) => this.gap(a) - a.r - this.gap(b) + b.r)[0];
+    return prop ? { kind: 'talar', prop } : null;
   }
   /** The step of the tale, and the way to it when there is a place to go. */
   private track() {
@@ -1211,9 +1238,13 @@ export class Realm implements AfterViewInit, OnDestroy {
       case 'fuente':
         return a.source.kind === 'pesca'
           ? { icon: 'fish', label: 'Pescar' }
-          : a.source.kind === 'veta'
+          : a.source.kind === 'veta' || a.source.kind === 'diamante'
             ? { icon: 'ore', label: 'Picar' }
             : { icon: 'leaf', label: 'Coger' };
+      case 'talar':
+        return stuffOf(a.prop) === 'madera'
+          ? { icon: 'log', label: 'Talar' }
+          : { icon: 'rock', label: 'Picar' };
       case 'pagina':
         return { icon: 'scroll', label: 'Leer' };
       case 'tablilla':
@@ -1233,6 +1264,9 @@ export class Realm implements AfterViewInit, OnDestroy {
     switch (a.kind) {
       case 'fuente':
         this.collect(a.source);
+        break;
+      case 'talar':
+        this.chop(a.prop);
         break;
       case 'pagina':
         this.read(a.page);
@@ -1288,18 +1322,27 @@ export class Realm implements AfterViewInit, OnDestroy {
       }
       case 'cofre': {
         const { chest: c } = a;
-        const save = this.game.save()!;
-        const loot = chestLoot(c.seed, c.rank, save.level, save.hero.cls, 'calma');
-        this.game.use(c.key, c.until);
-        this.game.openedChest();
-        const overflow = this.game.collect(loot);
-        const at = new Vector3(c.x, heightAt(c.x, c.z) + 0.6, c.z);
-        this.stage.burst(at, '#ffd257', 30, 1.2);
-        this.act.set(null);
+        this.face = Math.atan2(c.x - this.at.x, c.z - this.at.z);
         this.caught = true;
-        this.later(700, () => {
-          this.caught = false;
-          this.found.set({ title: 'Cofre abierto', loot, overflow });
+        this.act.set(null);
+        this.arm(null);
+        this.hero.play('open');
+        // The lid gives way to the hands.
+        this.later(430, () => {
+          const save = this.game.save()!;
+          const loot = chestLoot(c.seed, c.rank, save.level, save.hero.cls, 'calma');
+          this.game.use(c.key, c.until);
+          this.game.openedChest();
+          const overflow = this.game.collect(loot);
+          const at = this.spot3(c);
+          this.stage.burst(at, '#ffd257', 34, 1.4);
+          this.stage.flash(at, '#ffe7a0', 2.4);
+          debris(this.stage, at, '#ffd257', 14, 0.9, 0.05, true);
+          this.later(850, () => {
+            this.caught = false;
+            this.arm();
+            this.found.set({ title: 'Cofre abierto', loot, overflow });
+          });
         });
       }
     }
@@ -1324,16 +1367,85 @@ export class Realm implements AfterViewInit, OnDestroy {
       this.line.set({ source: s, at: 0, zone: 50, wide: 26, hits: 0, word: 'Espera…' });
       return;
     }
+    const hard = s.kind === 'veta' || s.kind === 'diamante';
+    const c = MATS[Object.keys(gathered(s, false, false))[0] as MatId].color;
+    if (hard) {
+      this.toil(s, 'pico', s.kind === 'diamante' ? 4 : 3, c, () => this.reap(s, 1));
+      return;
+    }
     this.caught = true;
-    this.hero.play(s.kind === 'veta' ? 'attack' : 'cast');
-    this.later(s.kind === 'veta' ? 260 : 420, () => {
-      const c =
-        s.kind === 'veta' ? (s.rare ? '#7fdcff' : '#ffb070') : s.rare ? '#c9a2ff' : '#a8f07a';
+    this.arm(null);
+    this.hero.play('pick');
+    this.later(470, () => {
       this.stage.burst(this.spot3(s), c, 22, 1);
-      if (s.kind === 'veta') this.stage.shake = 0.4;
+      debris(this.stage, this.spot3(s), c, 10, 0.7, 0.05);
       this.reap(s, 1);
     });
-    this.later(620, () => (this.caught = false));
+    this.later(900, () => {
+      this.caught = false;
+      this.arm();
+    });
+  }
+  private tools: Partial<Record<Tool, Rig>> = {};
+  /** Puts a tool in the hand, or nothing at all. Without telling, the weapon goes back. */
+  private arm(tool?: Tool | null) {
+    const b = this.hero.rig.bones;
+    b['armsR'].visible = b['armsL'].visible = b['shield'].visible = tool === undefined;
+    for (const t of Object.values(this.tools)) t.root.visible = false;
+    if (!tool) return;
+    const t = (this.tools[tool] ??= buildTool(tool));
+    b['handR'].add(t.root);
+    t.root.visible = true;
+  }
+  /** Several blows on something that stands, and the prize with the last. */
+  private toil(p: Prop | Source, tool: Tool, blows: number, color: string, end: () => void) {
+    this.face = Math.atan2(p.x - this.at.x, p.z - this.at.z);
+    this.caught = true;
+    this.act.set(null);
+    this.arm(tool);
+    this.world.lift(p);
+    const wood = tool === 'hacha';
+    const near = Math.min(0.6, this.gap(p) * 0.4);
+    const at = this.spot3(
+      { x: p.x - Math.sin(this.face) * near, z: p.z - Math.cos(this.face) * near },
+      wood ? 1.1 : 0.75,
+    );
+    const EVERY = 500;
+    for (let i = 0; i < blows; i++) {
+      this.later(i * EVERY, () => this.hero.play(wood ? 'chop' : 'mine'));
+      this.later(i * EVERY + 300, () => {
+        this.world.knock(p.key, this.face);
+        debris(this.stage, at, color, 9, 0.85, 0.06);
+        this.stage.burst(at, wood ? '#ffd9a0' : '#ffffff', 10, 0.8);
+        if (!wood) this.stage.flash(at, '#fff2c0', 0.9);
+        this.stage.shake = Math.max(this.stage.shake, 0.22);
+        navigator.vibrate?.(18);
+        if (i < blows - 1) return;
+        end();
+        this.world.fell(p.key, this.face);
+        debris(this.stage, at, color, 18, 1.2, 0.09);
+        if (wood)
+          // The crown reaches the ground.
+          this.later(860, () => {
+            const d = { x: p.x + Math.sin(this.face) * 2.6, z: p.z + Math.cos(this.face) * 2.6 };
+            debris(this.stage, this.spot3(d, 0.4), '#9ad85e', 16, 0.9, 0.08);
+            this.stage.shake = Math.max(this.stage.shake, 0.35);
+          });
+      });
+    }
+    this.later(blows * EVERY + 120, () => {
+      this.caught = false;
+      this.arm();
+    });
+  }
+  private chop(p: Prop) {
+    const wood = stuffOf(p) === 'madera';
+    this.toil(p, wood ? 'hacha' : 'pico', 3, wood ? '#c98a52' : '#aab2c8', () => {
+      const got = felled(p, randomSeed());
+      this.game.use(p.key, Date.now() + REGROW);
+      GONE.add(p.key);
+      this.bring(got);
+    });
   }
   private reap(s: Source, skill: number) {
     const rain = weatherAt(s.rank, Date.now()).kind === 'lluvia';
@@ -1341,15 +1453,17 @@ export class Realm implements AfterViewInit, OnDestroy {
     this.game.use(s.key, s.until);
     this.act.set(null);
     this.near = this.near.filter((x) => x.key !== s.key);
-    const [first] = Object.keys(got) as MatId[];
+    this.bring(got);
+    this.slow = 9;
+  }
+  private bring(got: Partial<Record<MatId, number>>) {
+    const list = Object.entries(got) as [MatId, number][];
+    // The best of the lot gives the colour.
     this.game.notify(
-      (Object.entries(got) as [MatId, number][])
-        .map(([m, n]) => `${MATS[m].name} ×${n}`)
-        .join(', '),
-      MATS[first].color,
+      list.map(([m, n]) => `${MATS[m].name} ×${n}`).join(', '),
+      MATS[list[list.length - 1][0]].color,
     );
     this.game.gather(got);
-    this.slow = 9;
   }
   /** Moves the cork from side to side. */
   private fish(dt: number) {
@@ -1479,6 +1593,8 @@ export class Realm implements AfterViewInit, OnDestroy {
       this.hero = buildHunter(hero, equip);
       this.hero.root.add(shadow(1.5));
       this.stage.scene.add(this.hero.root);
+      this.edge();
+      this.tools = {};
       old.dispose();
     }
     if (this.mounted() && this.mount?.id !== mountOf(this.game.save()!).id) {
@@ -1491,6 +1607,12 @@ export class Realm implements AfterViewInit, OnDestroy {
     this.stage.paused = false;
   }
   private worn = this.game.save()?.equip;
+  private unedge?: () => void;
+  private edge() {
+    this.unedge?.();
+    const { cls, look } = this.game.save()!.hero;
+    this.unedge = edgeTrail(this.stage, this.hero, cls, look.aura);
+  }
   protected allowed(r: Rift) {
     return canEnter(r.rank, this.game.save()!.level);
   }

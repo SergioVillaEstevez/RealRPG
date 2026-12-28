@@ -1,13 +1,31 @@
 import { Group } from 'three';
 import { Rig, V3 } from './kit';
 
-export type Anim = 'attack' | 'cast' | 'shoot' | 'dodge' | 'hurt' | 'windup' | 'strike' | 'roar';
+export type Anim =
+  | 'attack'
+  | 'cast'
+  | 'shoot'
+  | 'dodge'
+  | 'hurt'
+  | 'windup'
+  | 'strike'
+  | 'roar'
+  | 'slam'
+  | 'spin'
+  | 'thrust'
+  | 'guard'
+  | 'chop'
+  | 'mine'
+  | 'pick'
+  | 'open';
 /** Bone rotations; `at` moves the whole body. Bones not named go back to rest. */
 export type Pose = Record<string, V3>;
 export interface Clip {
   /** [duration, pose, snappiness] */
   keys: [number, Pose, number?][];
 }
+/** Several clips are the steps of a combo. */
+export type Clips = Partial<Record<Anim, Clip | Clip[]>>;
 
 /** Turns towards an angle by the short way. */
 export function turn(from: number, to: number, k: number) {
@@ -25,6 +43,10 @@ export class Actor {
   riding = false;
   dead = false;
   private clip: Clip | null = null;
+  /** In the middle of a blow. */
+  swinging = false;
+  private combo = 0;
+  private since = 9;
   private t = 0;
   private time = Math.random() * 10;
   private flash = 0;
@@ -36,7 +58,7 @@ export class Actor {
     readonly rig: Rig,
     readonly height: number,
     private readonly idle: Pose,
-    private readonly clips: Partial<Record<Anim, Clip>>,
+    private readonly clips: Clips,
     private readonly motion: (a: Actor, time: number, pose: Pose) => void,
   ) {
     this.root = rig.root;
@@ -53,8 +75,13 @@ export class Actor {
   play(a: Anim) {
     const c = this.clips[a] ?? this.clips.attack;
     if (this.dead || !c) return;
-    this.clip = c;
+    if (Array.isArray(c)) {
+      this.combo = this.since < 1.1 ? (this.combo + 1) % c.length : 0;
+      this.since = 0;
+      this.clip = c[this.combo];
+    } else this.clip = c;
     this.t = 0;
+    this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
   }
   hit() {
     // Fast combos would otherwise keep the target solid white.
@@ -62,11 +89,13 @@ export class Actor {
   }
   die() {
     this.dead = true;
+    this.swinging = false;
     this.clip = null;
   }
 
   update(dt: number) {
     this.time += dt;
+    this.since += dt;
     const u = this.rig.skin.u;
     u.uTime.value = this.time;
     u.uWind.value += (this.walking * 0.7 - u.uWind.value) * Math.min(1, dt * 4);
@@ -86,7 +115,13 @@ export class Actor {
       if (key) {
         pose = { ...pose, ...key[1] };
         speed = key[2] ?? 18;
-      } else this.clip = null;
+      } else {
+        this.clip = null;
+        this.swinging = false;
+        // A full turn ends where it began, instead of unwinding.
+        const r = this.rig.bones['body']?.rotation;
+        if (r) r.y = Math.atan2(Math.sin(r.y), Math.cos(r.y));
+      }
     }
     if (!this.clip && !this.dead) this.motion(this, this.time, pose);
     if (this.dead) {

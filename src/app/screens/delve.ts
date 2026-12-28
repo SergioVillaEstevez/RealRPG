@@ -14,7 +14,9 @@ import { Actor, turn } from '../art/actor';
 import { alarm, DungeonWorld, shadow, THEMES } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
+import { debris } from '../art/spells';
 import { Stage } from '../art/stage';
+import { edgeTrail } from '../art/tools';
 import { CLASSES, MONSTERS, RANK_COLORS, RANKS } from '../core/data';
 import {
   bossPack,
@@ -241,6 +243,7 @@ export class Delve implements AfterViewInit, OnDestroy {
     this.hero = buildHunter(save.hero, save.equip);
     this.hero.root.add(shadow(1.5));
     s.scene.add(this.hero.root);
+    edgeTrail(s, this.hero, save.hero.cls, save.hero.look.aura);
     this.groups = this.map.packs
       .map((p, i): Group => {
         return {
@@ -502,15 +505,24 @@ export class Delve implements AfterViewInit, OnDestroy {
         if (!got) return;
         this.release();
         this.face = Math.atan2(c.x - this.at.x, c.z - this.at.z);
-        this.world.setChest(a.i, true);
-        const at = new Vector3(c.x, 0.6, c.z);
-        s.burst(at, '#ffd257', 30, 1.2);
-        s.pillar(at, '#ffd257', 0.8);
         this.act.set(null);
-        // The lid opens before the window covers it.
         this.caught = true;
-        this.later(750, () => {
+        const arms = this.hero.rig.bones;
+        const bare = (yes: boolean) =>
+          ['armsR', 'armsL', 'shield'].forEach((b) => (arms[b].visible = !yes));
+        bare(true);
+        this.hero.play('open');
+        this.later(430, () => {
+          this.world.setChest(a.i, true);
+          const at = new Vector3(c.x, 0.6, c.z);
+          s.burst(at, '#ffd257', 34, 1.4);
+          s.pillar(at, '#ffd257', 0.8);
+          debris(s, at, '#ffd257', 14, 0.9, 0.05, true);
+        });
+        // The lid opens before the window covers it.
+        this.later(1250, () => {
           this.caught = false;
+          bare(false);
           this.found.set({ ...got, key: c.kind === 'llave' });
         });
         break;

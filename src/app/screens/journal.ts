@@ -14,11 +14,12 @@ import {
   taleOf,
 } from '../core/tales';
 import { Icon } from '../ui/icon';
+import { Recipes } from '../ui/recipes';
 
 /** Tale, errands, materials and the pages found. */
 @Component({
   selector: 'app-journal',
-  imports: [Icon],
+  imports: [Recipes, Icon],
   template: `
     @if (game.save(); as s) {
       <div class="page">
@@ -78,9 +79,12 @@ import { Icon } from '../ui/icon';
             }
           </div>
           <p class="small">
-            Con ellos se fabrica en la herrería, la alquimista y la taberna de cualquier ciudad.
+            Tala árboles, pica rocas y coge plantas. En la herrería, la alquimista y la taberna se
+            fabrica mucho más.
           </p>
         </section>
+
+        <app-recipes shop="campo" />
 
         <section>
           <h2 class="impact">Páginas sueltas</h2>

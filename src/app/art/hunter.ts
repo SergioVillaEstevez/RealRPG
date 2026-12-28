@@ -1,5 +1,5 @@
 import { ClassId, Hero, Item, Slot } from '../core/models';
-import { Actor, Anim, Clip, Pose } from './actor';
+import { Actor, Clip, Clips, Pose } from './actor';
 import { addWeapon, GEAR_SLOTS, paletteOf } from './gear';
 import { CUTS } from './hair';
 import { mix } from './ink';
@@ -407,8 +407,547 @@ const shoot: Clip = {
     ],
   ],
 };
-export const HUMAN_CLIPS: Partial<Record<Anim, Clip>> = {
-  attack: swing,
+/** Down from the shoulder, back across, and both hands from above. */
+const combo: Clip[] = [
+  {
+    keys: [
+      [
+        0.08,
+        {
+          torso: [-0.12, -0.62, 0.06],
+          head: [0, 0.5, 0],
+          armR: [-2.5, 0, -0.6],
+          foreR: [-0.9, 0, 0],
+          handR: [1.5, 0, 0],
+          armL: [-0.7, 0, 0.35],
+          foreL: [-0.7, 0, 0],
+          thighL: [-0.45, 0, 0.1],
+          shinL: [0.35, 0, 0],
+          thighR: [0.4, 0, -0.12],
+          shinR: [0.35, 0, 0],
+          at: [0, -0.04, 0.02],
+        },
+        32,
+      ],
+      [
+        0.1,
+        {
+          torso: [0.4, 0.62, -0.08],
+          head: [-0.25, -0.45, 0],
+          armR: [-1.0, 0, 0.45],
+          foreR: [-0.1, 0, 0],
+          handR: [1.75, 0, 0],
+          armL: [0.7, 0, 0.6],
+          foreL: [-0.6, 0, 0],
+          thighL: [-0.85, 0, 0.1],
+          shinL: [0.7, 0, 0],
+          thighR: [0.62, 0, -0.1],
+          shinR: [0.25, 0, 0],
+          at: [0, -0.14, 0.4],
+        },
+        34,
+      ],
+      [
+        0.16,
+        {
+          torso: [0.42, 0.78, -0.08],
+          head: [-0.25, -0.55, 0],
+          armR: [-0.35, 0, 0.62],
+          foreR: [-0.25, 0, 0],
+          handR: [2.1, 0, 0],
+          armL: [0.6, 0, 0.6],
+          foreL: [-0.6, 0, 0],
+          thighL: [-0.85, 0, 0.1],
+          shinL: [0.75, 0, 0],
+          thighR: [0.62, 0, -0.1],
+          shinR: [0.3, 0, 0],
+          at: [0, -0.15, 0.42],
+        },
+        16,
+      ],
+    ],
+  },
+  {
+    keys: [
+      [
+        0.07,
+        {
+          torso: [0.16, 0.95, 0],
+          head: [-0.05, -0.75, 0],
+          armR: [-1.15, 0, 0.75],
+          foreR: [-1.1, 0, 0],
+          handR: [2.5, 0, 0.3],
+          armL: [0.3, 0, 0.5],
+          thighL: [-0.6, 0, 0.1],
+          shinL: [0.6, 0, 0],
+          thighR: [0.45, 0, -0.1],
+          shinR: [0.4, 0, 0],
+          at: [0, -0.12, 0.25],
+        },
+        32,
+      ],
+      [
+        0.1,
+        {
+          torso: [0.12, -0.6, 0.05],
+          head: [-0.05, 0.5, 0],
+          armR: [-1.45, 0, -0.75],
+          foreR: [-0.05, 0, 0],
+          handR: [2.8, 0, -0.35],
+          armL: [0.45, 0, 0.8],
+          foreL: [-0.4, 0, 0],
+          thighL: [0.4, 0, 0.12],
+          shinL: [0.35, 0, 0],
+          thighR: [-0.75, 0, -0.1],
+          shinR: [0.65, 0, 0],
+          at: [0, -0.1, 0.42],
+        },
+        34,
+      ],
+      [
+        0.16,
+        {
+          torso: [0.1, -0.95, 0.05],
+          head: [-0.05, 0.75, 0],
+          armR: [-1.05, 0, -1.25],
+          foreR: [-0.2, 0, 0],
+          handR: [2.9, 0, -0.5],
+          armL: [0.45, 0, 0.8],
+          foreL: [-0.4, 0, 0],
+          thighL: [0.4, 0, 0.12],
+          shinL: [0.35, 0, 0],
+          thighR: [-0.75, 0, -0.1],
+          shinR: [0.7, 0, 0],
+          at: [0, -0.1, 0.42],
+        },
+        16,
+      ],
+    ],
+  },
+  {
+    keys: [
+      [
+        0.1,
+        {
+          torso: [-0.32, -0.1, 0],
+          head: [0.1, 0, 0],
+          armR: [-2.85, 0, 0.05],
+          foreR: [-0.7, 0, 0],
+          handR: [1.2, 0, 0],
+          armL: [-2.7, 0, -0.1],
+          foreL: [-0.8, 0, 0],
+          thighL: [-0.95, 0, 0.08],
+          shinL: [1.35, 0, 0],
+          thighR: [-0.1, 0, -0.1],
+          shinR: [1.0, 0, 0],
+          at: [0, 0.3, 0.12],
+        },
+        26,
+      ],
+      [
+        0.1,
+        {
+          torso: [0.62, 0.05, 0],
+          head: [-0.4, 0, 0],
+          armR: [-1.0, 0, 0.12],
+          foreR: [-0.05, 0, 0],
+          handR: [1.75, 0, 0],
+          armL: [-0.95, 0, -0.15],
+          foreL: [-0.3, 0, 0],
+          thighL: [-1.05, 0, 0.1],
+          shinL: [1.0, 0, 0],
+          thighR: [0.55, 0, -0.1],
+          shinR: [0.6, 0, 0],
+          at: [0, -0.24, 0.5],
+        },
+        34,
+      ],
+      [
+        0.2,
+        {
+          torso: [0.7, 0.05, 0],
+          head: [-0.45, 0, 0],
+          armR: [-0.7, 0, 0.12],
+          foreR: [-0.1, 0, 0],
+          handR: [1.9, 0, 0],
+          armL: [-0.65, 0, -0.15],
+          foreL: [-0.35, 0, 0],
+          thighL: [-1.05, 0, 0.1],
+          shinL: [1.05, 0, 0],
+          thighR: [0.55, 0, -0.1],
+          shinR: [0.65, 0, 0],
+          at: [0, -0.26, 0.5],
+        },
+        14,
+      ],
+    ],
+  },
+];
+/** Sword up, a leap, and the ground breaks. */
+const slam: Clip = {
+  keys: [
+    [
+      0.17,
+      {
+        torso: [-0.42, -0.15, 0],
+        head: [0.15, 0.1, 0],
+        armR: [-3.0, 0, 0.05],
+        foreR: [-0.9, 0, 0],
+        handR: [1.0, 0, 0],
+        armL: [-2.9, 0, -0.1],
+        foreL: [-0.9, 0, 0],
+        thighL: [-1.2, 0, 0.1],
+        shinL: [1.6, 0, 0],
+        thighR: [-0.3, 0, -0.1],
+        shinR: [1.3, 0, 0],
+        at: [0, 0.62, 0.1],
+      },
+      20,
+    ],
+    [0.12, combo[2].keys[1][1], 40],
+    [0.34, combo[2].keys[2][1], 14],
+  ],
+};
+/** A whole turn with the arm out. */
+const spin: Clip = {
+  keys: [0, 1, 2, 3, 4, 5].map((i) => [
+    0.075,
+    {
+      body: [0.05, (i + 1) * (Math.PI / 3) * 2, 0],
+      torso: [0.15, -0.3, 0],
+      armR: [-1.3, 0, -1.05],
+      foreR: [-0.05, 0, 0],
+      handR: [2.9, 0, -0.2],
+      armL: [-0.4, 0, 1.2],
+      thighL: [-0.5, 0, 0.25],
+      shinL: [0.6, 0, 0],
+      thighR: [0.25, 0, -0.25],
+      shinR: [0.5, 0, 0],
+      at: [0, -0.1 + (i % 2) * 0.05, 0.25],
+    } as Pose,
+    30,
+  ]),
+};
+/** Low and straight to the point. */
+const thrust: Clip = {
+  keys: [
+    [
+      0.13,
+      {
+        torso: [0.3, -0.85, 0],
+        head: [-0.2, 0.75, 0],
+        armR: [0.55, 0, -0.35],
+        foreR: [-1.7, 0, 0],
+        handR: [1.6, 0, 0],
+        armL: [-1.2, 0, 0.1],
+        foreL: [-0.3, 0, 0],
+        thighL: [-0.7, 0, 0.1],
+        shinL: [1.0, 0, 0],
+        thighR: [0.35, 0, -0.1],
+        shinR: [0.75, 0, 0],
+        at: [0, -0.24, -0.12],
+      },
+      24,
+    ],
+    [
+      0.1,
+      {
+        torso: [0.45, 0.6, 0],
+        head: [-0.35, -0.5, 0],
+        armR: [-1.5, 0, 0.12],
+        foreR: [0, 0, 0],
+        handR: [3.0, 0, 0],
+        armL: [0.8, 0, 0.7],
+        foreL: [-0.2, 0, 0],
+        thighL: [-1.15, 0, 0.1],
+        shinL: [0.9, 0, 0],
+        thighR: [0.85, 0, -0.1],
+        shinR: [0.15, 0, 0],
+        at: [0, -0.26, 0.65],
+      },
+      42,
+    ],
+    [
+      0.2,
+      {
+        torso: [0.45, 0.6, 0],
+        head: [-0.35, -0.5, 0],
+        armR: [-1.45, 0, 0.12],
+        foreR: [0, 0, 0],
+        handR: [3.0, 0, 0],
+        armL: [0.8, 0, 0.7],
+        foreL: [-0.2, 0, 0],
+        thighL: [-1.15, 0, 0.1],
+        shinL: [0.95, 0, 0],
+        thighR: [0.85, 0, -0.1],
+        shinR: [0.2, 0, 0],
+        at: [0, -0.27, 0.62],
+      },
+      14,
+    ],
+  ],
+};
+/** Both arms open and a shout. */
+const guard: Clip = {
+  keys: [
+    [
+      0.16,
+      {
+        torso: [0.35, 0, 0],
+        head: [0.25, 0, 0],
+        armR: [-0.9, 0, 0.35],
+        foreR: [-1.7, 0, 0],
+        armL: [-0.9, 0, -0.35],
+        foreL: [-1.7, 0, 0],
+        thighL: [-0.6, 0, 0.12],
+        shinL: [0.9, 0, 0],
+        thighR: [-0.1, 0, -0.14],
+        shinR: [0.6, 0, 0],
+        at: [0, -0.16, 0],
+      },
+      20,
+    ],
+    [
+      0.42,
+      {
+        torso: [-0.25, 0, 0],
+        head: [-0.3, 0, 0],
+        armR: [-0.35, 0, -1.25],
+        foreR: [-0.55, 0, 0],
+        armL: [-0.35, 0, 1.25],
+        foreL: [-0.55, 0, 0],
+        thighL: [-0.15, 0.1, 0.22],
+        shinL: [0.15, 0, 0],
+        thighR: [0.05, -0.1, -0.22],
+        shinR: [0.1, 0, 0],
+        at: [0, 0.02, 0],
+      },
+      26,
+    ],
+  ],
+};
+/** Sideways at a trunk, with the weight behind it. */
+const chop: Clip = {
+  keys: [
+    [
+      0.24,
+      {
+        torso: [0.02, -0.95, 0.1],
+        head: [0, 0.75, 0],
+        armR: [-1.5, 0, -1.0],
+        foreR: [-0.75, 0, 0],
+        handR: [1.4, 0, -0.35],
+        armL: [-1.35, 0, -0.55],
+        foreL: [-0.5, 0, 0],
+        thighL: [-0.25, 0.1, 0.16],
+        shinL: [0.25, 0, 0],
+        thighR: [0.12, -0.2, -0.22],
+        shinR: [0.35, 0, 0],
+        at: [-0.05, -0.05, -0.06],
+      },
+      13,
+    ],
+    [
+      0.09,
+      {
+        torso: [0.24, 0.45, -0.06],
+        head: [-0.1, -0.35, 0],
+        armR: [-1.3, 0, 0.25],
+        foreR: [-0.2, 0, 0],
+        handR: [2.45, 0, 0.1],
+        armL: [-1.15, 0, 0.05],
+        foreL: [-0.75, 0, 0],
+        thighL: [-0.55, 0.1, 0.16],
+        shinL: [0.55, 0, 0],
+        thighR: [0.4, -0.2, -0.2],
+        shinR: [0.25, 0, 0],
+        at: [0.04, -0.09, 0.14],
+      },
+      40,
+    ],
+    [
+      0.13,
+      {
+        torso: [0.2, 0.36, -0.06],
+        head: [-0.1, -0.3, 0],
+        armR: [-1.28, 0, 0.16],
+        foreR: [-0.28, 0, 0],
+        handR: [2.45, 0, 0.1],
+        armL: [-1.15, 0, 0.05],
+        foreL: [-0.8, 0, 0],
+        thighL: [-0.55, 0.1, 0.16],
+        shinL: [0.55, 0, 0],
+        thighR: [0.4, -0.2, -0.2],
+        shinR: [0.25, 0, 0],
+        at: [0.03, -0.08, 0.1],
+      },
+      22,
+    ],
+  ],
+};
+/** From high above the head onto the rock. */
+const mine: Clip = {
+  keys: [
+    [
+      0.25,
+      {
+        torso: [-0.3, -0.12, 0],
+        head: [0.12, 0.05, 0],
+        armR: [-2.75, 0, 0.0],
+        foreR: [-0.85, 0, 0],
+        handR: [1.1, 0, 0],
+        armL: [-2.6, 0, -0.15],
+        foreL: [-0.95, 0, 0],
+        thighL: [-0.2, 0, 0.12],
+        shinL: [0.15, 0, 0],
+        thighR: [0.2, 0, -0.14],
+        shinR: [0.2, 0, 0],
+        at: [0, 0.03, -0.1],
+      },
+      13,
+    ],
+    [
+      0.09,
+      {
+        torso: [0.62, 0.05, 0],
+        head: [-0.25, 0, 0],
+        armR: [-1.05, 0, 0.1],
+        foreR: [-0.15, 0, 0],
+        handR: [2.05, 0, 0],
+        armL: [-0.95, 0, -0.2],
+        foreL: [-0.45, 0, 0],
+        thighL: [-0.75, 0, 0.12],
+        shinL: [0.85, 0, 0],
+        thighR: [0.2, 0, -0.14],
+        shinR: [0.6, 0, 0],
+        at: [0, -0.2, 0.12],
+      },
+      40,
+    ],
+    [
+      0.13,
+      {
+        torso: [0.54, 0.05, 0],
+        head: [-0.22, 0, 0],
+        armR: [-1.15, 0, 0.1],
+        foreR: [-0.22, 0, 0],
+        handR: [1.95, 0, 0],
+        armL: [-1.05, 0, -0.2],
+        foreL: [-0.5, 0, 0],
+        thighL: [-0.75, 0, 0.12],
+        shinL: [0.85, 0, 0],
+        thighR: [0.2, 0, -0.14],
+        shinR: [0.6, 0, 0],
+        at: [0, -0.18, 0.08],
+      },
+      22,
+    ],
+  ],
+};
+/** One knee on the ground. */
+const KNEEL: Pose = {
+  thighL: [-1.5, 0.05, 0.14],
+  shinL: [1.55, 0, 0],
+  thighR: [0.12, 0, -0.1],
+  shinR: [1.5, 0, 0],
+  at: [0, -0.44, 0.05],
+};
+const pick: Clip = {
+  keys: [
+    [
+      0.3,
+      {
+        ...KNEEL,
+        torso: [0.72, 0.1, 0],
+        head: [-0.1, 0, 0],
+        armR: [0.25, 0, -0.35],
+        foreR: [-0.5, 0, 0],
+        armL: [-1.0, 0, -0.1],
+        foreL: [-0.3, 0, 0],
+      },
+      12,
+    ],
+    [
+      0.22,
+      {
+        ...KNEEL,
+        torso: [0.82, 0.2, 0],
+        head: [-0.05, 0, 0],
+        armR: [0.25, 0, -0.35],
+        foreR: [-0.5, 0, 0],
+        armL: [-0.75, 0, -0.2],
+        foreL: [-0.15, 0, 0],
+      },
+      16,
+    ],
+    [
+      0.34,
+      {
+        torso: [0.02, -0.1, 0],
+        head: [0.12, 0.25, 0],
+        armR: [0.1, 0, -0.3],
+        armL: [-1.25, 0, 0.05],
+        foreL: [-1.15, 0, 0],
+        at: [0, 0, 0.02],
+      },
+      11,
+    ],
+  ],
+};
+const open: Clip = {
+  keys: [
+    [
+      0.28,
+      {
+        ...KNEEL,
+        torso: [0.55, 0, 0],
+        head: [0.05, 0, 0],
+        armR: [-0.85, 0, 0.1],
+        foreR: [-0.35, 0, 0],
+        armL: [-0.85, 0, -0.1],
+        foreL: [-0.35, 0, 0],
+      },
+      12,
+    ],
+    [
+      0.12,
+      {
+        ...KNEEL,
+        torso: [0.62, 0, 0],
+        head: [0, 0, 0],
+        armR: [-0.75, 0, 0.1],
+        foreR: [-0.3, 0, 0],
+        armL: [-0.75, 0, -0.1],
+        foreL: [-0.3, 0, 0],
+      },
+      18,
+    ],
+    [
+      0.5,
+      {
+        ...KNEEL,
+        torso: [-0.14, 0, 0],
+        head: [0.18, 0, 0],
+        armR: [-1.75, 0, -0.3],
+        foreR: [-0.5, 0, 0],
+        armL: [-1.75, 0, 0.3],
+        foreL: [-0.5, 0, 0],
+        at: [0, -0.4, -0.06],
+      },
+      17,
+    ],
+  ],
+};
+export const HUMAN_CLIPS: Clips = {
+  attack: combo,
+  slam,
+  spin,
+  thrust,
+  guard,
+  chop,
+  mine,
+  pick,
+  open,
   strike: swing,
   cast,
   shoot,
@@ -569,6 +1108,9 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
   outfit(rig, hero, equip.pecho);
   for (const slot of GEAR_SLOTS)
     if (equip[slot]) addArmor(rig, equip[slot], girl, CUTS[hero.look.hair]?.vol);
-  if (equip.arma) addWeapon(rig, hero.cls, equip.arma);
+  // Apart from the hands, so that they can hold a tool instead.
+  rig.bone('armsR', 'handR', [0, 0, 0]);
+  rig.bone('armsL', 'handL', [0, 0, 0]);
+  if (equip.arma) addWeapon(rig, hero.cls, equip.arma, 'armsR', 'armsL');
   return new Actor(rig.bake(), 1.88, STAND[hero.cls], HUMAN_CLIPS, humanMotion);
 }
