@@ -33,6 +33,9 @@ export type Metric =
   | 'rifts'
   | 'uniques'
   | 'shadows'
+  | 'camps'
+  | 'spirits'
+  | 'shifts'
   | 'codex'
   | 'bestiary'
   | 'level'
@@ -74,6 +77,9 @@ export function measure(s: Save): Record<Metric, number> {
     rifts: get('rifts'),
     uniques: get('uniques'),
     shadows: get('shadows'),
+    camps: get('camps'),
+    spirits: get('spirits'),
+    shifts: get('shifts'),
     codex: s.codex?.items.length ?? 0,
     bestiary: all.filter(([, n]) => n > 0).length,
     level: s.level,
@@ -437,6 +443,33 @@ export const FEATS: Feat[] = [
     [1, 15, 60],
     'Cierra # brechas del mundo virtual',
     'Guardián de las brechas',
+  ),
+  f(
+    'campamentos',
+    'Sin invitación',
+    'tent',
+    'camps',
+    [1, 12, 50],
+    'Saquea # campamentos',
+    'Terror de los campamentos',
+  ),
+  f(
+    'espiritus',
+    'Mil caras',
+    'spirit',
+    'spirits',
+    [1, 10, 30],
+    'Captura # espíritus distintos',
+    'El de las mil caras',
+  ),
+  f(
+    'formas',
+    'Otra piel',
+    'spirit',
+    'shifts',
+    [3, 40, 200],
+    'Transfórmate # veces',
+    'Bestia entre hombres',
   ),
   f(
     'unicos',

@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, ShaderMaterial } from 'three';
-import { BLOWS, Rival } from '../core/skirmish';
+import { aimed, BLOWS, Rival } from '../core/skirmish';
 import { Stage } from './stage';
 
 const [U, V] = [28, 7];
@@ -54,11 +54,11 @@ void main(){ float side=round>.5?0.:smoothstep(.93,.97,abs(p.x)); float rim=max(
     const b = BLOWS[r.blow];
     u['k'].value = 1 - Math.max(0, r.t) / r.total;
     u['round'].value = b.half > 3 ? 1 : 0;
-    u['c'].value.set(b.power > 1.5 ? '#ff2745' : '#ff7a1f');
+    u['c'].value.set(r.blow === 'onda' ? '#ffd21f' : b.power > 1.5 ? '#ff2745' : '#ff7a1f');
     const p = this.mesh.geometry.attributes['position'] as BufferAttribute;
-    const at = r.blow === 'escupe' ? r.spot : r;
+    const at = aimed(r.blow) ? r.spot : r;
     const lane = r.blow === 'embestida';
-    const long = b.reach + (r.blow === 'escupe' ? 0 : r.r);
+    const long = b.reach + (aimed(r.blow) ? 0 : r.r);
     const [s, c] = [Math.sin(r.face), Math.cos(r.face)];
     for (let j = 0, n = 0; j <= V; j++)
       for (let i = 0; i <= U; i++, n++) {

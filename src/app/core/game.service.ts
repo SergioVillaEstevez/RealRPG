@@ -13,10 +13,12 @@ import {
   Save,
   Shadow,
   Slot,
+  Spirit,
   Spot,
   StatId,
 } from './models';
-import { plaza, TOWNS } from './realm';
+import { MAP, plaza, TOWNS } from './realm';
+import { captured, formOf } from './forms';
 import { bossPack, chestIn, layout, newRun, RUN_VERSION } from './dungeon';
 import {
   derive,
@@ -62,8 +64,6 @@ import {
 } from './quests';
 
 const KEY = 'realrpg.save';
-/** Changes when the places of the virtual world move. */
-const MAP = 2;
 export const BAG_SIZE = 40;
 export const STORE_SIZE = 60;
 export const HOME_COST = 2500;
@@ -348,6 +348,33 @@ export class GameService {
         counts: this.tally(s, { shadows: fresh ? 1 : 0 }),
       };
     });
+  }
+  /** The spirit in use when turning into a monster. */
+  readonly form = computed(() => {
+    const s = this.save();
+    return s && formOf(s);
+  });
+  /** Keeps the spirit of a fallen monster, or ties it closer. */
+  seize(spirit: Omit<Spirit, 'n'>) {
+    this.patch((s) => {
+      const old = s.spirits ?? [];
+      const fresh = !old.some((o) => o.key === spirit.key);
+      return {
+        spirits: captured(old, spirit),
+        ...(!old.length && { form: spirit.key }),
+        counts: this.tally(s, { spirits: fresh ? 1 : 0 }),
+      };
+    });
+  }
+  become(key: string) {
+    this.patch((s) => (s.spirits?.some((o) => o.key === key) ? { form: key } : {}));
+  }
+  shifted() {
+    this.patch((s) => ({ counts: this.tally(s, { shifts: 1 }) }));
+  }
+  /** The chest of a camp has been opened. */
+  sacked() {
+    this.patch((s) => ({ counts: this.tally(s, { camps: 1 }) }));
   }
   /** Calls a creature to the group, sending off the one that was called first. */
   rally(key: string) {

@@ -32,6 +32,9 @@ import {
   GONE,
   stuffOf,
   At,
+  Camp,
+  CAMP,
+  camps,
   EDGE,
   heightAt,
   heights,
@@ -58,6 +61,7 @@ import {
 import { Rng } from '../core/rng';
 import { surface } from './dungeon-world';
 import { duskAt, hourAt, nightAt, Weather, weatherAt } from '../core/sky';
+import { buildCamp } from './camp';
 import { Fall } from './weather';
 import { ball, bedOf, Garden, rowOf, WIND } from './flora';
 import { AIR, facet, loft, Paint, Rig, Skin, TONE, spike, V3 } from './kit';
@@ -471,11 +475,25 @@ void main(){
 }`,
   });
 
+/** Cells on each side of a piece of land, and metres at which it is still drawn. */
+const TILE = 17;
+const SEEN = 185;
+/** The triangles of a piece, the same for all. */
+function weave(): BufferAttribute {
+  const idx: number[] = [];
+  for (let j = 0; j < TILE; j++)
+    for (let i = 0; i < TILE; i++) {
+      const q = j * (TILE + 1) + i;
+      idx.push(q, q + TILE + 1, q + 1, q + 1, q + TILE + 1, q + TILE + 2);
+    }
+  return new BufferAttribute(new Uint16Array(idx), 1);
+}
+
 /** Land, sky, towns and rifts. Creatures and people belong to the screen. */
 export class RealmWorld {
   private readonly sky: Sky;
   private readonly garden: Garden;
-  private readonly land: { m: Mesh; x: number; z: number }[] = [];
+  private readonly land = new Map<number, { m: Mesh; x: number; z: number }>();
   private readonly towns: { rig?: Rig; signs: Sprite[]; seal?: Mesh }[] = TOWNS.map(() => ({
     signs: [],
   }));
@@ -491,6 +509,7 @@ export class RealmWorld {
   private readonly turf = new Uint8Array(SIDE * SIDE * 4);
   private meadow?: Meadow;
   private shade?: Shade;
+  private readonly tents = camps().map((c) => ({ c, rig: undefined as Rig | undefined }));
   private readonly spots = sites().map((s) => ({ s, rig: undefined as Rig | undefined }));
   /** Crystals over the stones of the ruins, by ruin and stone. */
   private readonly gems = new Map<string, Mesh<OctahedronGeometry, MeshBasicMaterial>>();
@@ -506,6 +525,7 @@ export class RealmWorld {
     this.sky = new Sky(stage, regionAt(at.x, at.z), 0.0125);
     this.garden = new Garden(stage, this.sky.haze);
     this.ground();
+    this.lay(at, 999);
     const map = paint(256, (g) => {
       g.fillStyle = '#dcdcdc';
       g.fillRect(0, 0, 256, 256);
@@ -522,7 +542,7 @@ export class RealmWorld {
       }
     });
     map.wrapS = map.wrapT = RepeatWrapping;
-    map.repeat.set(120, 120);
+    map.repeat.set(255, 255);
     this.water = new Mesh(
       new PlaneGeometry(SPAN, SPAN),
       new MeshBasicMaterial({ map, color: LANDS[0].water, transparent: true, opacity: 0.86 }),
@@ -578,87 +598,115 @@ export class RealmWorld {
   private readonly aim = new Vector3();
   private sunny = false;
 
+  /** Colours of the whole land. The land itself is built in pieces, as one gets near. */
   private ground() {
     const h = heights();
     const half = SPAN / 2;
-    const map = strokes();
-    const mat = (this.soil = soilOf(map, this.sky.haze));
+    this.soil = soilOf(strokes(), this.sky.haze);
     const tones = LANDS.map((l) => [new Color(l.ground), new Color(l.shade), new Color(l.path)]);
-    const at = (i: number, j: number) =>
-      h[Math.max(0, Math.min(SIDE - 1, j)) * SIDE + Math.max(0, Math.min(SIDE - 1, i))];
-    const col = new Float32Array(SIDE * SIDE * 3);
+    const lim = (v: number) => Math.max(0, Math.min(SIDE - 1, v));
+    const at = (i: number, j: number) => h[lim(j) * SIDE + lim(i)];
     const zone = new Uint8Array(SIDE * SIDE);
     for (let j = 0; j < SIDE; j++)
       for (let i = 0; i < SIDE; i++)
         zone[j * SIDE + i] = regionAt(i * STEP - half, j * STEP - half);
-    const lim = (v: number) => Math.max(0, Math.min(SIDE - 1, v));
-    const c = new Color();
+    // Bare earth: around the places, and in the camps.
+    const worn = new Map<number, number>();
+    const tread = (p: At, r: number, k: number) => {
+      const [a, b] = [Math.round((p.x + half) / STEP), Math.round((p.z + half) / STEP)];
+      const n = Math.ceil(r / STEP);
+      for (let j = b - n; j <= b + n; j++)
+        for (let i = a - n; i <= a + n; i++) {
+          const d = Math.hypot(i * STEP - half - p.x, j * STEP - half - p.z);
+          if (d < r) worn.set(j * SIDE + i, k * Math.min(1, (r - d) / 3));
+        }
+    };
+    sites().forEach((s) => tread(s, 6.5, 0.01));
+    camps().forEach((c) => tread(c, CAMP + 3, 1));
+    const spread = [0, 0, 2, 1, -2, -1, 1, -2, -1, 2];
     for (let j = 0; j < SIDE; j++)
       for (let i = 0; i < SIDE; i++) {
+        const k = j * SIDE + i;
         const [x, z] = [i * STEP - half, j * STEP - half];
         // Slopes away from the sun, and patches, take the darker tone.
-        const slope = (at(i - 1, j) - at(i + 1, j)) * 0.3 + (at(i, j - 1) - at(i, j + 1)) * 0.45;
+        const slope = (at(i - 1, j) - at(i + 1, j)) * 0.24 + (at(i, j - 1) - at(i, j + 1)) * 0.36;
         const patch = Math.sin(x * 0.19 + Math.sin(z * 0.11) * 2) * Math.sin(z * 0.23 + x * 0.05);
         const dark = slope < -0.28 || patch > 0.62 ? 1 : slope < -0.1 || patch > 0.5 ? 0.5 : 0;
-        const road = 1 - Math.min(1, Math.max(0, (roadGap(x, z) - 1.6) / 1.2));
-        c.setRGB(0, 0, 0);
+        const trod = worn.get(k) ?? 0;
+        const road = Math.max(trod, 1 - Math.min(1, Math.max(0, (roadGap(x, z) - 1.6) / 1.2)));
+        let [r, g, b] = [0, 0, 0];
         // A few samples around soften the borders between lands.
-        for (const [a, b] of [
-          [0, 0],
-          [2, 1],
-          [-2, -1],
-          [1, -2],
-          [-1, 2],
-        ]) {
-          const [g, s, p] = tones[zone[lim(j + b) * SIDE + lim(i + a)]];
-          const mix = (k: 'r' | 'g' | 'b') =>
-            (g[k] + (s[k] - g[k]) * dark) * (1 - road) + p[k] * road;
-          c.r += mix('r') / 5;
-          c.g += mix('g') / 5;
-          c.b += mix('b') / 5;
+        for (let n = 0; n < 10; n += 2) {
+          const [m, s, p] = tones[zone[lim(j + spread[n + 1]) * SIDE + lim(i + spread[n])]];
+          r += (m.r + (s.r - m.r) * dark) * (1 - road) + p.r * road;
+          g += (m.g + (s.g - m.g) * dark) * (1 - road) + p.g * road;
+          b += (m.b + (s.b - m.b) * dark) * (1 - road) + p.b * road;
         }
-        const wet = h[j * SIDE + i] < WATER + 0.3 ? 0.72 : 1;
-        col.set([c.r * wet, c.g * wet, c.b * wet], (j * SIDE + i) * 3);
-        const rank = zone[j * SIDE + i];
-        const bare =
-          road > 0.35 ||
-          h[j * SIDE + i] < WATER + 0.35 ||
-          townAt(x, z, 2.5) >= 0 ||
-          sites().some((s) => Math.hypot(s.x - x, s.z - z) < 6.5);
+        const low = h[k];
+        const wet = (low < WATER + 0.3 ? 0.72 : 1) * 51;
+        const rank = zone[k];
+        const bare = trod > 0 || road > 0.35 || low < WATER + 0.35 || townAt(x, z, 2.5) >= 0;
         const full = bare ? 0 : LUSH[rank] * (1 - road);
-        this.turf.set(
-          [c.r * 255, c.g * 255, c.b * 255, rank * 32 + full * 28.8 + 0.5],
-          (j * SIDE + i) * 4,
-        );
-      }
-    const N = 17;
-    for (let a = 0; a < SIDE - 1; a += N)
-      for (let b = 0; b < SIDE - 1; b += N) {
-        const pos: number[] = [];
-        const uv: number[] = [];
-        const tint: number[] = [];
-        const idx: number[] = [];
-        for (let j = 0; j <= N; j++)
-          for (let i = 0; i <= N; i++) {
-            const k = (b + j) * SIDE + a + i;
-            const [x, z] = [(a + i) * STEP - half, (b + j) * STEP - half];
-            pos.push(x, h[k], z);
-            uv.push(x / 5, -z / 5);
-            tint.push(col[k * 3], col[k * 3 + 1], col[k * 3 + 2]);
-            if (i === N || j === N) continue;
-            const q = j * (N + 1) + i;
-            idx.push(q, q + N + 1, q + 1, q + 1, q + N + 1, q + N + 2);
-          }
-        const g = new BufferGeometry();
-        g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-        g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-        g.setAttribute('color', new BufferAttribute(new Float32Array(tint), 3));
-        g.setIndex(idx);
-        const m = new Mesh(g, mat);
-        this.stage.scene.add(m);
-        this.land.push({ m, x: (a + N / 2) * STEP - half, z: (b + N / 2) * STEP - half });
+        const o = k * 4;
+        this.turf[o] = r * wet;
+        this.turf[o + 1] = g * wet;
+        this.turf[o + 2] = b * wet;
+        this.turf[o + 3] = rank * 32 + full * 28.8 + 0.5;
       }
   }
+  /** Puts the nearest pieces of land that are missing, and takes away those left behind. */
+  private lay(at: At, most: number) {
+    const size = TILE * STEP;
+    const half = SPAN / 2;
+    for (const [k, l] of this.land) {
+      const far = Math.hypot(l.x - at.x, l.z - at.z);
+      l.m.visible = far < SEEN;
+      if (far < SEEN + 70) continue;
+      l.m.removeFromParent();
+      l.m.geometry.dispose();
+      this.land.delete(k);
+    }
+    const last = (SIDE - 1) / TILE - 1;
+    const near = (v: number, d: number) =>
+      Math.max(0, Math.min(last, Math.floor((v + half + d) / size)));
+    const need: { a: number; b: number; far: number }[] = [];
+    for (let a = near(at.x, -SEEN); a <= near(at.x, SEEN); a++)
+      for (let b = near(at.z, -SEEN); b <= near(at.z, SEEN); b++) {
+        if (this.land.has(a * 100 + b)) continue;
+        const far = Math.hypot((a + 0.5) * size - half - at.x, (b + 0.5) * size - half - at.z);
+        if (far < SEEN) need.push({ a, b, far });
+      }
+    need.sort((p, q) => p.far - q.far);
+    for (const { a, b } of need.slice(0, most)) {
+      const m = this.tile(a * TILE, b * TILE);
+      const [x, z] = [(a + 0.5) * size - half, (b + 0.5) * size - half];
+      this.stage.scene.add(m);
+      this.land.set(a * 100 + b, { m, x, z });
+    }
+  }
+  private tile(a: number, b: number): Mesh {
+    const h = heights();
+    const half = SPAN / 2;
+    const n = TILE + 1;
+    const pos = new Float32Array(n * n * 3);
+    const uv = new Float32Array(n * n * 2);
+    const tint = new Uint8Array(n * n * 3);
+    for (let j = 0, q = 0; j < n; j++)
+      for (let i = 0; i < n; i++, q++) {
+        const k = (b + j) * SIDE + a + i;
+        const [x, z] = [(a + i) * STEP - half, (b + j) * STEP - half];
+        pos.set([x, h[k], z], q * 3);
+        uv.set([x / 5, -z / 5], q * 2);
+        tint.set(this.turf.subarray(k * 4, k * 4 + 3), q * 3);
+      }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setAttribute('uv', new BufferAttribute(uv, 2));
+    g.setAttribute('color', new BufferAttribute(tint, 3, true));
+    g.setIndex((this.weave ??= weave()));
+    return new Mesh(g, this.soil);
+  }
+  private weave?: BufferAttribute;
 
   /** Plants, ore, fish and pages in reach, among the rest of what grows. */
   setLitter(list: Source[], sheets: number[]) {
@@ -971,7 +1019,7 @@ void main(){
       door.rotation.y = Math.atan2(cam.x - g.position.x, cam.z - g.position.z);
       g.getObjectByName('seal')!.rotation.z = this.time * 0.4;
     }
-    for (const l of this.land) l.m.visible = Math.hypot(l.x - at.x, l.z - at.z) < 175;
+    this.lay(at, this.land.size ? 2 : 999);
     // Only what is in view is planted, with room to spare on both sides, and what is at hand.
     const lens = this.stage.camera;
     const dir = lens.getWorldDirection(this.sight);
@@ -1022,6 +1070,26 @@ void main(){
       p.rig.root.visible = far < 170;
       p.rig.skin.u.uTime.value = this.time;
       p.rig.skin.u.uHole.value = eye;
+    }
+    for (const p of this.tents) {
+      const far = Math.hypot(p.c.x - at.x, p.c.z - at.z);
+      if (!p.rig && build && far < 95) {
+        p.rig = buildCamp(p.c, this.sky.haze);
+        casts(p.rig.root, p.rig.skin.ink);
+        p.rig.skin.u.uShade.value = 0.6;
+        this.stage.scene.add(p.rig.root);
+        build = false;
+      } else if (p.rig && far > 220) {
+        p.rig.dispose();
+        p.rig = undefined;
+      }
+      if (!p.rig) continue;
+      p.rig.root.visible = far < 170;
+      p.rig.skin.u.uTime.value = this.time;
+      p.rig.skin.u.uHole.value = eye;
+      const f = p.rig.bones['fire'];
+      f.scale.set(1, 1 + Math.sin(this.time * 9) * 0.12 + Math.sin(this.time * 15) * 0.08, 1);
+      f.rotation.y = this.time * 1.4;
     }
     for (const n of this.names) n.s.visible = Math.hypot(n.at.x - at.x, n.at.z - at.z) < 13;
     for (const g of this.gems.values()) g.rotation.y = this.time * 0.8;
@@ -1092,6 +1160,8 @@ void main(){
     this.meadow?.dispose();
     this.sky.dispose();
     this.garden.dispose();
+    this.land.forEach((l) => l.m.geometry.dispose());
+    this.tents.forEach((p) => p.rig?.dispose());
     this.spots.forEach((p) => p.rig?.dispose());
     this.towns.forEach((t) => t.rig?.dispose());
   }
@@ -1108,12 +1178,21 @@ export function chartOf(size: number): HTMLCanvasElement {
       [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)),
     ),
   );
+  // Borders are looked up every few points; the rest, in each.
+  const Q = 3;
+  const wide = Math.ceil(size / Q);
+  const zone = Array.from({ length: wide * wide }, (_, k) =>
+    regionAt(
+      (((k % wide) * Q) / size - 0.5) * SPAN,
+      ((Math.floor(k / wide) * Q) / size - 0.5) * SPAN,
+    ),
+  );
   for (let j = 0; j < size; j++)
     for (let i = 0; i < size; i++) {
       const [x, z] = [(i / size - 0.5) * SPAN, (j / size - 0.5) * SPAN];
       const far = Math.hypot(x, z);
       if (far > EDGE + 12) continue;
-      const t = tones[regionAt(x, z)];
+      const t = tones[zone[Math.floor(j / Q) * wide + Math.floor(i / Q)]];
       const h = heightAt(x, z);
       const lit = heightAt(x - 2, z - 2) < h - 0.05;
       const p =
@@ -1121,7 +1200,7 @@ export function chartOf(size: number): HTMLCanvasElement {
           ? [70, 66, 92]
           : h < WATER
             ? t[3]
-            : roadGap(x, z) < 2.6
+            : roadGap(x, z) < 3.4
               ? t[2]
               : t[lit ? 0 : 1];
       img.data.set([...p, 255], (j * size + i) * 4);

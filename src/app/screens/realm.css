@@ -118,6 +118,14 @@ header .num {
   padding: 2px;
   background: #1c1420;
 }
+.pin.camp {
+  color: #ffb347;
+  padding: 2px;
+  background: #2a1410;
+}
+.pin.camp.done {
+  color: #8b8fa8;
+}
 .pin.site.done {
   color: #a9a4c0;
 }
@@ -208,7 +216,7 @@ header .num {
   height: var(--nav);
   padding-bottom: env(safe-area-inset-bottom);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   background: #0d1026;
   border-top: 2px solid var(--system);
 }
@@ -217,7 +225,7 @@ header .num {
   place-content: center;
   justify-items: center;
   gap: 3px;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: #b9c2e6;
 }
@@ -248,7 +256,7 @@ header .num {
     width: var(--rail);
     height: auto;
     padding: 0 0 0 env(safe-area-inset-left);
-    grid-template: repeat(5, minmax(0, 1fr)) / 1fr;
+    grid-template: repeat(6, minmax(0, 1fr)) / 1fr;
     border-top: 0;
     border-right: 2px solid var(--system);
   }

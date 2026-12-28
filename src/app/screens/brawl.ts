@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Mesh, Vector3 } from 'three';
 import { Actor } from '../art/actor';
 import { castSpell, debris, POSE, spellOf } from '../art/spells';
 import { Stage } from '../art/stage';
@@ -7,7 +7,8 @@ import { Telegraph } from '../art/telegraph';
 import { CLASSES, Skill } from '../core/data';
 import { AFFINITY, ElementId, ELEMENTS } from '../core/elements';
 import { Body } from '../core/motion';
-import { Event, Rival, Skirmish } from '../core/skirmish';
+import { FORMS } from '../core/forms';
+import { aimed, Event, Rival, Skirmish, waveAt } from '../core/skirmish';
 
 /** What the fight needs from the world it happens in. */
 export interface Ring {
@@ -18,7 +19,7 @@ export interface Ring {
   hero(): Actor;
   view(r: Rival): Actor | undefined;
   /** Colour of the blows of the hunter, and of those of the creatures that follow. */
-  hue: string;
+  hue(): string;
   petHue: string;
   say(text: string, color: string, more?: string): void;
   later(ms: number, fn: () => void): void;
@@ -31,6 +32,8 @@ export interface Hud {
     name: string;
     level: number;
     hp: number;
+    /** Lords change when their life goes below each mark. */
+    lord: boolean;
     weak?: (typeof ELEMENTS)[ElementId];
     status: { icon: string; color: string; n: number }[];
   } | null;
@@ -117,12 +120,11 @@ export class Brawl {
         !this.fight.sees(r)
       )
         continue;
-      const tall = a.height * a.root.scale.y;
       const p = stage.project(this.at(a, 0.5));
       const top = stage.project(this.at(a, 1));
       const h = Math.max(30, Math.abs(p.y - top.y) + 14);
       const d = Math.hypot((p.x - x) / Math.max(34, h * 0.75), (p.y - y) / h);
-      if (d < least && tall) [best, least] = [r, d];
+      if (d < least) [best, least] = [r, d];
     }
     if (!best) return false;
     this.lock(best === this.fight.lock ? null : best);
@@ -136,7 +138,10 @@ export class Brawl {
     if (!hit) return;
     const basic = CLASSES[fight.cls].basic;
     const hero = ring.hero();
-    hero.play(basic === 'slash' ? 'attack' : basic);
+    // A monster throws what it has with a roar.
+    hero.play(
+      fight.shape ? (fight.melee ? 'attack' : 'roar') : basic === 'slash' ? 'attack' : basic,
+    );
     this.swing = hit.last ? 0.42 : 0.32;
     if (hit.to) this.face = this.way(hit.to);
     if (fight.melee) {
@@ -155,7 +160,7 @@ export class Brawl {
           ring.stage.bolt(
             this.at(hero, 0.66),
             this.at(a),
-            ring.hue,
+            ring.hue(),
             hit.last ? 1.6 : 1.1,
             0.05 + far * 0.02,
           );
@@ -173,7 +178,8 @@ export class Brawl {
     const kind = spellOf(k);
     const hero = ring.hero();
     const near = k.anim === 'slash' && kind !== 'wave' && kind !== 'ward';
-    hero.play(k.mult ? POSE[kind](k.anim, k.hits) : 'guard');
+    const pose = k.mult ? POSE[kind](k.anim, k.hits) : 'guard';
+    hero.play(hero.has(pose) ? pose : near ? 'attack' : 'roar');
     this.swing = 0.45 + k.hits * 0.05;
     s.flash(this.at(hero), k.color, got.ultimate ? 4 : 2);
     if (got.ultimate) {
@@ -201,7 +207,7 @@ export class Brawl {
       me: this.at(hero),
       foe: foe ? this.at(foe) : base.clone().add(new Vector3(0, 1.1, 0)),
       base,
-      size: foe ? (foe.height * foe.root.scale.y) / 1.9 : 1,
+      size: foe ? foe.tall / 1.9 : 1,
       team: [flat],
     });
     if (k.mult && (k.heal || k.shield)) s.pillar(flat, k.color, 0.7);
@@ -305,6 +311,7 @@ export class Brawl {
             name: r.foe.name,
             level: r.foe.level,
             hp: r.hp / r.foe.hp,
+            lord: r.foe.boss,
             weak: m && ELEMENTS[AFFINITY[m].weak],
             status: [
               { ...ELEMENTS.fuego, n: r.burn > 0 ? 1 : 0 },
@@ -341,13 +348,13 @@ export class Brawl {
         if (!e.proc) a.hit();
         const own = !e.pet && !e.proc;
         if (own && !e.color && fight.melee) {
-          s.slash(at, ring.hue, e.crit ? 1.5 : 1.05);
+          s.slash(at, ring.hue(), e.crit ? 1.5 : 1.05);
           // The blade bites: time holds its breath for an instant.
           this.slow = Math.max(this.slow, e.crit ? 0.07 : 0.035);
         }
         s.burst(
           at,
-          e.color ?? (e.crit ? '#ffd257' : e.pet ? ring.petHue : ring.hue),
+          e.color ?? (e.crit ? '#ffd257' : e.pet ? ring.petHue : ring.hue()),
           e.crit ? 16 : 7,
           e.crit ? 1.5 : 1,
         );
@@ -384,6 +391,7 @@ export class Brawl {
       case 'windup': {
         const a = ring.view(e.by);
         a?.play('windup');
+        if (e.by.blow === 'onda') ring.say('¡Salta!', '#ffd21f');
         if (a) s.flash(this.at(a, 0.85), '#ff7a1f', 1.2);
         break;
       }
@@ -408,7 +416,11 @@ export class Brawl {
           s.shockwave(a.root.position, '#ff4f6d', 1.5);
           debris(s, this.at(a, 0.15), '#a89a80', 18, 1.1, 0.1);
           s.shake = Math.max(s.shake, 0.8);
-        } else if (e.by.blow === 'escupe') {
+        } else if (e.by.blow === 'onda') {
+          this.wave(e.by);
+          debris(s, this.at(a, 0.1), '#ffd21f', 18, 1.2, 0.1);
+          s.shake = Math.max(s.shake, 1);
+        } else if (aimed(e.by.blow)) {
           const { x, z } = e.by.spot;
           const at = new Vector3(x, s.floor(x, z) + 0.3, z);
           s.burst(at, this.spit(e.by), 24, 1.4);
@@ -416,7 +428,8 @@ export class Brawl {
         } else if (e.by.blow === 'brutal') {
           s.slash(this.front(a, 1.3), '#ff4f6d', 2, 1.6);
           s.shake = Math.max(s.shake, 0.4);
-        } else if (e.by.blow === 'zarpazo') s.slash(this.front(a, 1), '#ffb066', 1.2);
+        } else if (e.by.blow === 'furia') s.slash(this.front(a, 1.2), '#ff7a1f', 1.7, 1.3);
+        else if (e.by.blow === 'zarpazo') s.slash(this.front(a, 1), '#ffb066', 1.2);
         break;
       }
       case 'broken': {
@@ -464,12 +477,24 @@ export class Brawl {
         s.pillar(hero.root.position, '#ffe27a', 1.4);
         s.shockwave(hero.root.position, '#ffe27a', 2);
         break;
-      case 'enrage': {
+      case 'phase': {
         const a = ring.view(e.by);
         a?.play('roar');
-        ring.say('Se enfurece', '#ff4f6d');
-        s.shake = 1.1;
-        if (a) s.shockwave(a.root.position, '#ff4f6d', 2.6);
+        const angry = e.by.phase === 2;
+        const c = angry ? '#ff2f4f' : '#ffb02e';
+        ring.say(
+          angry ? 'Se enfurece' : 'Ahora va en serio',
+          c,
+          angry ? 'Es más rápido y no descansa' : 'Tiene golpes nuevos',
+        );
+        this.slow = 0.5;
+        s.shake = 1.2;
+        navigator.vibrate?.([40, 30, 60]);
+        if (!a) break;
+        s.pillar(a.root.position, c, angry ? 2.6 : 1.9);
+        s.flash(this.at(a), c, 5);
+        for (let i = 0; i < 3; i++)
+          ring.later(i * 160, () => s.shockwave(a.root.position, c, 2 + i * 0.9));
         break;
       }
       case 'foeDead': {
@@ -492,8 +517,43 @@ export class Brawl {
     }
   }
   private spit(r: Rival) {
-    const m = r.foe.monster;
-    return m === 'dragon' ? '#ff7a2e' : m === 'arana' ? '#9be85a' : '#a48bff';
+    const el = r.foe.monster && FORMS[r.foe.monster].element;
+    return el ? ELEMENTS[el].color : '#c9a06a';
+  }
+  /** A wall of light that runs along the ground: one has to jump over it. */
+  private wave(r: Rival) {
+    const { stage: s } = this.ring;
+    const N = 64;
+    const g = new BufferGeometry();
+    const p = new BufferAttribute(new Float32Array((N + 1) * 6), 3);
+    const tint: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i <= N; i++) {
+      tint.push(1, 0.82, 0.12, 0.95, 1, 0.45, 0.05, 0);
+      if (i < N) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    }
+    g.setAttribute('position', p);
+    g.setAttribute('color', new BufferAttribute(new Float32Array(tint), 4));
+    g.setIndex(idx);
+    const m = s.glow('#ffffff');
+    m.vertexColors = true;
+    const o = new Mesh(g, m);
+    o.frustumCulled = false;
+    const { x, z } = r;
+    let d = r.r;
+    s.spawn(o, r.total, (k) => {
+      d = r.state === 'golpe' && r.blow === 'onda' ? waveAt(r) : d;
+      const h = 0.95 * Math.min(1, k * 8) * (1 - k * 0.4);
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const [px, pz] = [x + Math.sin(a) * d, z + Math.cos(a) * d];
+        const y = s.floor(px, pz);
+        p.setXYZ(i * 2, px, y + 0.06, pz);
+        p.setXYZ(i * 2 + 1, px, y + h * (0.8 + Math.sin(i * 2.7 + k * 30) * 0.2), pz);
+      }
+      p.needsUpdate = true;
+      m.opacity = Math.min(1, (1 - k) * 5);
+    });
   }
   private number(at: Vector3, text: string, color: string, crit: boolean) {
     const p = this.ring.stage.project(at);
@@ -508,11 +568,14 @@ export class Brawl {
   }
   /** A point of the body, from the feet (0) to the head (1). */
   private at(a: Actor, k = 0.6): Vector3 {
-    return a.root.position.clone().add(new Vector3(0, a.height * a.root.scale.y * k, 0));
+    return a.root.position.clone().add(new Vector3(0, a.tall * k, 0));
   }
   private front(a: Actor, d: number) {
     const f = a.root.rotation.y;
     return this.at(a, 0.55).add(new Vector3(Math.sin(f) * d, 0, Math.cos(f) * d));
+  }
+  view(r: Rival) {
+    return this.ring.view(r);
   }
   far(r: Rival) {
     const { x, z } = this.ring.body.at;

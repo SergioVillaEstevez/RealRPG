@@ -7,6 +7,9 @@ RPG de acción para móvil que se juega caminando por tu propia ciudad. Hecho co
 - **En la calle**: monstruos, emboscadas al andar, cazadores rivales, cofres y grietas de incursión de rango E a S.
 - **Mundo virtual**: un mundo abierto en 3D para jugar desde casa, con seis ciudades y seis regiones. Tiene historia por capítulos, encargos diarios, monturas, ruinas con acertijos, cuevas, día y noche, clima, pesca, tala, minería (también de diamantes) y plantas para fabricar pociones y equipo, y una casa propia. El cazador anda, corre, salta, rueda y planea; allí se lucha en tiempo real, tocando a un enemigo para fijarlo o con la vista libre, y se puede jugar con el móvil en vertical o en horizontal (también los menús); la calidad gráfica se adapta al teléfono o se elige en Opciones.
 - **Especialidades**: a nivel 10 cada rol elige entre dos (`src/app/core/specs.ts`), como nigromante o domador, que luchan con lo que han vencido.
+- **Campamentos**: tres por región, con guardias y un jefe; al vencerlos se abre su cofre. Se rehacen cada tres horas.
+- **Espíritus**: al vencer a un monstruo se captura su espíritu para transformarse en él un rato, con sus habilidades. Cada punto del árbol alarga la transformación (`src/app/core/forms.ts`).
+- **Jefes**: cambian dos veces durante el combate y aprenden golpes nuevos. Doce únicos en el mundo, seis de ellos colosos.
 - **Desde casa**: mazmorras en 3D de rango E a S, con mapa distinto cada vez, llave, puerta sellada, cofres y jefe. Se lucha allí mismo en tiempo real, igual que en el mundo abierto. Se pueden dejar a medias.
 - **Árbol de habilidades**: tres ramas por rol (`src/app/core/skills.ts`), un punto por nivel y una habilidad activa nueva en cada rama.
 - **Elementos**: fuego, hielo, rayo, veneno, luz y sombra (`src/app/core/elements.ts`). Cada monstruo tiene una debilidad y una resistencia; el herrero cambia el elemento de un arma.

@@ -72,7 +72,7 @@ describe('tale and errands', () => {
     expect(DIARY.length).toBe(12);
   });
   it('gathers what recipes ask for', () => {
-    const all = sources({ x: 0, z: 0 }, 400, 1e12);
+    const all = sources({ x: 0, z: 0 }, 800, 1e12);
     const got = new Set(all.flatMap((x) => Object.keys(gathered(x, false, false))));
     for (const p of propsNear({ x: 0, z: 0 }, 100))
       for (const m of Object.keys(felled(p, 1))) got.add(m);

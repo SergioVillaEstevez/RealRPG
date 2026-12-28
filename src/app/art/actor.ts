@@ -31,6 +31,10 @@ export interface Clip {
 /** Several clips are the steps of a combo. */
 export type Clips = Partial<Record<Anim, Clip | Clip[]>>;
 
+/** Metres of two steps, from walking (0) through running (1) to sprinting (2). */
+export const strideOf = (run: number) =>
+  1.3 + Math.min(1, run) * 1.65 + Math.max(0, run - 1) * 0.75;
+
 /** Turns towards an angle by the short way. */
 export function turn(from: number, to: number, k: number) {
   const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -52,6 +56,10 @@ export class Actor {
   /** Sitting on a mount. */
   riding = false;
   dead = false;
+  /** Never touches the ground. */
+  flies = false;
+  /** Size it was built with. */
+  readonly size: number;
   private clip: Clip | null = null;
   /** In the middle of a blow. */
   swinging = false;
@@ -63,6 +71,8 @@ export class Actor {
   private blink = 1.5;
   private fall = 0;
   private readonly at: V3 = [0, 0, 0];
+  /** How closely the legs follow their steps: they would lag behind if eased like the rest. */
+  private crisp = 7;
 
   constructor(
     readonly rig: Rig,
@@ -72,15 +82,24 @@ export class Actor {
     private readonly motion: (a: Actor, time: number, pose: Pose) => void,
   ) {
     this.root = rig.root;
+    this.size = rig.root.scale.y;
     this.snap();
   }
 
+  /** Metres from the feet to the head, as it is seen now. */
+  get tall() {
+    return (this.height * this.root.scale.y) / this.size;
+  }
   /** Jump straight to the idle pose. */
   snap() {
     for (const [n, b] of Object.entries(this.rig.bones)) {
       const p = this.idle[n] ?? this.rig.rest[n];
       b.rotation.set(p[0], p[1], p[2]);
     }
+  }
+  /** Whether it knows how to do that in particular. */
+  has(a: Anim) {
+    return !!this.clips[a];
   }
   play(a: Anim) {
     const c = this.clips[a] ?? this.clips.attack;
@@ -106,7 +125,7 @@ export class Actor {
   rise() {
     this.dead = false;
     this.fall = this.flash = 0;
-    this.rig.skin.u.uDissolve.value = 0;
+    this.rig.skin.u.uDissolve.value = this.rig.skin.u.uTinge.value = 0;
     this.free();
     this.snap();
   }
@@ -150,6 +169,9 @@ export class Actor {
       }
     }
     if (!this.clip && !this.dead) this.motion(this, this.time, pose);
+    const steps = this.gait && this.walking > 0.05 && !this.clip && !this.dead && !this.air;
+    this.crisp = steps && !this.riding ? Math.min(70, this.crisp + dt * 260) : 7;
+    if (steps) speed = Math.max(speed, this.crisp);
     if (this.dead) {
       this.fall += dt;
       u.uDissolve.value = Math.min(1.01, Math.max(0, this.fall - 0.25) * 0.95);

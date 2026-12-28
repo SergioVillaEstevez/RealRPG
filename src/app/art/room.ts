@@ -115,8 +115,8 @@ export class Room {
     u.uHue.value.set('#ffcf6a');
     const box = new Box3().setFromObject(a.root);
     const size = box.getSize(new Vector3());
-    a.root.scale.multiplyScalar(0.46 / Math.max(size.x * 1.1, size.y, size.z * 0.6));
-    a.root.position.set(-1.42 + i * 0.42, 0.77, -2.5);
+    a.root.scale.multiplyScalar(0.36 / Math.max(size.x * 1.1, size.y, size.z * 0.6));
+    a.root.position.set(-1.46 + (i % 6) * 0.42 + (i < 6 ? 0 : 0.2), 0.77, i < 6 ? -2.62 : -2.34);
     a.root.rotation.y = 0.35;
     this.stage.scene.add(a.root);
     this.statues.push(a.rig);

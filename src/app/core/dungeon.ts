@@ -11,38 +11,38 @@ export const DUNGEONS: { name: string; text: string; foes: MonsterId[]; boss: Mo
   {
     name: 'Cueva de los colmillos',
     text: 'Huele a pelo mojado y a hueso viejo.',
-    foes: ['lobo', 'goblin'],
+    foes: ['lobo', 'goblin', 'jabali'],
     boss: 'lobo',
   },
   {
     name: 'Bosque helado',
     text: 'Nadie recuerda la última primavera.',
-    foes: ['lobo', 'arana', 'golem'],
+    foes: ['lobo', 'arana', 'golem', 'serpiente'],
     boss: 'arana',
   },
   {
     name: 'Fortaleza roja',
     text: 'Los tambores no paran desde que se abrió.',
-    foes: ['goblin', 'orco', 'golem'],
-    boss: 'orco',
+    foes: ['goblin', 'orco', 'escorpion', 'minotauro'],
+    boss: 'minotauro',
   },
   {
     name: 'Cripta esmeralda',
     text: 'Aquí las tumbas se abren desde dentro.',
-    foes: ['arana', 'espectro', 'caballero'],
+    foes: ['arana', 'espectro', 'ent', 'serpiente'],
     boss: 'espectro',
   },
   {
     name: 'Fragua del dragón',
     text: 'El suelo quema a través de las botas.',
-    foes: ['golem', 'orco', 'dragon'],
+    foes: ['golem', 'escorpion', 'fenix', 'dragon'],
     boss: 'dragon',
   },
   {
     name: 'Trono del vacío',
     text: 'Quien se sienta en él no vuelve a levantarse.',
-    foes: ['espectro', 'caballero', 'dragon'],
-    boss: 'caballero',
+    foes: ['espectro', 'caballero', 'demonio'],
+    boss: 'demonio',
   },
 ];
 

@@ -153,6 +153,122 @@ export const TALES: Record<MonsterId, [Tale, Tale]> = {
       secret: 'No quiere conquistar tu mundo. Huye de algo que está más abajo.',
     },
   ],
+  jabali: [
+    {
+      epithet: 'La carretera cambia por él',
+      kanji: '猪',
+      text: 'Se rebozó en una veta de hierro cuando era un rayón y el metal creció con él. Embiste en línea recta porque nunca ha necesitado otra.',
+      haunt: 'Lindes de bosque y caminos con las señales torcidas.',
+      secret:
+        'Le dan miedo las mariposas. Si una se le posa en el hocico, no se mueve hasta que se va.',
+    },
+    {
+      epithet: 'El que borra los senderos',
+      kanji: '牙',
+      text: 'Los mapas de la pradera se rehacen cada primavera por su culpa. Lleva clavadas en el lomo las lanzas de cuatro generaciones y ninguna le estorba.',
+      haunt: 'Claros con los árboles tumbados hacia el mismo lado.',
+      secret: 'Una de las lanzas tiene un lazo azul. Siempre duerme sobre el otro costado.',
+    },
+  ],
+  escorpion: [
+    {
+      epithet: 'La espera con pinzas',
+      kanji: '蠍',
+      text: 'Puede pasar un año inmóvil bajo la arena sin comer. No tiene paciencia: tiene un plan. El aguijón llega antes que el ruido.',
+      haunt: 'Bajo las piedras planas del cañón.',
+      secret:
+        'Brilla en la oscuridad. Los contrabandistas lo usan de farol y rezan para que no despierte.',
+    },
+    {
+      epithet: 'Reloj de arena y veneno',
+      kanji: '毒',
+      text: 'Cada gota de su aguijón tarda exactamente un minuto en hacer efecto. Se queda contigo ese minuto, por educación.',
+      haunt: 'Donde la arena está demasiado lisa.',
+      secret:
+        'Su veneno, muy rebajado, cura el insomnio. Nadie se ha atrevido a decir quién lo probó.',
+    },
+  ],
+  minotauro: [
+    {
+      epithet: 'El que perdió su laberinto',
+      kanji: '牛',
+      text: 'Nació para guardar una puerta. Un día la puerta desapareció y él salió a buscarla, hacha en mano. A todo el que encuentra le pregunta con el filo.',
+      haunt: 'Cañones, túneles y calles sin salida.',
+      secret: 'Nunca toma dos veces el mismo camino. Si lo sigues, acabas dibujando un laberinto.',
+    },
+    {
+      epithet: 'Dueño de todos los pasillos',
+      kanji: '迷',
+      text: 'Construye las mazmorras por dentro mientras otros duermen. Se sabe de memoria cada esquina donde un cazador se ha rendido.',
+      haunt: 'La sala que no sale en el plano.',
+      secret: 'Deja siempre una salida abierta. Está orgulloso de que nadie la haya visto.',
+    },
+  ],
+  serpiente: [
+    {
+      epithet: 'Río que muerde',
+      kanji: '蛇',
+      text: 'Por sus venas corre agua de deshielo. Cuando se enrosca, el aire se llena de escarcha, y cuando ataca se oye crujir un lago entero.',
+      haunt: 'Lagos helados y fuentes que no gotean.',
+      secret: 'Muda la piel una vez al año. Dentro de ella nunca hace frío.',
+    },
+    {
+      epithet: 'La que duerme bajo el lago',
+      kanji: '氷',
+      text: 'El invierno no llega al valle: lo suelta ella al despertar. Su corona es el primer hielo que hubo en el mundo.',
+      haunt: 'El fondo de lo que parece un lago tranquilo.',
+      secret: 'Tararea. Las nanas de Villa Escarcha son trozos de su canción.',
+    },
+  ],
+  ent: [
+    {
+      epithet: 'Bosque con hambre',
+      kanji: '樹',
+      text: 'Fue el árbol más viejo de una plaza hasta que una grieta se abrió entre sus raíces. Aún da sombra, pero ya no se queda quieto.',
+      haunt: 'Marismas, parques viejos y cementerios.',
+      secret:
+        'En el tronco conserva un corazón grabado con dos iniciales. Lo protege con las ramas cuando pelea.',
+    },
+    {
+      epithet: 'Donde empezó la marisma',
+      kanji: '森',
+      text: 'Todos los árboles de la marisma son dedos suyos. Cuando se levanta, el agua baja un palmo en toda la región.',
+      haunt: 'El único sitio seco del pantano.',
+      secret: 'Cada otoño deja caer una sola hoja verde. Quien la encuentra sueña con su casa.',
+    },
+  ],
+  fenix: [
+    {
+      epithet: 'Ceniza que se acuerda',
+      kanji: '凰',
+      text: 'No renace del fuego: renace del recuerdo de haber ardido. Cada vez vuelve un poco más pequeño y un poco más furioso.',
+      haunt: 'Chimeneas frías y cráteres.',
+      secret: 'Si le hablas mientras se apaga, el siguiente te reconoce.',
+    },
+    {
+      epithet: 'El día que no se puso el sol',
+      kanji: '陽',
+      text: 'Una tarde el sol tocó el horizonte y siguió bajando. Esto es lo que cayó. Desde entonces los días duran un segundo menos.',
+      haunt: 'El centro del cráter más ancho.',
+      secret: 'Está intentando volver a subir. Tú eres solo lo que tiene delante.',
+    },
+  ],
+  demonio: [
+    {
+      epithet: 'Firma al pie del abismo',
+      kanji: '魔',
+      text: 'Cobra por contrato y siempre lee la letra pequeña en voz alta. No miente jamás. Por eso da tanto miedo oírle prometer.',
+      haunt: 'Cruces de caminos y despachos con la luz encendida.',
+      secret: 'Los cuernos le crecen con cada promesa rota de los demás.',
+    },
+    {
+      epithet: 'Lo que espera debajo de todo',
+      kanji: '王',
+      text: 'Cuando el dragón huyó del fondo, este fue el motivo. No quiere tu alma, ni tu mundo. Quiere saber qué se siente al perder.',
+      haunt: 'El último escalón.',
+      secret: 'Guarda tu nombre escrito desde antes de que nacieras. Lo escribió con cuidado.',
+    },
+  ],
 };
 /** Wins needed to read the note in the margin: common creature, leader. */
 export const SECRET_AT = [10, 3] as const;

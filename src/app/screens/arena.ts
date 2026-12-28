@@ -1,17 +1,29 @@
 import { computed, Directive, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { Color, IcosahedronGeometry, Mesh, MeshBasicMaterial, Sprite, Vector3 } from 'three';
-import { Actor, turn } from '../art/actor';
+import { Actor, strideOf, turn } from '../art/actor';
 import { bound } from '../art/bound';
 import { alarm, glow, shadow } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
+import { buildMonster } from '../art/monsters';
 import { TONE } from '../art/kit';
 import { Stage } from '../art/stage';
 import { edgeTrail } from '../art/tools';
 import { CLASSES, RANK_COLORS } from '../core/data';
 import { ELEMENTS } from '../core/elements';
+import {
+  bondOf,
+  FORM_REST,
+  formKit,
+  formName,
+  FORMS,
+  formStats,
+  formTime,
+  MAX_BOND,
+  spiritOf,
+} from '../core/forms';
 import { GameService } from '../core/game.service';
-import { Encounter, Loot, Shadow } from '../core/models';
+import { Encounter, Loot, Shadow, Spirit } from '../core/models';
 import { Body, RUN, SPRINT, WALK } from '../core/motion';
 import { At, Ground } from '../core/realm';
 import { randomSeed } from '../core/rng';
@@ -40,6 +52,16 @@ export interface Soul extends At {
   halo: Mesh;
 }
 
+/** The spirit of a fallen monster, for as long as it stays. */
+export interface Wisp extends At {
+  s: Omit<Spirit, 'n'>;
+  until: number;
+  ghost: Actor;
+  /** From 0 to 1, on its way to the hunter. */
+  taken: number;
+}
+const GHOST = '#7fe0ff';
+
 const PUFF = new IcosahedronGeometry(1, 1);
 
 /** A place where one walks and fights without leaving it: the open world and the dungeons. */
@@ -57,7 +79,17 @@ export abstract class Arena {
   );
   readonly potions = computed(() => this.game.save()?.potions ?? 0);
   readonly level = computed(() => this.game.save()?.level ?? 1);
-  readonly kit = computed(() => kitOf(this.game.save()!));
+  /** The monster one has turned into. */
+  readonly shape = signal<Spirit | null>(null);
+  /** Seconds left in that shape, and of rest until the next. */
+  readonly span = signal({ left: 0, total: 1, rest: 0 });
+  readonly spirit = this.game.form;
+  readonly formName = formName;
+  readonly kit = computed(() => {
+    const kit = kitOf(this.game.save()!);
+    const s = this.shape();
+    return s ? formKit(kit, s) : kit;
+  });
   readonly ultimate = computed(
     () => this.kit().ultimate ?? CLASSES[this.game.save()!.hero.cls].ultimate,
   );
@@ -76,7 +108,9 @@ export abstract class Arena {
   readonly veil = signal(true);
 
   protected stage!: Stage;
+  /** The body one moves: the hunter, or the monster. */
   protected hero!: Actor;
+  private human!: Actor;
   protected fight!: Skirmish;
   protected abstract readonly ground: Ground;
   protected abstract readonly body: Body;
@@ -86,6 +120,10 @@ export abstract class Arena {
     .squad()
     .map((s) => ({ s, x: 0, z: 0, face: 0, cd: 1, a: null as Actor | null }));
   protected souls: Soul[] = [];
+  private wisps: Wisp[] = [];
+  /** Skills of the hunter that were still resting on changing shape. */
+  private kept = [0, 0];
+  private worked = 0;
   protected face = 0;
   /** Where the camera looks from. */
   protected yaw = 0;
@@ -154,7 +192,10 @@ export abstract class Arena {
           const b = this.bands.get(r.group);
           return b?.actors[b.foes.indexOf(r)];
         },
-        hue: kit.element ? ELEMENTS[kit.element].color : save.hero.look.aura,
+        hue: () => {
+          const el = this.kit().element;
+          return el ? ELEMENTS[el].color : save.hero.look.aura;
+        },
         petHue: this.game.spec()?.color ?? '#ffffff',
         say: (t, c, m) => this.say(t, c, m),
         later: (ms, fn) => this.later(ms, fn),
@@ -168,7 +209,7 @@ export abstract class Arena {
   }
   private dress() {
     const { hero, equip } = this.game.save()!;
-    this.hero = buildHunter(hero, equip);
+    this.human = this.hero = buildHunter(hero, equip);
     this.settle(this.hero, 1.5);
     this.stage.scene.add(this.hero.root);
     this.unedge?.();
@@ -188,7 +229,8 @@ export abstract class Arena {
   protected renew() {
     const save = this.game.save()!;
     this.vital = save.hp;
-    this.fight.renew(this.game.derived()!, save.level, save.hp, this.kit());
+    const [me, s] = [this.game.derived()!, this.shape()];
+    this.fight.renew(s ? formStats(me, s) : me, save.level, save.hp, this.kit());
   }
   protected quit() {
     if (this.fight) this.vitals();
@@ -200,6 +242,8 @@ export abstract class Arena {
     if (!this.caught) this.keep();
     [
       this.hero,
+      this.human,
+      ...this.wisps.map((w) => w.ghost),
       ...[...this.bands.values()].flatMap((b) => b.actors),
       ...this.pack.map((p) => p.a),
     ].forEach((a) => a?.dispose());
@@ -217,6 +261,8 @@ export abstract class Arena {
     const brawl = this.brawl()!;
     if (!busy) brawl.update(dt, this.face);
     if (brawl.pain()) this.dismount();
+    this.wane(busy ? 0 : dt);
+    this.haunt(dt);
     this.marks = this.marks.filter((m) => {
       m.t += dt;
       m.s.position.y += dt * 0.5;
@@ -261,6 +307,7 @@ export abstract class Arena {
       z: l ? (y * c - x * s) / n : 0,
       sprint: this.dash || on('shift') > 0 || (!keys && l > 1.3),
       mount,
+      pace: this.shape() ? FORMS[this.shape()!.monster].pace : 1,
     });
     const before = this.face;
     const eye = this.caught ? null : this.brawl()!.gaze(l < 0.15 && b.roll <= 0);
@@ -277,13 +324,21 @@ export abstract class Arena {
     const h = this.hero;
     const k = Math.min(1, dt * 10);
     h.walking += (Math.min(1, v / 1.4) - h.walking) * k;
+    if (this.shape()) {
+      // Monsters have their own way of walking.
+      h.pace = Math.max(0.8, v / 3.4 / Math.sqrt(h.tall / 1.9));
+      this.worked += v * dt;
+      const step = this.worked > 1.7;
+      if (step) this.worked = 0;
+      return this.trace(step);
+    }
     const run = Math.max(0, Math.min(1, (v - WALK) / (RUN - WALK)));
     const fast = Math.max(0, Math.min(1, (v - RUN) / (SPRINT - RUN)));
     h.gait ??= { phase: 0, run: 0 };
     h.gait.run += (run + fast - h.gait.run) * k;
     const old = h.gait.phase;
     // One turn is two steps; their length grows with speed, so that feet do not skate.
-    h.gait.phase += (v * dt * Math.PI * 2) / (1.45 + run * 1.45 + fast * 0.7);
+    h.gait.phase += (v * dt * Math.PI * 2) / strideOf(h.gait.run);
     const spin = Math.atan2(Math.sin(this.face - before), Math.cos(this.face - before)) / dt;
     const lean = Math.max(-0.3, Math.min(0.3, -spin * v * 0.014));
     h.lean += (lean - h.lean) * Math.min(1, dt * 7);
@@ -310,22 +365,24 @@ export abstract class Arena {
           );
         }
       };
+      const own = !this.mounted() && !this.shape();
       if (this.mounted() && f !== 'aterriza' && f !== 'golpe') continue;
       if (f === 'salta') {
-        this.hero.play('leap');
+        if (own) this.hero.play('leap');
         ring(4, 0.35);
       } else if (f === 'rueda') {
-        this.hero.play('roll');
+        if (own) this.hero.play('roll');
+        else this.stage.burst(at, GHOST, 18, 1.2);
         ring(5, 0.45);
       } else if (f === 'frena') {
-        this.hero.play('skid');
+        if (own) this.hero.play('skid');
         ring(4, 0.5);
       } else if (f === 'planea') {
         this.hero.free();
         this.stage.burst(at, this.game.save()!.hero.look.aura, 18, 0.9);
       } else {
         const hard = f === 'golpe';
-        if (!this.mounted() && (hard || b.speed < RUN * 0.6)) this.hero.play('land');
+        if (own && (hard || b.speed < RUN * 0.6)) this.hero.play('land');
         ring(hard ? 9 : 4, hard ? 0.75 : 0.35);
         if (hard) {
           this.stage.shake = Math.max(this.stage.shake, 0.4);
@@ -456,6 +513,12 @@ export abstract class Arena {
       const walks = !busy && (rush || (hunting ? r.moved : went) > 0.001);
       a.walking += ((walks ? 1 : 0) - a.walking) * Math.min(1, dt * 8);
       a.pace = rush ? 2.2 : 1;
+      if (r?.foe.boss) {
+        // The angrier, the redder.
+        const u = a.rig.skin.u;
+        u.uHue.value.set('#ff2338');
+        u.uTinge.value += (r.phase * 0.17 - u.uTinge.value) * Math.min(1, dt * 3);
+      }
       a.update(dt);
     });
   }
@@ -468,7 +531,7 @@ export abstract class Arena {
   protected shout(b: Band) {
     const a = b.actors[0];
     a.play('roar');
-    const s = alarm(this.spot3(b, a.height * a.root.scale.x + 0.5));
+    const s = alarm(this.spot3(b, a.tall + 0.5));
     this.stage.scene.add(s);
     this.marks.push({ s, t: 0 });
     navigator.vibrate?.(30);
@@ -608,6 +671,7 @@ export abstract class Arena {
     if (k === 'q' && !e.repeat) this.brawl()!.toggle();
     if (k === '1' || k === '2') this.cast(k === '1' ? 0 : 1);
     if (k === '3') this.cast('ult');
+    if (k === 'e' && !e.repeat) this.shift();
     this.keys.add(k);
   };
 
@@ -628,6 +692,8 @@ export abstract class Arena {
       this.later(loot.items.length ? 5000 : 3200, () => this.haul() === h && this.haul.set(null));
     });
     this.won(b);
+    const ghost = spiritOf(save, b.enc, Math.random());
+    if (ghost) this.later(750, () => this.rise(ghost, last));
     const soul = prey(save, b.enc);
     if (!soul) return;
     const halo = glow(this.game.spec()!.color, 3);
@@ -641,6 +707,137 @@ export abstract class Arena {
       until: performance.now() + 25_000,
       halo,
     });
+  }
+  /* ---------- spirits ---------- */
+  /** What stays of a monster, floating where it fell. */
+  private rise(s: Omit<Spirit, 'n'>, p: At) {
+    const ghost = buildMonster(s.monster, s.boss);
+    const u = ghost.rig.skin.u;
+    u.uGhost.value = 1;
+    u.uHue.value.set(GHOST);
+    u.uRimA.value.set('#ffffff');
+    ghost.root.scale.multiplyScalar(Math.min(0.62, 1.7 / ghost.height));
+    this.stage.scene.add(ghost.root);
+    this.stage.burst(this.spot3(p, 0.6), GHOST, 26, 1.2);
+    this.wisps.push({ s, x: p.x, z: p.z, until: performance.now() + 30_000, ghost, taken: 0 });
+  }
+  private haunt(dt: number) {
+    const now = performance.now();
+    this.wisps = this.wisps.filter((w) => {
+      const g = w.ghost.root;
+      g.rotation.y += dt * (0.9 + w.taken * 14);
+      const at = this.spot3(w, 0.45 + Math.sin(now / 420) * 0.12);
+      if (w.taken) {
+        w.taken = Math.min(1, w.taken + dt * 1.7);
+        at.lerp(new Vector3(this.at.x, this.body.y + 0.9, this.at.z), w.taken ** 2);
+      }
+      g.position.copy(at);
+      const left = Math.min(1, (w.until - now) / 900);
+      g.scale.setScalar(
+        w.ghost.size *
+          Math.min(0.62, 1.7 / w.ghost.height) *
+          Math.max(0.02, left * (1 - w.taken ** 3)),
+      );
+      w.ghost.update(dt);
+      if (left > 0 && w.taken < 1) return true;
+      w.ghost.dispose();
+      return false;
+    });
+  }
+  /** The spirit within reach, if any. */
+  protected wisp(): Wisp | undefined {
+    return this.wisps.find((w) => !w.taken && this.gap(w) < 3.6);
+  }
+  protected capture(w: Wisp) {
+    this.face = Math.atan2(w.x - this.at.x, w.z - this.at.z);
+    this.caught = true;
+    this.forget();
+    this.hero.play(this.hero.has('cast') ? 'cast' : 'roar');
+    this.stage.pillar(this.spot3(w, 0), GHOST, 1.2);
+    w.until = Infinity;
+    w.taken = 0.01;
+    navigator.vibrate?.(30);
+    this.later(640, () => {
+      this.caught = false;
+      const first = !this.game.save()!.spirits?.length;
+      this.game.seize(w.s);
+      const n = bondOf(this.game.save()!.spirits!.find((s) => s.key === w.s.key)!);
+      this.stage.shockwave(this.spot3(this.at, 0.1), GHOST, 1.8);
+      this.stage.burst(this.spot3(this.at, 1), GHOST, 40, 1.6);
+      this.say(
+        n === 1 ? 'Espíritu capturado' : 'Vínculo más fuerte',
+        GHOST,
+        first
+          ? 'Toca el botón del fantasma para ser como él'
+          : `${w.s.name}, vínculo ${n} de ${MAX_BOND}`,
+      );
+    });
+  }
+  /** Into the monster, or back. */
+  shift() {
+    if (this.shape()) return this.unshape();
+    const s = this.spirit();
+    if (!s || this.busy() || this.span().rest > 0 || this.body.gliding) return;
+    this.dismount();
+    const { monster, boss } = s;
+    const a = buildMonster(monster, boss || s.key[0] === 'u');
+    // Bigger than a person, but never so much that it fills the screen.
+    a.root.scale.multiplyScalar(Math.min(1, (this.ground.clear ? 2.3 : 2.7) / a.height));
+    this.settle(a, 1.9);
+    this.stage.scene.add(a.root);
+    this.human.root.visible = false;
+    this.hero = a;
+    const f = FORMS[monster];
+    this.vitals();
+    this.shape.set(s);
+    this.fight.shape = { melee: f.melee, reach: a.tall * 0.22, taken: f.taken };
+    this.kept = this.fight.skillCd;
+    this.fight.skillCd = [0, 0];
+    this.fight.mana = Math.max(60, this.fight.mana);
+    this.fight.shield = Math.max(this.fight.shield, this.fight.me.hp * 0.12);
+    this.renew();
+    const total = formTime(this.game.save()!, s);
+    this.span.set({ left: total, total, rest: 0 });
+    this.game.shifted();
+    this.puffs(f.element ? ELEMENTS[f.element].color : GHOST, 2.4);
+    this.brawl()!.slow = 0.4;
+    a.play('roar');
+    this.say(formName(s), f.element ? ELEMENTS[f.element].color : GHOST, `${total} segundos`);
+    navigator.vibrate?.([30, 30, 70]);
+  }
+  /** The hunter again. */
+  protected unshape(quiet = false) {
+    if (!this.shape()) return;
+    this.vitals();
+    const old = this.hero;
+    this.shape.set(null);
+    this.fight.shape = null;
+    this.fight.skillCd = this.kept;
+    this.hero = this.human;
+    this.human.root.visible = true;
+    this.plant();
+    this.shed();
+    old.dispose();
+    this.renew();
+    this.span.set({ left: 0, total: 1, rest: FORM_REST });
+    if (!quiet) this.puffs(GHOST, 1.5);
+  }
+  /** Takes off the monster whatever has to be kept. */
+  protected shed() {}
+  private puffs(color: string, size: number) {
+    const at = this.spot3(this.at, 0.1);
+    this.stage.pillar(at, color, size * 0.8);
+    this.stage.shockwave(at, color, size);
+    this.stage.burst(this.spot3(this.at, 1), color, 44, 1.8);
+    this.stage.flash(this.spot3(this.at, 1.2), color, 4);
+    this.stage.shake = Math.max(this.stage.shake, 0.6);
+  }
+  private wane(dt: number) {
+    const t = this.span();
+    if (this.shape()) {
+      if (t.left - dt <= 0) this.unshape();
+      else this.span.set({ ...t, left: t.left - dt });
+    } else if (t.rest > 0) this.span.set({ ...t, rest: Math.max(0, t.rest - dt) });
   }
   /** Tries to bind what is left of a monster. */
   protected raiseSoul(o: Soul) {
@@ -683,6 +880,10 @@ export abstract class Arena {
   }
   private fall(by: Rival) {
     this.dismount();
+    if (this.shape()) {
+      this.unshape(true);
+      this.human.die();
+    }
     this.release();
     // Saved right away, so closing the game does not undo it.
     const { enc } = this.bands.get(by.group)!;

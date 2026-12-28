@@ -22,6 +22,8 @@ export interface Wish {
   sprint: boolean;
   /** How much faster the mount is; zero on foot. */
   mount: number;
+  /** Times the speed on foot, in the shape of something else. */
+  pace?: number;
 }
 export type Feat = 'salta' | 'aterriza' | 'golpe' | 'rueda' | 'planea' | 'frena';
 
@@ -123,6 +125,7 @@ export class Body {
     // The stick halfway is a walk; the rest of its way, a run.
     let top = this.sprinting ? SPRINT : l < 0.62 ? WALK * (0.55 + l * 0.73) : RUN;
     if (wish.mount) top = (this.sprinting ? 1.3 : l < 0.62 ? 0.5 : 1) * RUN * wish.mount;
+    else top *= wish.pace ?? 1;
     if (this.gliding) top = GLIDE;
     const was = this.speed;
     if (this.roll > 0) {

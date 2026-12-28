@@ -8,6 +8,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { formOf, formTime } from '../core/forms';
 import { SPEC_LEVEL } from '../core/specs';
 import { className, Skill } from '../core/data';
 import { GameService } from '../core/game.service';
@@ -144,7 +145,10 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
               </button>
             }
           } @else {
-            <p>Ganas un punto por nivel. Toca un nodo para ver qué hace.</p>
+            <p>
+              Ganas un punto por nivel. Cada punto gastado suma 1 s a tu transformación, que ahora
+              dura {{ span() }} s.
+            </p>
             @if (used()) {
               <button class="btn ghost block" [disabled]="s.gold < cost()" (click)="game.respec()">
                 Recuperar todos los puntos <app-icon name="coin" [size]="18" />{{ cost() }}
@@ -517,6 +521,10 @@ export class Skills implements AfterViewInit {
   protected readonly selected = signal<string | null>(null);
   protected readonly choosing = signal<0 | 1 | null>(null);
   protected readonly points = this.game.skillPoints;
+  protected readonly span = computed(() => {
+    const s = this.game.save()!;
+    return formTime(s, formOf(s) ?? { n: 1 });
+  });
 
   private readonly cls = computed(() => this.game.save()!.hero.cls);
   protected readonly role = computed(() => className(this.cls(), this.game.save()!.hero.look.body));

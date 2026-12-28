@@ -214,7 +214,16 @@ export const specOf = (cls: ClassId, id?: string): Spec | undefined =>
 export const specCost = (level: number) => 200 + level * 40;
 
 /* ---------- shadows and beasts ---------- */
-const TAMEABLE: MonsterId[] = ['lobo', 'arana', 'golem', 'dragon'];
+const TAMEABLE: MonsterId[] = [
+  'lobo',
+  'arana',
+  'golem',
+  'dragon',
+  'jabali',
+  'escorpion',
+  'serpiente',
+  'fenix',
+];
 export const shadowKey = (m: MonsterId, boss: boolean, unique?: number) =>
   unique === undefined ? m + (boss ? '*' : '') : `u${unique}`;
 export const follows = (spec: Spec | undefined, s: Pick<Shadow, 'monster'>) =>

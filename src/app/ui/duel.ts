@@ -13,6 +13,14 @@ import { SkillGlyph } from './skill-glyph';
     <div class="breath" [class.full]="a.breath() >= 1" [class.spent]="a.winded()">
       <i [style.transform]="'scaleX(' + a.breath() + ')'"></i>
     </div>
+    @if (a.shape(); as s) {
+      <p class="row small shape">
+        <app-icon name="spirit" [size]="16" /><b>{{ a.formName(s) }}</b>
+        <span class="bar grow"
+          ><i [style.transform]="'scaleX(' + a.span().left / a.span().total + ')'"></i
+        ></span>
+      </p>
+    }
     @if (a.duel(); as d) {
       <div class="bar mana"><i [style.transform]="'scaleX(' + d.mana / 100 + ')'"></i></div>
       @if (d.foe; as f) {
@@ -20,7 +28,7 @@ import { SkillGlyph } from './skill-glyph';
           <p class="row between">
             <b class="impact">{{ f.name }}</b><span class="num small">Nv. {{ f.level }}</span>
           </p>
-          <div class="bar foe big">
+          <div class="bar foe big" [class.lord]="f.lord">
             <i [style.transform]="'scaleX(' + f.hp + ')'"></i>
           </div>
           <p class="row small">
@@ -95,6 +103,37 @@ import { SkillGlyph } from './skill-glyph';
       display: grid;
       gap: 5px;
       margin-top: 4px;
+    }
+    /* Marks where a lord changes its ways. */
+    .bar.lord {
+      position: relative;
+      height: 14px;
+    }
+    .bar.lord::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        90deg,
+        transparent calc(33.3% - 1.5px),
+        #fff 0 calc(33.3% + 1.5px),
+        transparent 0 calc(66.6% - 1.5px),
+        #fff 0 calc(66.6% + 1.5px),
+        transparent 0
+      );
+    }
+    .shape {
+      gap: 7px;
+      color: #bff0ff;
+      text-shadow:
+        0 0 4px #000,
+        0 1px 2px #000;
+    }
+    .shape .bar {
+      height: 6px;
+    }
+    .shape .bar i {
+      background: linear-gradient(90deg, #4fb8ff, #c9f6ff);
     }
     .foe .impact {
       font-size: 1rem;
@@ -172,6 +211,24 @@ export class DuelBars {
       </button>
       <button class="fix" [class.on]="a.brawl()!.locked()" (click)="a.brawl()!.toggle()">
         <i></i><span>{{ a.brawl()!.locked() ? 'Soltar' : 'Fijar' }}</span>
+      </button>
+    }
+    @if (a.spirit(); as s) {
+      @let t = a.span();
+      <button
+        class="orb form"
+        [class.ready]="!t.rest"
+        style="--c: #7fe0ff"
+        [disabled]="t.rest > 0"
+        (pointerdown)="a.shift()"
+        [attr.aria-label]="a.shape() ? 'Volver a ser tú' : 'Transformarte en ' + a.formName(s)"
+      >
+        <span class="gem" [style.--k]="a.shape() ? t.left / t.total : 1 - t.rest / 45">
+          <app-icon [name]="a.shape() ? 'hunter' : 'spirit'" [size]="28" />
+          @if (a.shape() || t.rest) {
+            <b class="cost num">{{ secs(a.shape() ? t.left : t.rest) }}</b>
+          }
+        </span>
       </button>
     }
     @if (a.haul(); as l) {

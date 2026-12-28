@@ -2,11 +2,20 @@ import { matchOf, might, mitigation, Source } from './combat';
 import { CLASSES, MONSTERS, Skill } from './data';
 import { ELEMENTS, ElementId } from './elements';
 import { ClassId, Derived, Encounter, Foe, MonsterId } from './models';
-import { At, Ground, LAND } from './realm';
+import { At, Ground, LAND, UNIQUES } from './realm';
 import { Rng } from './rng';
 import { Kit } from './skills';
 
-export type Blow = 'zarpazo' | 'brutal' | 'embestida' | 'pisoton' | 'escupe';
+export type Blow =
+  | 'zarpazo'
+  | 'brutal'
+  | 'embestida'
+  | 'pisoton'
+  | 'escupe'
+  // Only lords know these: several swings, several shots, and a wave along the ground to jump over.
+  | 'furia'
+  | 'lluvia'
+  | 'onda';
 interface BlowDef {
   /** Metres it covers, and half the angle it opens (or half its width, for a charge). */
   reach: number;
@@ -17,6 +26,8 @@ interface BlowDef {
   /** Gap to the hunter at which it is used. */
   from: number;
   to: number;
+  /** Times it comes again right after. */
+  again?: number;
 }
 export const BLOWS: Record<Blow, BlowDef> = {
   zarpazo: { reach: 2.1, half: 0.85, wind: 0.62, power: 1, from: 0, to: 1.3 },
@@ -24,6 +35,9 @@ export const BLOWS: Record<Blow, BlowDef> = {
   embestida: { reach: 6.5, half: 0.75, wind: 0.85, power: 1.3, from: 2, to: 5.2 },
   pisoton: { reach: 3.3, half: Math.PI, wind: 1.15, power: 1.6, from: 0, to: 2 },
   escupe: { reach: 1.35, half: Math.PI, wind: 1, power: 1.15, from: 2.2, to: 10 },
+  furia: { reach: 2.5, half: 1.2, wind: 0.95, power: 0.62, from: 0, to: 1.8, again: 2 },
+  lluvia: { reach: 1.3, half: Math.PI, wind: 1.05, power: 0.7, from: 1, to: 12, again: 2 },
+  onda: { reach: 8.5, half: Math.PI, wind: 1.35, power: 1.1, from: 0, to: 6 },
 };
 /** How each monster fights; those repeated come up more often. */
 const STYLE: Record<MonsterId, Blow[]> = {
@@ -35,8 +49,37 @@ const STYLE: Record<MonsterId, Blow[]> = {
   espectro: ['escupe', 'escupe', 'zarpazo'],
   caballero: ['zarpazo', 'zarpazo', 'brutal', 'embestida'],
   dragon: ['escupe', 'escupe', 'pisoton', 'brutal'],
+  jabali: ['embestida', 'embestida', 'zarpazo', 'pisoton'],
+  escorpion: ['zarpazo', 'zarpazo', 'brutal', 'escupe'],
+  minotauro: ['brutal', 'brutal', 'embestida', 'pisoton'],
+  serpiente: ['zarpazo', 'escupe', 'embestida'],
+  ent: ['brutal', 'pisoton', 'escupe'],
+  fenix: ['escupe', 'escupe', 'embestida', 'zarpazo'],
+  demonio: ['zarpazo', 'brutal', 'embestida', 'escupe'],
 };
-const heavy = (b: Blow) => b === 'brutal' || b === 'pisoton';
+/** What the lord of each kind adds once it takes the fight seriously. */
+const LORDS: Record<MonsterId, Blow[]> = {
+  lobo: ['furia', 'furia'],
+  goblin: ['lluvia', 'furia'],
+  arana: ['lluvia', 'onda'],
+  golem: ['onda', 'lluvia'],
+  orco: ['onda', 'furia'],
+  espectro: ['lluvia', 'onda'],
+  caballero: ['furia', 'onda'],
+  dragon: ['lluvia', 'onda'],
+  jabali: ['onda', 'furia'],
+  escorpion: ['lluvia', 'furia'],
+  minotauro: ['onda', 'furia'],
+  serpiente: ['lluvia', 'onda'],
+  ent: ['onda', 'lluvia'],
+  fenix: ['lluvia', 'onda'],
+  demonio: ['furia', 'lluvia', 'onda'],
+};
+const heavy = (b: Blow) => b === 'brutal' || b === 'pisoton' || b === 'onda';
+/** Lands on a spot instead of around the monster. */
+export const aimed = (b: Blow) => b === 'escupe' || b === 'lluvia';
+/** How far from the monster the wave is. */
+export const waveAt = (r: Rival) => r.r + BLOWS.onda.reach * (1 - Math.max(0, r.t) / r.total);
 
 export interface Rival extends At {
   /** Those that came together. */
@@ -59,6 +102,10 @@ export interface Rival extends At {
   burn: number;
   poison: number;
   enraged: boolean;
+  /** Lords change twice as they lose life. */
+  phase: 0 | 1 | 2;
+  /** Times the blow will come again. */
+  again: number;
   /** Metres walked in the last step. */
   moved: number;
 }
@@ -104,7 +151,7 @@ export type Event =
   | { t: 'heal'; amount: number }
   | { t: 'echo' }
   | { t: 'revive' }
-  | { t: 'enrage'; by: Rival }
+  | { t: 'phase'; by: Rival }
   | { t: 'foeDead'; who: Rival }
   | { t: 'cleared'; group: string; last: Rival }
   | { t: 'fallen'; by: Rival };
@@ -125,8 +172,9 @@ const apart = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Mat
 /** Whether a blow reaches a point, with some room to spare. */
 export function within(r: Rival, p: At, room = 0): boolean {
   const b = BLOWS[r.blow];
-  if (r.blow === 'escupe') return gap(r.spot, p) < b.reach + room;
+  if (aimed(r.blow)) return gap(r.spot, p) < b.reach + room;
   const d = gap(r, p);
+  if (r.blow === 'onda') return Math.abs(d - waveAt(r)) < 0.45 + room * 0.5;
   if (r.blow === 'embestida') return d < r.r + b.half + room;
   return d < b.reach + r.r + room && (d < r.r + 0.3 || apart(way(r, p), r.face) < b.half + room);
 }
@@ -187,8 +235,10 @@ export class Skirmish {
     [this.me, this.level, this.kit] = [me, level, kit];
     this.hp = Math.max(1, me.hp * hp);
   }
+  /** Turned into a monster, one fights as it does. */
+  shape: { melee: boolean; reach: number; taken: number } | null = null;
   get melee() {
-    return CLASSES[this.cls].basic === 'slash';
+    return this.shape?.melee ?? CLASSES[this.cls].basic === 'slash';
   }
   get active() {
     return this.rivals.some((r) => r.awake);
@@ -206,6 +256,7 @@ export class Skirmish {
 
   /* ---------- who is in it ---------- */
   add(group: string, enc: Encounter, spots: At[]): Rival[] {
+    const huge = enc.unique !== undefined && UNIQUES[enc.unique].huge;
     const list = enc.foes.map((foe, i): Rival => {
       const r: Rival = {
         ...spots[i],
@@ -213,7 +264,7 @@ export class Skirmish {
         foe,
         hp: foe.hp,
         face: 0,
-        r: foe.boss ? 0.95 : 0.5,
+        r: huge ? 1.5 : foe.boss ? 0.95 : 0.5,
         awake: false,
         state: 'acecha',
         t: 0,
@@ -225,6 +276,8 @@ export class Skirmish {
         burn: 0,
         poison: 0,
         enraged: false,
+        phase: 0,
+        again: 0,
         moved: 0,
       };
       this.minds.set(r, {
@@ -260,6 +313,7 @@ export class Skirmish {
     for (const r of this.rivals)
       if (r.hp > 0 && (!group || r.group === group)) {
         r.awake = r.enraged = false;
+        r.phase = r.again = 0;
         r.state = 'acecha';
         r.stun = r.frozen = r.burn = r.poison = 0;
       }
@@ -384,10 +438,11 @@ export class Skirmish {
     }
     // A roll cuts the swing short.
     if (h.rolled < 0.2) return;
-    const main = this.aim(REACH);
+    const reach = REACH + (this.shape?.reach ?? 0);
+    const main = this.aim(reach);
     for (const r of [...this.rivals]) {
       const d = gap(h, r) - r.r;
-      if (r.hp <= 0 || d > REACH || h.high > 2.2 || !this.sees(r)) continue;
+      if (r.hp <= 0 || d > reach || h.high > 2.2 || !this.sees(r)) continue;
       if (d < 0.25 || apart(way(h, r), h.face) < SWEEP)
         this.hit(r, q.mult * (r === main ? 1 : 0.6), '', 'basic');
     }
@@ -454,13 +509,20 @@ export class Skirmish {
       }
       if (!pet) this.element(r, amount, crit, from, sure);
     }
-    if (r.foe.boss && !r.enraged && r.hp > 0 && r.hp < r.foe.hp / 2) {
-      r.enraged = true;
-      this.events.push({ t: 'enrage', by: r });
+    const phase = r.hp < r.foe.hp / 3 ? 2 : r.hp < (r.foe.hp * 2) / 3 ? 1 : 0;
+    if (r.foe.boss && r.hp > 0 && phase > r.phase) {
+      r.phase = phase;
+      r.enraged = phase === 2;
+      // It stops to roar, whatever it was doing.
+      r.state = 'repone';
+      r.t = r.total = 1.1;
+      r.again = 0;
+      this.events.push({ t: 'phase', by: r });
     }
   }
   private breakOff(r: Rival) {
     r.state = 'repone';
+    r.again = 0;
     r.t = r.total = 0.55;
     this.events.push({ t: 'broken', to: r });
   }
@@ -551,17 +613,14 @@ export class Skirmish {
         const seen = this.sees(r);
         m.idle -= dt * pace;
         if (m.idle <= 0 && this.turn <= 0) {
-          const can = STYLE[r.foe.monster ?? 'goblin'].filter(
+          const id = r.foe.monster ?? 'goblin';
+          const can = [...STYLE[id], ...(r.phase ? LORDS[id] : [])].filter(
             (b) => far >= BLOWS[b].from && far <= BLOWS[b].to,
           );
           if (can.length && seen) {
             r.blow = this.rng.pick(can);
-            r.state = 'carga';
-            r.t = r.total = (BLOWS[r.blow].wind * Math.sqrt(tempo)) / pace;
-            r.spot = { x: h.x, z: h.z };
-            m.struck = false;
-            this.turn = r.total + 0.25;
-            this.events.push({ t: 'windup', by: r });
+            r.again = BLOWS[r.blow].again ?? 0;
+            this.wind(r, m, (BLOWS[r.blow].wind * Math.sqrt(tempo)) / pace);
             return;
           }
         }
@@ -595,13 +654,12 @@ export class Skirmish {
         }
         const was = r.t;
         r.t -= dt;
-        if (r.blow === 'escupe' && was > 0.24 && r.t <= 0.24)
-          this.events.push({ t: 'spit', by: r });
+        if (aimed(r.blow) && was > 0.24 && r.t <= 0.24) this.events.push({ t: 'spit', by: r });
         if (r.t > 0) return;
         r.state = 'golpe';
-        r.t = r.total = r.blow === 'embestida' ? 0.38 : 0.28;
+        r.t = r.total = r.blow === 'embestida' ? 0.38 : r.blow === 'onda' ? 0.75 : 0.28;
         this.events.push({ t: 'strike', by: r });
-        if (r.blow !== 'embestida') this.reach(r, m);
+        if (r.blow !== 'embestida' && r.blow !== 'onda') this.reach(r, m);
         break;
       }
       case 'golpe':
@@ -611,9 +669,18 @@ export class Skirmish {
           this.go(r, Math.sin(r.face) * v, Math.cos(r.face) * v, true);
           this.reach(r, m);
         }
-        if (r.t <= 0) {
+        if (r.blow === 'onda') this.reach(r, m);
+        if (r.blow === 'furia' && far > 0.4)
+          this.go(r, Math.sin(r.face) * 5 * dt, Math.cos(r.face) * 5 * dt);
+        if (r.t <= 0 && r.again > 0) {
+          r.again--;
+          this.wind(r, m, (r.blow === 'furia' ? 0.52 : 0.6) / pace);
+        } else if (r.t <= 0) {
           r.state = 'repone';
-          r.t = r.total = (heavy(r.blow) || r.blow === 'embestida' ? 0.95 : 0.5) / pace;
+          // The great blows of a lord leave it open for a good while.
+          const grand = r.blow === 'onda' || !!BLOWS[r.blow].again;
+          r.t = r.total =
+            (grand ? 1.6 : heavy(r.blow) || r.blow === 'embestida' ? 0.95 : 0.5) / pace;
         }
         break;
       case 'repone':
@@ -623,6 +690,14 @@ export class Skirmish {
         m.idle = this.rng.range(0.5, 1.4) * tempo;
         if (this.rng.next() < 0.4) m.side *= -1;
     }
+  }
+  private wind(r: Rival, m: Mind, time: number) {
+    r.state = 'carga';
+    r.t = r.total = time;
+    r.spot = { x: this.hero.x, z: this.hero.z };
+    m.struck = false;
+    this.turn = time + 0.25;
+    this.events.push({ t: 'windup', by: r });
   }
   private go(r: Rival, dx: number, dz: number, through = false) {
     const step = (x: number, z: number) => {
@@ -650,8 +725,9 @@ export class Skirmish {
       this.events.push({ t: 'dodge' });
       return;
     }
-    if (!within(r, h, BODY * 0.6) || h.high > 1.25 || this.mercy > 0) return;
-    if (!this.sees(r.blow === 'escupe' ? r.spot : r)) return;
+    if (!within(r, h, BODY * 0.6) || h.high > (r.blow === 'onda' ? 0.3 : 1.25) || this.mercy > 0)
+      return;
+    if (!this.sees(aimed(r.blow) ? r.spot : r)) return;
     m.struck = true;
     this.hurt(r);
   }
@@ -661,7 +737,7 @@ export class Skirmish {
       r.foe.atk *
       BLOWS[r.blow].power *
       mitigation(this.me.def) *
-      CLASSES[this.cls].taken *
+      (this.shape?.taken ?? CLASSES[this.cls].taken) *
       (1 - b.taken) *
       this.rng.range(0.9, 1.1);
     const take = Math.min(this.shield, dmg);

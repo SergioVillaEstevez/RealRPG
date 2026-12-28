@@ -59,6 +59,13 @@
 .orb.ult .gem {
   --s: 66px;
 }
+.orb.form {
+  right: 106px;
+  bottom: calc(272px + env(safe-area-inset-bottom));
+}
+.orb.form .gem {
+  color: #fff;
+}
 .move.dash.urge {
   color: #06101c;
   background: #fff;
@@ -134,6 +141,10 @@
   .orb.ult {
     right: calc(192px + env(safe-area-inset-right));
     bottom: calc(108px + env(safe-area-inset-bottom));
+  }
+  .orb.form {
+    right: calc(276px + env(safe-area-inset-right));
+    bottom: calc(100px + env(safe-area-inset-bottom));
   }
   .haul {
     top: 46%;

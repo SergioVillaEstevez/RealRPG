@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { Mesh, MeshBasicMaterial, Sprite, Vector3 } from 'three';
 import { Actor, turn } from '../art/actor';
+import { buildHoard } from '../art/camp';
 import { buildChest, glow } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { Rig } from '../art/kit';
@@ -48,8 +49,14 @@ import {
   At,
   Cache,
   caches,
+  CAMP,
+  Camp,
+  campChest,
+  campEnds,
+  camps,
   doorOf,
   GONE,
+  guardsOf,
   heightAt,
   LAND,
   House,
@@ -85,15 +92,18 @@ import { chestLoot, randomHunter, rollItem } from '../core/rules';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
 import { DuelBars, DuelPad } from '../ui/duel';
-import { Arena, Band, Soul } from './arena';
+import { Arena, Band, Soul, Wisp } from './arena';
 import { Gear } from './gear';
 import { Journal } from './journal';
 import { Skills } from './skills';
+import { Spirits } from './spirits';
 import { Stable } from './stable';
 
 /** Metres at which monsters are built, and at which they are forgotten. */
 const NEAR = 40;
 const FAR = 62;
+/** Times the size of the lord of their kind that colossi have. */
+const HUGE = 1.9;
 
 interface Beast extends Band {
   g: Roamer;
@@ -114,6 +124,7 @@ interface Person extends At {
 }
 type Act =
   | { kind: 'alma'; soul: Soul }
+  | { kind: 'espiritu'; w: Wisp }
   | { kind: 'fuente'; source: Source }
   | { kind: 'talar'; prop: Prop }
   | { kind: 'pagina'; page: number }
@@ -133,12 +144,12 @@ function zoomKept(): number {
 const keepZoom = (z: number) => localStorage.setItem(ZOOM, z.toFixed(2));
 
 let chart: HTMLCanvasElement | undefined;
-const CHART = 768;
+const CHART = 1024;
 
 /** The virtual world: walking from town to town, hunting, and looking for rifts. */
 @Component({
   selector: 'app-realm',
-  imports: [DuelBars, DuelPad, Gear, Icon, Journal, LootList, Skills, Stable],
+  imports: [DuelBars, DuelPad, Gear, Icon, Journal, LootList, Skills, Spirits, Stable],
   template: `
     <div class="screen">
       <div
@@ -376,6 +387,9 @@ const CHART = 768;
             @case ('habilidades') {
               <app-skills />
             }
+            @case ('espiritus') {
+              <app-spirits />
+            }
             @case ('monturas') {
               <app-stable />
             }
@@ -416,6 +430,15 @@ const CHART = 768;
                   ><app-icon [name]="s.icon" [size]="16"
                 /></span>
               }
+              @for (c of forts(); track c.id) {
+                <span
+                  class="pin camp"
+                  [style]="pin(c)"
+                  [class.done]="c.done"
+                  [attr.aria-label]="c.name"
+                  ><app-icon name="tent" [size]="13"
+                /></span>
+              }
               @for (r of charted(); track r.key) {
                 <i class="pin rift" [style]="pin(r)" [style.--c]="colors[r.rank]"></i>
               }
@@ -439,8 +462,8 @@ const CHART = 768;
             </div>
             <p class="small">
               Toca una ciudad que ya conozcas para viajar a ella. Los puntos de color son brechas,
-              las calaveras, monstruos únicos, y las estrellas, ruinas. Sube a la torre de cada
-              región para ver lo que hay en ella.
+              las calaveras, monstruos únicos, las tiendas, campamentos, y las estrellas, ruinas.
+              Sube a la torre de cada región para ver lo que hay en ella.
             </p>
             <button class="btn ghost block" (click)="home()">Salir del mundo virtual</button>
           </div>
@@ -472,6 +495,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected readonly tabs = [
     { id: 'equipo', icon: 'bag', name: 'Equipo' },
     { id: 'habilidades', icon: 'tree', name: 'Poderes' },
+    { id: 'espiritus', icon: 'spirit', name: 'Espíritus' },
     { id: 'monturas', icon: 'paw', name: 'Monturas' },
     { id: 'diario', icon: 'book', name: 'Diario' },
   ];
@@ -501,6 +525,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         done: this.finds().has(siteKey(s)),
       })),
   );
+  protected readonly forts = computed(() => {
+    const used = this.game.save()?.used ?? {};
+    return camps()
+      .filter((c) => this.seen()[c.rank])
+      .map((c) => ({ ...c, done: used[campChest(c)] > Date.now() }));
+  });
   protected readonly open = signal<Rift[]>([]);
   protected readonly legends = computed(() => {
     const used = this.game.save()?.used ?? {};
@@ -519,7 +549,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   private readonly people: Person[] = TOWNS.flatMap((t, town) =>
     t.folk.map((f) => ({ ...f, town })),
   );
-  private readonly chests = new Map<string, { c: Cache; rig: Rig; halo: Mesh; open: number }>();
+  private readonly chests = new Map<
+    string,
+    { c: Cache; camp?: Camp; rig: Rig; halo: Mesh; open: number }
+  >();
+  /** The camp one is in, and whether its chest has been looked at. */
+  private camp: { id: number; told: boolean } | null = null;
   private mount?: { id: string; a: Actor };
   private near: Source[] = [];
   /** Stones touched in the ruin at hand. */
@@ -574,6 +609,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.yaw = Math.PI * 1.98;
     this.slow = 9;
     this.pose(1);
+  }
+  protected override shed() {
+    this.wings!.root.removeFromParent();
   }
   protected forget() {
     this.act.set(null);
@@ -664,7 +702,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const shut = !this.used(c.c.key);
       c.open += ((shut ? 0 : 1) - c.open) * Math.min(1, dt * 7);
       c.rig.bones['lid'].rotation.x = -1.9 * c.open;
-      c.halo.visible = shut;
+      const held = !!c.camp && shut && this.guards(c.camp) > 0;
+      if (c.camp) c.rig.bones['chains'].visible = held;
+      c.halo.visible = shut && !held;
     }
     this.hero.update(dt);
     this.world.update(dt, this.at, this.frames > 1 && !made);
@@ -703,12 +743,17 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const pace = Math.min(1, Math.max(0, (speed - WALK) / (SPRINT - WALK)));
     const foe = riding || gliding ? undefined : this.rival();
     const locked = !!foe && foe === this.fight.lock;
+    // Colossi do not fit in the usual view.
+    const high = foe ? (this.brawl()!.view(foe)?.tall ?? 2) : 0;
     const want =
       (5.1 +
         pace * 2 +
         (riding ? 2.6 : 0) +
         (gliding ? 2.2 : 0) +
-        (foe ? 0.9 + (foe.foe.boss ? 1.6 : 0) + (locked ? 0.5 : 0) : 0)) *
+        (this.shape() ? this.hero.tall * 0.5 : 0) +
+        (foe
+          ? 0.9 + (foe.foe.boss ? 1.9 + Math.max(0, high - 3.2) * 1.15 : 0) + (locked ? 0.5 : 0)
+          : 0)) *
         this.zoom +
       Math.max(0, 0.62 - s.camera.aspect) * 6;
     const slow = 1 - Math.exp(-this.dt * 2.6);
@@ -746,7 +791,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const look = new Vector3(x, y + (riding ? 2.1 : 1.35), z);
     // Looks a little ahead of the way, or between the hunter and the foe.
     if (foe)
-      look.lerp(new Vector3(foe.x, heightAt(foe.x, foe.z) + 1.3, foe.z), locked ? 0.42 : 0.2);
+      look.lerp(
+        new Vector3(foe.x, heightAt(foe.x, foe.z) + Math.max(1.3, high * 0.45), foe.z),
+        locked ? 0.42 : 0.2,
+      );
     else look.add(new Vector3(this.body.vx, 0, this.body.vz).multiplyScalar(0.1));
     s.look.lerp(look, Math.min(1, k * 1.3));
   }
@@ -878,7 +926,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         b.actors.forEach((a) => {
           a.root.visible = false;
           a.rise();
-          const id = b.g.monster + (b.g.unique === undefined ? '' : '*');
+          const id = b.g.monster + (this.lord(b.g) ? '*' : '');
           const kept = this.spare.get(id) ?? [];
           if (kept.length < 2) this.spare.set(id, [...kept, a]);
           else a.dispose();
@@ -939,6 +987,30 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         c.halo.removeFromParent();
         this.chests.delete(k);
       }
+    for (const camp of camps()) {
+      const key = campChest(camp);
+      if (this.gap(camp) > 60 || this.chests.has(key) || this.used(key)) continue;
+      this.hoard(camp, key, campEnds(now));
+    }
+  }
+  /** Guards of a camp still standing. */
+  private guards(c: Camp): number {
+    return guardsOf(c, campEnds(Date.now())).filter((g) => !this.used(g.key)).length;
+  }
+  private hoard(camp: Camp, key: string, until: number) {
+    const { x, z } = camp.chest;
+    const rig = buildHoard(camp.rank);
+    const y = heightAt(x, z);
+    rig.root.position.set(x, y + 0.1, z);
+    rig.root.rotation.y = Math.atan2(camp.x - x, camp.z - z);
+    rig.root.scale.setScalar(1.25);
+    casts(rig.root, rig.skin.ink);
+    rig.skin.u.uShade.value = 0.8;
+    const halo = glow(RANK_COLORS[Math.min(5, camp.rank + 1)], 4.4);
+    halo.position.set(x, y + 0.2, z);
+    this.stage.scene.add(rig.root, halo);
+    const c = { key, x, z, until, rank: camp.rank, seed: Math.floor(until / 6e4) + camp.id * 7919 };
+    this.chests.set(key, { c, camp, rig, halo, open: 0 });
   }
   /** People lost today come and go; everybody shows whether they want something. */
   private neighbours() {
@@ -1020,14 +1092,16 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       .sort((a, b) => this.gap(a) - this.gap(b))[0];
     if (!need) return false;
     const unique = need.g.unique !== undefined;
-    const pool = this.spare.get(need.g.monster + (unique ? '*' : ''));
+    const lord = this.lord(need.g);
+    const pool = this.spare.get(need.g.monster + (lord ? '*' : ''));
     const old = pool?.pop();
-    const a = old ?? buildMonster(need.g.monster, unique);
+    const a = old ?? buildMonster(need.g.monster, lord);
     if (!old) {
-      this.settle(a, unique ? 3.6 : 1.9);
-      if (unique) a.root.scale.setScalar(1.45);
+      this.settle(a, lord ? 3 : 1.9);
       this.stage.scene.add(a.root);
     }
+    const huge = unique && UNIQUES[need.g.unique!].huge;
+    a.root.scale.setScalar(a.size * (huge ? HUGE : unique ? 1.3 : need.g.chief ? 0.9 : 1));
     need.actors.push(a);
     if (need.actors.length === need.enc.foes.length)
       need.foes = this.fight.add(
@@ -1042,10 +1116,14 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     return !old;
   }
 
+  /** Built as the lord of its kind. */
+  private lord(g: Roamer) {
+    return g.unique !== undefined || !!g.chief;
+  }
   private think(b: Beast, dt: number, busy: boolean) {
     const far = this.gap(b);
     const unique = b.g.unique !== undefined;
-    const sight = unique ? 10 : 7.5;
+    const sight = unique ? 12 : 7.5;
     b.daze -= dt;
     let speed = 0;
     if (!busy && b.foes.length && !b.gone) {
@@ -1077,7 +1155,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         if (b.wait < 0) {
           b.wait = 1 + Math.random() * 3;
           const a = Math.random() * Math.PI * 2;
-          b.goal = { x: b.g.x + Math.cos(a) * 4, z: b.g.z + Math.sin(a) * 4 };
+          const d = b.g.camp === undefined ? 4 : 1.6;
+          b.goal = { x: b.g.x + Math.cos(a) * d, z: b.g.z + Math.sin(a) * d };
         }
       } else speed = 1.2;
     }
@@ -1101,12 +1180,13 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (shown) this.parade(b, moved, busy, dt);
     // Its name is already at the top of the screen.
     if (b.tag) b.tag.visible = b.state !== 'caza';
-    b.tag?.position.set(b.x, heightAt(b.x, b.z) + (b.actors[0]?.height ?? 2) * 1.45 + 0.9, b.z);
+    b.tag?.position.set(b.x, heightAt(b.x, b.z) + (b.actors[0]?.tall ?? 2) + 0.9, b.z);
   }
   protected override shout(b: Beast) {
     super.shout(b);
     if (b.g.unique !== undefined) {
-      this.say(UNIQUES[b.g.unique].name, '#ff4f6d', 'Monstruo único');
+      const { name, huge } = UNIQUES[b.g.unique];
+      this.say(name, '#ff4f6d', huge ? 'Coloso' : 'Monstruo único');
       this.stage.shake = 0.9;
     }
   }
@@ -1117,13 +1197,19 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const town = townAt(this.at.x, this.at.z);
     let act: Act | null = null;
     const rift = this.open().find((r) => by(r, 2.6));
-    const chest = [...this.chests.values()].find((c) => !this.used(c.c.key) && by(c.c, 1.7));
+    const chest = [...this.chests.values()].find(
+      (c) => !this.used(c.c.key) && by(c.c, c.camp ? 2.4 : 1.7),
+    );
     const soul = this.feel();
+    const w = this.wisp();
+    const held = chest?.camp ? this.guards(chest.camp) : 0;
+    this.enterCamp(!!chest && held > 0, held);
     if (this.body.aloft || this.fight.active) act = null;
+    else if (w) act = { kind: 'espiritu', w };
     else if (soul) act = { kind: 'alma', soul };
     else if (this.brawl()!.hot) act = null;
     else if (rift) act = { kind: 'brecha', rift };
-    else if (chest) act = { kind: 'cofre', chest: chest.c };
+    else if (chest && !held) act = { kind: 'cofre', chest: chest.c };
     else if (town < 0) act = this.reach();
     else if (town >= 0) {
       const who = this.people.find((p) => p.town === town && by(p, 2.1));
@@ -1148,19 +1234,21 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
             ? a.chest.key
             : a.kind === 'hablar'
               ? a.who.name
-              : a.kind === 'alma'
-                ? a.soul.s.key + a.soul.left
-                : a.kind === 'fuente'
-                  ? a.source.key
-                  : a.kind === 'talar'
-                    ? a.prop.key
-                    : a.kind === 'pagina'
-                      ? a.page
-                      : 'site' in a
-                        ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
-                        : a.kind === 'tienda'
-                          ? a.house.kind
-                          : '');
+              : a.kind === 'espiritu'
+                ? a.w.s.key + a.w.x
+                : a.kind === 'alma'
+                  ? a.soul.s.key + a.soul.left
+                  : a.kind === 'fuente'
+                    ? a.source.key
+                    : a.kind === 'talar'
+                      ? a.prop.key
+                      : a.kind === 'pagina'
+                        ? a.page
+                        : 'site' in a
+                          ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
+                          : a.kind === 'tienda'
+                            ? a.house.kind
+                            : '');
     if (id(this.act()) !== id(act)) this.act.set(act);
 
     const region = regionAt(this.at.x, this.at.z);
@@ -1196,6 +1284,26 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         : null,
     );
     this.track();
+  }
+  /** Says where one has just walked into, and why a chest does not open. */
+  private enterCamp(locked: boolean, left: number) {
+    const c = camps().find((c) => this.gap(c) < CAMP + (this.camp?.id === c.id ? 6 : 1));
+    if (c?.id !== this.camp?.id) {
+      this.camp = c ? { id: c.id, told: false } : null;
+      if (c)
+        this.say(
+          c.name,
+          RANK_COLORS[c.rank],
+          this.used(campChest(c)) ? 'Ya está saqueado' : 'Vence a los guardias y abre su cofre',
+        );
+    }
+    if (!locked || !this.camp || this.camp.told || this.fight.active) return;
+    this.camp.told = true;
+    this.say(
+      'Cofre encadenado',
+      '#ffc94a',
+      left === 1 ? 'Queda 1 grupo de guardias' : `Quedan ${left} grupos de guardias`,
+    );
   }
   private towards(p: At) {
     return this.yaw + Math.PI - Math.atan2(p.x - this.at.x, p.z - this.at.z);
@@ -1281,6 +1389,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     switch (a.kind) {
       case 'alma':
         return this.soulLook();
+      case 'espiritu':
+        return { icon: 'spirit', label: 'Capturar' };
       case 'brecha':
         return { icon: 'portal', label: 'Brecha' };
       case 'cofre':
@@ -1317,6 +1427,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (this.busy()) return;
     this.release();
     this.dismount();
+    if (a.kind === 'espiritu') return this.capture(a.w);
+    if (a.kind !== 'alma') this.unshape();
     switch (a.kind) {
       case 'alma':
         this.raiseSoul(a.soul);
@@ -1389,7 +1501,18 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         // The lid gives way to the hands.
         this.later(430, () => {
           const save = this.game.save()!;
-          const loot = chestLoot(c.seed, c.rank, save.level, save.hero.cls, 'calma');
+          const camp = this.chests.get(c.key)?.camp;
+          const rank = Math.min(5, c.rank + (camp ? 1 : 0)) as Rank;
+          const loot = chestLoot(c.seed, rank, save.level, save.hero.cls, 'calma');
+          if (camp) {
+            loot.items = [rollItem(new Rng(c.seed), save.level, save.hero.cls, rank)];
+            loot.gold = Math.round(loot.gold * 2.2);
+            loot.essence += 10 + c.rank * 4;
+            loot.potions += 1;
+            this.game.sacked();
+            this.stage.pillar(this.spot3(c, 0), RANK_COLORS[rank], 2.2);
+            this.stage.shake = 0.7;
+          }
           this.game.use(c.key, c.until);
           this.game.openedChest();
           const overflow = this.game.collect(loot);
@@ -1400,7 +1523,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           this.later(850, () => {
             this.caught = false;
             this.arm();
-            this.found.set({ title: 'Cofre abierto', loot, overflow });
+            this.found.set({
+              title: camp ? 'El tesoro del campamento' : 'Cofre abierto',
+              loot,
+              overflow,
+            });
           });
         });
       }
@@ -1613,6 +1740,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected saddle() {
     if (this.busy()) return;
     if (this.mounted()) return this.dismount();
+    this.unshape(true);
     const m = mountOf(this.game.save()!);
     if (this.mount?.id !== m.id) {
       this.mount?.a.dispose();
@@ -1637,6 +1765,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (this.busy()) return;
     this.release();
     this.unhold();
+    this.unshape(true);
     this.vitals();
     this.keep();
     this.stage.paused = true;
@@ -1773,7 +1902,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   private draw() {
     const g = this.mini().nativeElement.getContext('2d');
     if (!g || !chart) return;
-    const S = 1.75;
+    const S = 1.35;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, 208, 208);
     g.translate(104, 104);
@@ -1800,11 +1929,13 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       g.fill();
     };
     for (const s of this.near) mark(s, s.kind === 'pesca' ? '#bfe6ff' : '#9cf07a', 2.5);
-    TOWNS.forEach((t) => mark(t, '#7fd4ff', 7, this.gap(t) < 260));
+    TOWNS.forEach((t) => mark(t, '#7fd4ff', 7, this.gap(t) < 420));
     for (const s of sites()) if (s.kind === 'mirador') mark(s, '#ff8f6b', 5);
+    for (const c of camps())
+      if (this.gap(c) < 90) mark(c, this.used(campChest(c)) ? '#8b8fa8' : '#ffb347', 6);
     for (const c of this.chests.values()) if (!this.used(c.c.key)) mark(c.c, '#ffc94a', 4);
     for (const b of this.beasts.values()) mark(b, '#ff4f6d', b.g.unique === undefined ? 4 : 8);
-    for (const r of this.open()) mark(r, RANK_COLORS[r.rank], 6, this.gap(r) < 130);
+    for (const r of this.open()) mark(r, RANK_COLORS[r.rank], 6, this.gap(r) < 220);
     g.rotate(-this.face);
     g.beginPath();
     g.moveTo(0, 13);

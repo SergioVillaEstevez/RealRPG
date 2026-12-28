@@ -60,6 +60,12 @@ export interface Shadow {
   rank: Rank;
 }
 
+/** A monster one can turn into. */
+export interface Spirit extends Shadow {
+  /** Times it has been captured: the bond grows with them. */
+  n: number;
+}
+
 /** A board of missions: its goals count from the numbers in `base`. */
 export interface Round {
   id: string;
@@ -87,7 +93,10 @@ export type CountId =
   | 'dungeons'
   | 'rifts'
   | 'uniques'
-  | 'shadows';
+  | 'shadows'
+  | 'camps'
+  | 'spirits'
+  | 'shifts';
 
 export interface Save {
   v: 1;
@@ -102,6 +111,9 @@ export interface Save {
   spec?: string;
   shadows?: Shadow[];
   squad?: string[];
+  /** Spirits of fallen monsters one can turn into, and the one at hand. */
+  spirits?: Spirit[];
+  form?: string;
   /** Skills in the two fight buttons. */
   loadout?: string[];
   gold: number;
@@ -182,7 +194,21 @@ export interface Spot {
 }
 
 export type MonsterId =
-  'lobo' | 'goblin' | 'arana' | 'golem' | 'orco' | 'espectro' | 'caballero' | 'dragon';
+  | 'lobo'
+  | 'goblin'
+  | 'arana'
+  | 'golem'
+  | 'orco'
+  | 'espectro'
+  | 'caballero'
+  | 'dragon'
+  | 'jabali'
+  | 'escorpion'
+  | 'minotauro'
+  | 'serpiente'
+  | 'ent'
+  | 'fenix'
+  | 'demonio';
 
 export interface Foe {
   name: string;

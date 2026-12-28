@@ -1,11 +1,13 @@
-import { TOWNS } from './realm';
-import { itemName, RANKS, SLOTS } from './data';
+import { MAP, TOWNS, UNIQUES } from './realm';
+import { itemName, MONSTERS, RANKS, SLOTS } from './data';
 import { itemKey, PAGES } from './lore';
 import { CountId, Item, Save, Slot, StatId } from './models';
 import { FEATS, modernize, STORY } from './quests';
 import { TREES } from './skills';
 import { MOUNTS } from './mounts';
 import { MAT_IDS } from './craft';
+import { MAX_BOND, MONSTER_IDS } from './forms';
+import { shadowKey } from './specs';
 
 /** Words typed in the options, in lower case, and what each one does to the save. */
 export const CODES: Record<string, { text: string; apply: (s: Save) => Save }> = {
@@ -63,6 +65,9 @@ function unlockAll(s: Save): Save {
     'rifts',
     'uniques',
     'shadows',
+    'camps',
+    'spirits',
+    'shifts',
   ];
   for (const k of COUNTS) counts[k] = Math.max(counts[k] ?? 0, goal(k));
   counts.bestPlus = 10;
@@ -107,14 +112,28 @@ function unlockAll(s: Save): Save {
       x: 0,
       z: 3,
       face: 0,
-      map: 2,
-      ...(s.realm?.map === 2 && s.realm),
+      map: MAP,
+      ...(s.realm?.map === MAP && s.realm),
       towns: TOWNS.map((_, i) => i),
     },
+    spirits: MONSTER_IDS.flatMap((monster) =>
+      [false, true].map((boss) => ({
+        key: shadowKey(monster, boss),
+        monster,
+        boss,
+        name: boss ? MONSTERS[monster].boss : MONSTERS[monster].name,
+        rank: 5 as const,
+        n: MAX_BOND,
+      })),
+    ),
     mounts: MOUNTS.map((m) => m.id),
     mats: Object.fromEntries(MAT_IDS.map((m) => [m, Math.max(s.mats?.[m] ?? 0, 99)])),
     finds: [
-      ...new Set([...(s.finds ?? []), ...[0, 1, 2, 3, 4, 5].flatMap((i) => ['m' + i, 'u' + i])]),
+      ...new Set([
+        ...(s.finds ?? []),
+        ...[0, 1, 2, 3, 4, 5].map((i) => 'm' + i),
+        ...UNIQUES.map((_, i) => 'u' + i),
+      ]),
     ],
     home: s.home ?? { stands: [null, null, null, null], store: [] },
     story: STORY.flatMap((c) => c.quests.map((q) => q.id)),

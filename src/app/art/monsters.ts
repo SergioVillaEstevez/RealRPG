@@ -5,11 +5,12 @@ import { addWeapon } from './gear';
 import { HUMAN_CLIPS, humanBody, humanBones, humanMotion } from './hunter';
 import { facet, loft, lock, Paint, Rig, Skin, spike, V3 } from './kit';
 import { addArmor } from './tailor';
+import { boar, demon, minotaur, phoenix, scorpion, serpent, treant } from './wilds';
 
-const M = (color: string, metal = 0.4): Paint => ({ color, metal });
-const G = (color: string): Paint => ({ color, glow: 1 });
+export const M = (color: string, metal = 0.4): Paint => ({ color, metal });
+export const G = (color: string): Paint => ({ color, glow: 1 });
 
-const HOLD: Pose = {
+export const HOLD: Pose = {
   torso: [0.2, -0.1, 0],
   head: [-0.15, 0.1, 0],
   armR: [0.05, 0, -0.45],
@@ -318,7 +319,7 @@ function knight(boss: boolean): Actor {
 }
 
 /* ---------- beasts ---------- */
-const lunge = (fwd: number, up = 0): Clip => ({
+export const lunge = (fwd: number, up = 0): Clip => ({
   keys: [
     [0.1, { torso: [-0.25, 0, 0], head: [-0.3, 0, 0], at: [0, -0.08, -0.15] }, 24],
     [
@@ -337,7 +338,7 @@ const lunge = (fwd: number, up = 0): Clip => ({
     ],
   ],
 });
-const beastClips = (fwd: number, up = 0) => ({
+export const beastClips = (fwd: number, up = 0) => ({
   attack: lunge(fwd, up),
   strike: lunge(fwd, up),
   windup: {
@@ -363,7 +364,7 @@ const beastClips = (fwd: number, up = 0) => ({
     keys: [[0.7, { torso: [-0.25, 0, 0], head: [-0.55, 0, 0], jaw: [0.8, 0, 0] }, 12]],
   } as Clip,
 });
-const beastMotion = (a: Actor, t: number, pose: Pose) => {
+export const beastMotion = (a: Actor, t: number, pose: Pose) => {
   const b = Math.sin(t * 2.2);
   const add = (n: string, x: number, y = 0, z = 0) => {
     if (!a.rig.bones[n]) return;
@@ -374,14 +375,19 @@ const beastMotion = (a: Actor, t: number, pose: Pose) => {
   add('jaw', 0.08 + b * 0.05);
   add('tail', b * 0.08, Math.sin(t * 1.9) * 0.3);
   add('tail2', 0, Math.sin(t * 1.9 - 0.8) * 0.35);
-  add('wingL', 0, 0, b * 0.14);
-  add('wingR', 0, 0, -b * 0.14);
+  // What lives in the air never stops beating its wings.
+  const beat = a.flies ? Math.sin(t * (6 + a.walking * 5)) * 0.5 : b * 0.14;
+  add('wingL', 0, 0, beat);
+  add('wingR', 0, 0, -beat);
+  // A body in links sways from one end to the other.
+  for (let i = 0; a.rig.bones['link' + i]; i++)
+    add('link' + i, 0, Math.sin(t * (1.6 + a.walking * 5) - i * 0.85) * (0.1 + a.walking * 0.2));
   add('armL', b * 0.05);
   add('armR', -b * 0.05);
   for (let i = 0; i < 8; i++) add('leg' + i, 0, 0, Math.sin(t * 5 + i * 1.7) * 0.035);
   const at = pose['at'] ?? [0, 0, 0];
-  pose['at'] = [at[0], at[1] + b * 0.015, at[2]];
-  if (a.walking < 0.05) return;
+  pose['at'] = [at[0], at[1] + (a.flies ? beat * -0.12 : b * 0.015), at[2]];
+  if (a.walking < 0.05 || a.flies) return;
   // Opposite legs together, as animals trot.
   const w = a.walking;
   const p = t * 9.5 * a.pace;
@@ -1273,7 +1279,7 @@ function dragon(boss: boolean): Actor {
   return new Actor(rig, 2.5 * s, {}, beastClips(0.6, 0.1), beastMotion);
 }
 
-function tri(a: V3, b: V3, c: V3) {
+export function tri(a: V3, b: V3, c: V3) {
   // A sliver of thickness keeps the ink hull happy.
   const g = new OctahedronGeometry(1);
   const p = g.attributes['position'];
@@ -1308,5 +1314,19 @@ export function buildMonster(id: MonsterId, boss: boolean): Actor {
       return wraith(boss);
     case 'dragon':
       return dragon(boss);
+    case 'jabali':
+      return boar(boss);
+    case 'escorpion':
+      return scorpion(boss);
+    case 'serpiente':
+      return serpent(boss);
+    case 'ent':
+      return treant(boss);
+    case 'fenix':
+      return phoenix(boss);
+    case 'minotauro':
+      return minotaur(boss);
+    case 'demonio':
+      return demon(boss);
   }
 }

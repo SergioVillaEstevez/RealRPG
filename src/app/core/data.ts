@@ -385,6 +385,13 @@ export const MONSTERS: Record<
   espectro: { name: 'Espectro errante', boss: 'Segador sin rostro', minLevel: 12, tempo: 0.95 },
   caballero: { name: 'Caballero hueco', boss: 'Comandante del vacío', minLevel: 16, tempo: 1 },
   dragon: { name: 'Cría de dragón', boss: 'Dragón de la grieta', minLevel: 24, tempo: 1.2 },
+  jabali: { name: 'Jabalí de hierro', boss: 'Tronchasendas', minLevel: 2, tempo: 1.1 },
+  escorpion: { name: 'Escorpión de basalto', boss: 'Aguijón del cañón', minLevel: 9, tempo: 0.9 },
+  minotauro: { name: 'Minotauro errante', boss: 'Señor del laberinto', minLevel: 13, tempo: 1.15 },
+  serpiente: { name: 'Sierpe de hielo', boss: 'Reina de las sierpes', minLevel: 7, tempo: 0.9 },
+  ent: { name: 'Ent podrido', boss: 'Corazón del bosque muerto', minLevel: 15, tempo: 1.3 },
+  fenix: { name: 'Fénix de ceniza', boss: 'Ave del último sol', minLevel: 23, tempo: 0.95 },
+  demonio: { name: 'Demonio del vacío', boss: 'Archidemonio', minLevel: 30, tempo: 1.05 },
 };
 
 /** Recommended level for a raid of each rank. */

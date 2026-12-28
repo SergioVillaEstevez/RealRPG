@@ -1,5 +1,5 @@
 import { ClassId, Hero, Item, Slot } from '../core/models';
-import { Actor, Clip, Clips, Pose } from './actor';
+import { Actor, Clip, Clips, Pose, strideOf } from './actor';
 import { addWeapon, GEAR_SLOTS, paletteOf } from './gear';
 import { mix } from './ink';
 import { buildHead } from './head';
@@ -1107,6 +1107,15 @@ export const HUMAN_CLIPS: Clips = {
   },
 };
 
+/** A smooth way through points at even times. */
+function path(t: number, p: number[]): number {
+  const n = p.length - 1;
+  const i = Math.min(n - 1, Math.floor(t * n));
+  const u = t * n - i;
+  const [a, b, c, d] = [p[Math.max(0, i - 1)], p[i], p[i + 1], p[Math.min(n, i + 2)]];
+  return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+}
+
 export function humanMotion(a: Actor, t: number, pose: Pose) {
   const add = (b: string, x: number, y = 0, z = 0) => {
     const p = pose[b] ?? a.rig.rest[b];
@@ -1164,32 +1173,60 @@ export function humanMotion(a: Actor, t: number, pose: Pose) {
     }
   } else if (a.gait && a.walking > 0.05) {
     const { phase, run } = a.gait;
-    const [s, c] = [Math.sin(phase), Math.cos(phase)];
     const r = Math.min(1, run);
     const fast = Math.max(0, run - 1);
     const k = Math.min(1, a.walking);
-    const mix = (x: number, y: number, z = y) => (x + (y - x) * r + (z - y) * fast) * k;
-    // The leg that comes forward folds; the one that pushes stays long.
-    const stride = mix(0.46, 0.86, 1.08);
-    const fold = mix(0.75, 1.55, 1.85);
-    const up = mix(0.04, 0.24, 0.3);
-    pose['thighL'] = [-s * stride - up, 0, 0.02];
-    pose['thighR'] = [s * stride - up, 0, -0.02];
-    pose['shinL'] = [Math.max(0, c) * fold + mix(0.08, 0.2) + Math.max(0, -s) * mix(0, 0.25), 0, 0];
-    pose['shinR'] = [Math.max(0, -c) * fold + mix(0.08, 0.2) + Math.max(0, s) * mix(0, 0.25), 0, 0];
-    // Arms against the legs, elbows closed when running.
-    pose['armL'] = [s * mix(0.4, 0.95, 1.1) + mix(0, 0.15), 0, 0.14];
-    pose['foreL'] = [mix(-0.25, -1.25, -1.45) - s * 0.2 * r, 0, 0];
-    add('armR', -s * mix(0.22, 0.5, 0.3) + mix(0, 0.15, 0.75), 0, mix(0, -0.12, -0.2));
-    pose['torso'] = [mix(0.07, 0.24, 0.42), s * mix(0.08, 0.2), c * mix(0.025, 0.02)];
-    pose['head'] = [mix(-0.03, -0.14, -0.28), -s * mix(0.05, 0.14), 0];
-    pose['hips'] = [0, -s * mix(0.05, 0.12), 0];
-    // Two bounces for each stride; running, both feet leave the ground.
-    pose['at'] = [
-      -c * mix(0.018, 0.008),
-      Math.abs(c) * mix(0.03, 0.1, 0.12) - mix(0.02, 0.1, 0.14),
-      0,
-    ];
+    const mix = (x: number, y: number, z = y) => x + (y - x) * r + (z - y) * fast;
+    const s = Math.sin(phase);
+    // Part of the turn each foot spends on the ground, and what it travels meanwhile.
+    const down = mix(0.58, 0.31, 0.26);
+    const span = strideOf(run) * down * k;
+    const turn = (((phase / (Math.PI * 2)) % 1) + 1) % 1;
+    const dip = Math.cos((turn - down / 2) * Math.PI * 4);
+    const y = -(mix(0.035, 0.085, 0.105) + dip * mix(0.014, 0.05, 0.045)) * k;
+    // Leg by leg: the foot is put where it belongs and hip and knee follow.
+    const limb = a.rig.bones['shinL'].position.y * -1;
+    const hip = a.rig.rest['bodyPos'][1] - 0.02 + y;
+    for (const [side, own] of [
+      ['L', turn],
+      ['R', (turn + 0.5) % 1],
+    ] as const) {
+      const [to, from] = [span * 0.42, -span * 0.58];
+      let [fz, fy] = [0, 0];
+      if (own < down) fz = to + (from - to) * (own / down);
+      else {
+        const t = (own - down) / (1 - down);
+        fz = path(t, [
+          from,
+          from - mix(0, 0.16, 0.22) * k,
+          mix(-0.02, -0.06) * k,
+          to + mix(0, 0.12, 0.2) * k,
+          to,
+        ]);
+        fy = path(t, [
+          0,
+          mix(0.15, 0.46, 0.56) * k,
+          mix(0.11, 0.44, 0.5) * k,
+          mix(0.1, 0.27, 0.34) * k,
+          0,
+        ]);
+      }
+      const h = hip - fy;
+      const d = Math.min(limb * 1.996, Math.hypot(fz, h));
+      const knee = 2 * Math.acos(d / (limb * 2));
+      pose['thigh' + side] = [-Math.atan2(fz, h) - knee / 2, 0, side === 'L' ? 0.02 : -0.02];
+      pose['shin' + side] = [knee, 0, 0];
+    }
+    // Arms against the legs, elbows closed when running; shoulders and hips turn against each other.
+    const w = Math.cos((turn - 0.04) * Math.PI * 2) * k;
+    pose['armL'] = [w * mix(0.42, 0.85, 1) + mix(0, 0.12) * k, 0, 0.14];
+    pose['foreL'] = [(mix(-0.25, -1.45, -1.6) - Math.max(0, -w) * 0.35 * r) * k, 0, 0];
+    add('armR', -w * mix(0.24, 0.55, 0.42) + mix(0, 0.2, 0.6) * k, 0, mix(0, -0.1, -0.18) * k);
+    add('foreR', (mix(0, -0.4, -0.25) - Math.max(0, w) * 0.3 * r) * k);
+    pose['torso'] = [mix(0.05, 0.23, 0.4) * k, -w * mix(0.08, 0.2, 0.24), s * mix(0.025, 0.03)];
+    pose['head'] = [mix(-0.03, -0.15, -0.3) * k, w * mix(0.06, 0.16, 0.2), 0];
+    pose['hips'] = [mix(0, 0.08, 0.12) * k, w * mix(0.06, 0.14), -s * 0.03];
+    pose['at'] = [-s * mix(0.016, 0.01) * k, y, 0];
     pose['body'] = [0, 0, a.lean];
   } else if (a.walking > 0.05) {
     const s = Math.sin(t * 7.5),
