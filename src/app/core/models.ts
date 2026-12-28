@@ -73,7 +73,8 @@ export type CountId =
   | 'dismantled'
   | 'quests'
   | 'days'
-  | 'raidRank';
+  | 'raidRank'
+  | 'dungeons';
 
 export interface Save {
   v: 1;
@@ -111,6 +112,8 @@ export interface Save {
   title?: string;
   /** Test mode: everything unlocked and within reach. */
   dev?: boolean;
+  /** Dungeon left halfway. */
+  run?: Run;
   totals: { walk: number; wins: number; raids: number; chests: number };
 }
 
@@ -158,7 +161,7 @@ export interface Foe {
 }
 
 export interface Encounter {
-  kind: 'monstruo' | 'emboscada' | 'rival' | 'incursion';
+  kind: 'monstruo' | 'emboscada' | 'rival' | 'incursion' | 'mazmorra';
   title: string;
   foes: Foe[];
   allies: { hero: Hero; equip: Partial<Record<Slot, Item>>; level: number }[];
@@ -166,6 +169,29 @@ export interface Encounter {
   seed: number;
   spotKey?: string;
   spotUntil?: number;
+  /** Dungeons only: which group of monsters this is. */
+  pack?: number;
+  /** Part of its life the first foe has already lost. */
+  opening?: number;
+}
+
+/** A dungeon being explored. The map itself comes from the seed. */
+export interface Run {
+  v: number;
+  seed: number;
+  rank: Rank;
+  level: number;
+  x: number;
+  z: number;
+  face: number;
+  /** Indexes of beaten groups, opened chests and visited rooms. */
+  dead: number[];
+  opened: number[];
+  seen: number[];
+  key: boolean;
+  door: boolean;
+  /** The spring heals once. */
+  drunk: boolean;
 }
 
 export interface Loot {

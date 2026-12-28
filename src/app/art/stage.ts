@@ -34,7 +34,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { facet, loft } from './kit';
 import { IcosahedronGeometry } from 'three';
 
-const dot = (() => {
+/** Soft round light. */
+export const dot = (() => {
   let t: Texture;
   return () =>
     (t ??= paint(64, (g) => {
@@ -46,7 +47,7 @@ const dot = (() => {
       g.fillRect(0, 0, 64, 64);
     }));
 })();
-function paint(size: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
+export function paint(size: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   draw(c.getContext('2d')!);
@@ -56,7 +57,7 @@ function paint(size: number, draw: (g: CanvasRenderingContext2D) => void): Canva
 }
 
 /** Summoning circle: rings, a hexagram and unreadable script. */
-function sigil(): CanvasTexture {
+export function sigil(): CanvasTexture {
   return paint(512, (g) => {
     g.translate(256, 256);
     g.strokeStyle = g.fillStyle = '#fff';
@@ -99,6 +100,8 @@ function sigil(): CanvasTexture {
 export interface StageOptions {
   /** Full dungeon backdrop and bloom, or a bare transparent canvas. */
   bare?: boolean;
+  /** Bloom but no backdrop: the scene brings its own place. */
+  open?: boolean;
   aura?: string;
 }
 
@@ -141,9 +144,11 @@ export class Stage {
     });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, opts.bare ? 2 : 1.75));
     if (!opts.bare) {
-      this.scene.background = new Color('#07070f');
-      this.scene.fog = new FogExp2('#0b0a1c', 0.075);
-      this.dungeon(opts.aura ?? '#7a5cff');
+      if (!opts.open) {
+        this.scene.background = new Color('#07070f');
+        this.scene.fog = new FogExp2('#0b0a1c', 0.075);
+        this.dungeon(opts.aura ?? '#7a5cff');
+      }
       const rt = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));

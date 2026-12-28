@@ -1,6 +1,20 @@
 import { computed, effect, Injectable, signal } from '@angular/core';
 import { CLASSES, itemName } from './data';
-import { CountId, Encounter, Hero, Item, Look, Loot, Save, Slot, Spot, StatId } from './models';
+import {
+  CountId,
+  Encounter,
+  Hero,
+  Item,
+  Look,
+  Loot,
+  Rank,
+  Run,
+  Save,
+  Slot,
+  Spot,
+  StatId,
+} from './models';
+import { bossPack, chestIn, layout, newRun, RUN_VERSION } from './dungeon';
 import {
   derive,
   infuseCost,
@@ -377,6 +391,68 @@ export class GameService {
       };
     });
     if (win && enc.spotKey) this.use(enc.spotKey, enc.spotUntil ?? 0);
+    if (enc.kind === 'mazmorra') this.afterPack(enc, win);
+  }
+
+  /* ---------- dungeons ---------- */
+  /** The one left halfway, unless the game has since changed how maps are made. */
+  readonly run = computed(() => {
+    const r = this.save()?.run;
+    return r?.v === RUN_VERSION ? r : null;
+  });
+  /** Everyone starts rested: at home there is no tavern to go to. */
+  startRun(rank: Rank) {
+    this.patch((s) => ({ run: newRun(randomSeed(), rank, s.level), hp: 1 }));
+  }
+  explore(change: Partial<Run>) {
+    if (this.run()) this.patch((s) => ({ run: { ...s.run!, ...change } }));
+  }
+  endRun() {
+    this.patch(() => ({ run: undefined }));
+  }
+  private afterPack(enc: Encounter, win: boolean) {
+    const run = this.run();
+    if (!run || enc.pack === undefined) return;
+    const map = layout(run.seed, run.rank, run.level);
+    if (!win) {
+      // Wakes up at the entrance, rested. What was beaten stays beaten.
+      const { x, z } = map.rooms[0];
+      this.patch(() => ({ hp: 1, run: { ...run, x, z, face: Math.PI } }));
+      return;
+    }
+    const boss = enc.pack === bossPack(map);
+    this.patch((s) => ({
+      run: { ...run, dead: [...new Set([...run.dead, enc.pack!])] },
+      counts: this.tally(s, { dungeons: boss ? 1 : 0 }),
+    }));
+  }
+  /** Opens a chest of the run and gives what it holds. */
+  loot(i: number): { loot: Loot; overflow: number } | null {
+    const run = this.run();
+    if (!run || run.opened.includes(i)) return null;
+    const map = layout(run.seed, run.rank, run.level);
+    const loot = chestIn(map, run, i, this.save()!.hero.cls);
+    this.explore({
+      opened: [...run.opened, i],
+      key: run.key || map.chests[i].kind === 'llave',
+    });
+    this.openedChest();
+    return { loot, overflow: this.collect(loot) };
+  }
+  drinkSpring() {
+    this.patch((s) => ({ hp: 1, run: { ...s.run!, drunk: true } }));
+  }
+  /** Same potion as in a fight. */
+  sip() {
+    this.patch((s) =>
+      s.potions < 1 || s.hp >= 1
+        ? {}
+        : {
+            potions: s.potions - 1,
+            hp: Math.min(1, s.hp + 0.35),
+            counts: this.tally(s, { potions: 1 }),
+          },
+    );
   }
 
   retreat(hp: number, potions: number) {

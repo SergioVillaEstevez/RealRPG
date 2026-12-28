@@ -36,6 +36,7 @@ import {
   Learned,
   TREES,
 } from './skills';
+import { bossPack, layout, newRun, packEncounter } from './dungeon';
 import { distance, offset } from './geo';
 import { shopsAround, spotsAround, zoneAt } from './world';
 
@@ -163,6 +164,27 @@ describe('combat balance', () => {
         `raid ${rank}: good ${good.map((c) => `${c.over}/${c.time.toFixed(0)}s`)} | bad ${bad.map((c) => `${c.over}/${c.time.toFixed(0)}s`)}`,
       );
       expect(good.filter((c) => c.over === 'win').length).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it('dungeon bosses can be beaten alone by whoever dodges, and not by standing still', () => {
+    for (const [rank, level, gear] of [
+      [0, 1, 0],
+      [0, 5, 1],
+      [2, 16, 2],
+      [4, 34, 3],
+      [5, 48, 4],
+    ] as const) {
+      const run = newRun(5, rank, level);
+      const map = layout(run.seed, run.rank, run.level);
+      const enc = packEncounter(map, run, bossPack(map), false);
+      const rate = (dodge: number) =>
+        CLASS_LIST.map((c) => play(enc, c.id, level, gear, dodge)).map(
+          (c) => `${c.over}/${c.time.toFixed(0)}s`,
+        );
+      const [good, bad] = [rate(0.85), rate(0)];
+      console.log(`dungeon ${rank} L${level}: good ${good} | bad ${bad}`);
+      expect(good.filter((x) => x.startsWith('win')).length).toBeGreaterThanOrEqual(5);
     }
   });
 

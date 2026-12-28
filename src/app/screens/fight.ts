@@ -11,6 +11,7 @@ import {
 import { Router } from '@angular/router';
 import { Vector3 } from 'three';
 import { Actor } from '../art/actor';
+import { THEMES } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
 import { Stage } from '../art/stage';
@@ -212,16 +213,25 @@ const SEATS = [
                 <p class="dim small">Mochila llena: lo que no cabía se ha convertido en esencia.</p>
               }
             } @else {
-              <p>
-                Pierdes un 5% de tu oro. Cúrate en una taberna, mejora tu equipo en el herrero y
-                vuelve.
-              </p>
+              @if (enc.kind === 'mazmorra') {
+                <p>
+                  Pierdes un 5% de tu oro y despiertas en la entrada, ya curado. Los enemigos que
+                  venciste no vuelven.
+                </p>
+              } @else {
+                <p>
+                  Pierdes un 5% de tu oro. Cúrate en una taberna, mejora tu equipo en el herrero y
+                  vuelve.
+                </p>
+              }
               <p class="dim">
                 Pulsa Esquivar justo antes del golpe: evitas el daño y tu siguiente ataque es
                 crítico.
               </p>
             }
-            <button class="btn block" (click)="leave()">Volver al mapa</button>
+            <button class="btn block" (click)="leave()">
+              {{ enc.kind === 'mazmorra' ? 'Seguir explorando' : 'Volver al mapa' }}
+            </button>
           </div>
         </div>
       }
@@ -705,6 +715,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     emboscada: 'Emboscada',
     rival: 'Duelo',
     incursion: 'Incursión',
+    mazmorra: 'Mazmorra',
   }[this.enc.kind];
   protected readonly rank = RANKS[this.enc.rank];
   protected readonly color = RANK_COLORS[this.enc.rank];
@@ -775,7 +786,12 @@ export class Fight implements AfterViewInit, OnDestroy {
 
   ngAfterViewInit() {
     const s = (this.stage = new Stage(this.canvas().nativeElement, {
-      aura: this.enc.kind === 'incursion' ? this.color : '#5a6cff',
+      aura:
+        this.enc.kind === 'mazmorra'
+          ? THEMES[this.enc.rank].lamp
+          : this.enc.kind === 'incursion'
+            ? this.color
+            : '#5a6cff',
     }));
     this.team = [this.save, ...this.enc.allies].map((m, i) => {
       const a = buildHunter(m.hero, m.equip);
@@ -785,6 +801,7 @@ export class Fight implements AfterViewInit, OnDestroy {
       return a;
     });
     this.nextFoe();
+    if (this.enc.opening) this.say('Golpe por sorpresa', '#ffd257');
     s.onFrame = (dt) => this.update(dt);
     if (this.enc.kind === 'incursion') this.say('Empieza la incursión', this.color);
     if (this.enc.kind === 'rival') {
@@ -1012,7 +1029,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     let loot: Loot | undefined;
     let overflow = 0;
     if (win) {
-      const pos = this.geo.pos();
+      const pos = this.enc.kind !== 'mazmorra' && this.geo.pos();
       loot = rewards(
         this.enc,
         this.save.hero.cls,
@@ -1036,7 +1053,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.leave();
   }
   protected leave() {
-    this.router.navigateByUrl('/mapa');
+    this.router.navigateByUrl(this.enc.kind === 'mazmorra' ? '/mazmorra' : '/mapa');
   }
 
   private say(text: string, color: string) {

@@ -56,6 +56,7 @@ function unlockAll(s: Save): Save {
     'dismantled',
     'quests',
     'days',
+    'dungeons',
   ];
   for (const k of COUNTS) counts[k] = Math.max(counts[k] ?? 0, goal(k));
   counts.bestPlus = 10;

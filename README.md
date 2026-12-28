@@ -5,6 +5,7 @@ RPG de acción para móvil que se juega caminando por tu propia ciudad. Hecho co
 - **Tu personaje**: seis roles, chico o chica, cara (ojos, nariz, boca) y pelo configurables, y siete ranuras de equipo que se ven puestas en el modelo 3D.
 - **Mapa real**: calles y comercios de OpenStreetMap. El supermercado es el herrero, la farmacia es el alquimista y los bares son tabernas. Si tu pueblo no los tiene en el mapa, aparece un comerciante ambulante.
 - **En la calle**: monstruos, emboscadas al andar, cazadores rivales, cofres y grietas de incursión de rango E a S.
+- **Desde casa**: mazmorras en 3D de rango E a S, con mapa distinto cada vez, llave, puerta sellada, cofres y jefe. Se pueden dejar a medias.
 - **Árbol de habilidades**: tres ramas por rol (`src/app/core/skills.ts`), un punto por nivel y una habilidad activa nueva en cada rama.
 - **Elementos**: fuego, hielo, rayo, veneno, luz y sombra (`src/app/core/elements.ts`). Cada monstruo tiene una debilidad y una resistencia; el herrero cambia el elemento de un arma.
 - **Solo**: las incursiones se juegan con tres aliados controlados por el juego. Todavía no hay multijugador en línea.

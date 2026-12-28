@@ -62,6 +62,12 @@ export const routes: Routes = [
     loadComponent: () => import('./screens/shop').then((m) => m.Shop),
   },
   {
+    path: 'mazmorra',
+    canActivate: [hasHero],
+    data: { bare: true },
+    loadComponent: () => import('./screens/dungeon').then((m) => m.Dungeon),
+  },
+  {
     path: 'combate',
     canActivate: [hasHero, hasFight],
     data: { bare: true },
