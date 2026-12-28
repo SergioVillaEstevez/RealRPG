@@ -1,6 +1,14 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { EYE_SHAPES, faceOf, MARKS, MOODS, MOUTH_SHAPES, NOSE_SHAPES } from '../art/face-shapes';
+import {
+  EYE_SHAPES,
+  faceOf,
+  JAW_SHAPES,
+  MARKS,
+  MOODS,
+  MOUTH_SHAPES,
+  NOSE_SHAPES,
+} from '../art/face-shapes';
 import { CUTS, FRINGE_CUTS } from '../art/hair';
 import { CLASS_LIST, CLASSES, className, STATS } from '../core/data';
 import { GameService } from '../core/game.service';
@@ -13,6 +21,7 @@ import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
 type RowKey =
   | 'eyeShape'
   | 'eyes'
+  | 'jaw'
   | 'nose'
   | 'mouth'
   | 'mood'
@@ -32,6 +41,7 @@ interface Row {
 type Tab = 'cara' | 'gesto' | 'pelo';
 const ROWS: Record<Tab, Row[]> = {
   cara: [
+    { key: 'jaw', label: 'Mandíbula', names: JAW_SHAPES.map((j) => j.name) },
     { key: 'eyeShape', label: 'Ojos', names: EYE_SHAPES.map((e) => e.name) },
     { key: 'eyes', label: 'Iris', colors: EYES },
     { key: 'nose', label: 'Nariz', names: NOSE_SHAPES.map((n) => n.name) },
@@ -311,6 +321,13 @@ const ROWS: Record<Tab, Row[]> = {
     .stats .bar {
       height: 6px;
     }
+    @media (max-width: 380px) {
+      .row .btn,
+      .tabs .cut {
+        padding-inline: 8px;
+        white-space: nowrap;
+      }
+    }
     /* On short phones the options scroll, so the face stays in view. */
     @media (max-height: 740px) {
       .rows {
@@ -333,7 +350,7 @@ const ROWS: Record<Tab, Row[]> = {
     }
     .pick {
       display: grid;
-      grid-template-columns: 66px minmax(0, 1fr);
+      grid-template-columns: 74px minmax(0, 1fr);
       align-items: center;
       margin-right: -16px;
     }

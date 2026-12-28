@@ -23,6 +23,7 @@ export interface Look {
   /** Face pieces, by position in the lists of art/head.ts. */
   eyeShape?: number;
   nose?: number;
+  jaw?: number;
   mouth?: number;
   /** Expression and mark of the face. */
   mood?: number;

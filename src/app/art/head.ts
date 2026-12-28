@@ -9,7 +9,7 @@ import {
 } from 'three';
 import { Hero, Look } from '../core/models';
 import { buildHair, CUTS, FRINGE_CUTS } from './hair';
-import { faceOf, NOSE_SHAPES } from './face-shapes';
+import { faceOf, JAW_SHAPES, NOSE_SHAPES } from './face-shapes';
 import { alpha, mix } from './ink';
 import { loft, lock, Paint, Rig, shade, V3 } from './kit';
 import { paintFeatures } from './portrait-head';
@@ -46,6 +46,18 @@ const skull = (girl: boolean): Ring[] => {
     [0.256, 0.008, 0.012, -0.012],
   ];
 };
+/** Height of the mouth's lower edge: from there down the chin can be longer. */
+const lip = (girl: boolean) => (girl ? -0.029 : -0.043);
+const jawed = (girl: boolean, look: Look): Ring[] => {
+  const { wide, long } = pick(JAW_SHAPES, look.jaw);
+  const m = lip(girl);
+  return skull(girl).map(([y, rx, rz, dz], i) => [
+    y < m ? m + (y - m) * long : y,
+    rx * (wide[i] ?? 1),
+    rz,
+    dz,
+  ]);
+};
 /** Radii of the skull at a height. */
 function ringAt(rings: Ring[], y: number): Ring {
   const i = Math.max(
@@ -72,6 +84,10 @@ function relief(x: number, y: number, look: Look): number {
   const ax = Math.abs(x);
   const k = girl ? 0.58 : 1;
   // Nose: rises along the bridge and ends abruptly under the tip.
+  const jaw = pick(JAW_SHAPES, look.jaw);
+  const m = lip(girl);
+  // Same place of the chin, however long it is.
+  const low = y < m ? m + (y - m) / jaw.long : y;
   const t = (0.064 - y) / ((girl ? 0.052 : 0.062) * shape.len);
   const nose =
     t > 0 && t < 1.22
@@ -88,8 +104,10 @@ function relief(x: number, y: number, look: Look): number {
     0.003 * bump(y, 0.03, 0.014) * bump(ax, 0.056, 0.016) +
     0.0036 * bump(y, girl ? -0.021 : -0.034, 0.0042) * bump(x, 0, 0.012) +
     0.0036 * bump(y, girl ? -0.029 : -0.043, 0.0042) * bump(x, 0, 0.011) -
-    0.003 * bump(y, girl ? -0.038 : -0.052, 0.005) * bump(x, 0, 0.016) +
-    0.006 * k * bump(y, girl ? -0.052 : -0.063, 0.011) * bump(x, 0, 0.014)
+    0.003 * bump(low, girl ? -0.038 : -0.052, 0.005) * bump(x, 0, 0.016) +
+    0.006 * k * bump(low, girl ? -0.052 : -0.063, 0.011) * bump(x, 0, 0.014 * jaw.wide[1]) -
+    0.006 * (jaw.cleft ?? 0) * bump(low, girl ? -0.052 : -0.064, 0.009) * bump(x, 0, 0.0035) -
+    0.005 * (jaw.hollow ?? 0) * bump(y, 0.0, 0.02) * bump(ax, 0.056, 0.014)
   );
 }
 /** Point of the head at a height and an angle; 0 looks forward. */
@@ -191,15 +209,20 @@ function drawFace(g: CanvasRenderingContext2D, look: Look, closed: boolean) {
   for (let i = 0; i <= 8; i++) {
     const x = -0.084 + i * 0.021;
     const open = split === undefined ? 0 : Math.max(0, 1 - Math.abs(x - split * 0.09) / 0.034);
-    teeth.push([x, (i % 2 ? 0.116 : 0.088 + (i % 4) * 0.003) + open * 0.08]);
+    teeth.push([x, (i % 2 ? 0.116 : 0.088 + (i % 4) * 0.003) + open * 0.05]);
   }
   teeth.push([0.09, 0.088], [0.09, 0.165]);
   if (cutOf.flow !== 'back') cut(g, dark, teeth);
+  const jaw = pick(JAW_SHAPES, look.jaw);
+  const [plain, own] = [skull(girl), jawed(girl, look)];
+  // The shadow keeps its place on the cheek when the jaw is wider or narrower.
+  const fit = ([x, y]: Pt): Pt =>
+    x < -0.08 ? [x, y] : [(x * ringAt(own, y)[1]) / ringAt(plain, y)[1], y];
   // One hard shadow from temple to chin, away from the light.
   cut(
     g,
     dark,
-    girl
+    (girl
       ? [
           [-0.09, 0.1],
           [-0.069, 0.07],
@@ -218,8 +241,23 @@ function drawFace(g: CanvasRenderingContext2D, look: Look, closed: boolean) {
           [-0.03, -0.05],
           [-0.014, -0.062],
           [-0.09, -0.062],
-        ],
+        ]
+    ).map((p) => fit(p as Pt)),
   );
+  if (jaw.hollow)
+    // On the lit side; the other one is already in the shade.
+    cut(g, dark, [
+      [0.088, 0.04],
+      [0.044, -0.014],
+      [0.088, 0.012],
+    ]);
+  if (jaw.cleft)
+    cut(g, dark, [
+      [-0.0014, girl ? -0.043 : -0.052],
+      [0.0016, girl ? -0.043 : -0.052],
+      [0.0008, -0.0595],
+      [-0.0006, -0.0595],
+    ]);
   g.save();
   g.translate(PX(0), PY(girl ? 0.058 : 0.062) - 10 * INKED);
   g.scale(INKED, INKED);
@@ -285,7 +323,7 @@ function faceMesh(rig: Rig, look: Look, rings: Ring[]): Mesh {
 export function buildHead(rig: Rig, hero: Hero) {
   const look = faceOf(hero);
   const girl = look.body === 'b';
-  const rings = skull(girl);
+  const rings = jawed(girl, look);
   rig.add('head', headGeo(rings, look), { color: look.skin, kind: 'skin' });
   // Ear: a rolled rim around a darker shell, with a lobe.
   const ear = { p: [0.093, 0.045, -0.006] as V3, r: [-0.16, 0.42, -0.1] as V3 };

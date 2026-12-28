@@ -203,6 +203,7 @@ export function randomHunter(rng: Rng, level: number, cls?: ClassId) {
   for (const { id } of SLOTS)
     if (id === 'arma' || rng.next() < 0.45 + level * 0.02)
       equip[id] = rollItem(rng, level, c, 0, id);
+  hero.look.jaw = rng.int(0, 7);
   return { hero, equip };
 }
 /** Styles that suit each body best, first one by default. Players can pick any. */

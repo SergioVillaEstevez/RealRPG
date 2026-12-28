@@ -2,7 +2,7 @@
 
 RPG de acción para móvil que se juega caminando por tu propia ciudad. Hecho con Angular, three.js y MapLibre.
 
-- **Tu personaje**: seis roles, chico o chica, cara (ojos, nariz, boca) y pelo configurables, y siete ranuras de equipo que se ven puestas en el modelo 3D.
+- **Tu personaje**: seis roles, chico o chica, cara (mandíbula, ojos, nariz, boca) y pelo configurables, y siete ranuras de equipo que se ven puestas en el modelo 3D.
 - **Mapa real**: calles y comercios de OpenStreetMap. El supermercado es el herrero, la farmacia es el alquimista y los bares son tabernas. Si tu pueblo no los tiene en el mapa, aparece un comerciante ambulante.
 - **En la calle**: monstruos, emboscadas al andar, cazadores rivales, cofres y grietas de incursión de rango E a S.
 - **Mundo virtual**: un mundo abierto en 3D para jugar desde casa, con seis ciudades y seis regiones. Tiene historia por capítulos, encargos diarios, monturas, ruinas con acertijos, cuevas, día y noche, clima, pesca y recolección para fabricar, y una casa propia.

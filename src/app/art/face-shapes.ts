@@ -34,6 +34,26 @@ export const NOSE_SHAPES: NoseShape[] = [
   { name: 'Aguileña', len: 1.1, out: 1.2, wide: 0.95, hump: 0.005 },
   { name: 'Ancha', len: 1, out: 0.95, wide: 1.6, hump: 0 },
 ];
+interface JawShape {
+  name: string;
+  /** Widths of the point of the chin, the chin, the jaw, its corner and the cheekbone. */
+  wide: [number, number, number, number, number];
+  /** Stretch of all that is under the mouth. */
+  long: number;
+  /** Dent in the chin, and hollow under the cheekbone. */
+  cleft?: number;
+  hollow?: number;
+}
+export const JAW_SHAPES: JawShape[] = [
+  { name: 'Natural', wide: [1, 1, 1, 1, 1], long: 1 },
+  { name: 'Afilada', wide: [0.7, 0.6, 0.78, 0.91, 0.98], long: 1.18 },
+  { name: 'Cuadrada', wide: [2.3, 1.75, 1.2, 1.08, 1.02], long: 1 },
+  { name: 'Redonda', wide: [2.2, 1.5, 1.15, 1.07, 1.03], long: 0.78 },
+  { name: 'Larga', wide: [1.9, 1.35, 1.02, 0.96, 0.97], long: 1.45 },
+  { name: 'Angulosa', wide: [1.6, 1.25, 1.1, 1.07, 1.01], long: 1.15, hollow: 1 },
+  { name: 'Corazón', wide: [0.7, 0.66, 0.84, 0.98, 1.04], long: 0.86 },
+  { name: 'Partida', wide: [2, 1.5, 1.1, 1.02, 1], long: 1.18, cleft: 1 },
+];
 export const MOUTH_SHAPES = [
   'Seria',
   'Sonrisa',

@@ -140,9 +140,9 @@ export const FRINGE_CUTS: Fringe[] = [
   {
     name: 'Cortina',
     edge: [-0.98, -0.66, -0.33, 0, 0.33, 0.66, 0.98],
-    tip: [0.0, 0.03, 0.066, 0.066, 0.03, 0.0],
+    tip: [0.0, 0.026, 0.058, 0.058, 0.026, 0.0],
     part: 0,
-    sweep: (a) => Math.sign(a || 1) * 0.4 * Math.exp(-((a / 0.62) ** 2)),
+    sweep: (a) => Math.sign(a || 1) * 0.34 * Math.exp(-((a / 0.62) ** 2)),
     tooth: 0.06,
     split: 0,
   },
@@ -175,10 +175,10 @@ export const FRINGE_CUTS: Fringe[] = [
   {
     name: 'Corto',
     edge: [-0.98, -0.66, -0.36, -0.08, 0.2, 0.52, 0.98],
-    tip: [0.1, 0.112, 0.104, 0.116, 0.108, 0.1],
+    tip: [0.088, 0.102, 0.086, 0.106, 0.09, 0.096],
     part: 0.03,
     sweep: (a) => 0.16 * Math.exp(-((a / 0.8) ** 2)),
-    tooth: 0.034,
+    tooth: 0.044,
   },
 ];
 
@@ -186,10 +186,14 @@ const C = new Vector3(0, 0.15, -0.016);
 const R = [0.105, 0.112, 0.118];
 /** Length of hair from the crown to the widest point of the head. */
 const DOME = 0.19;
+/** Lengths between which a parting opens: from the hairline, not from the crown. */
+const PARTING: [number, number] = [0.155, 0.255];
 const ss = (a: number, b: number, v: number) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+/** 1 where the hairline goes up, at each side of the forehead. */
+const temple = (u: number) => Math.exp(-(((Math.abs(u) - 0.5) / 0.2) ** 2));
 const rnd = (i: number) => {
   const v = Math.sin(i * 127.1 + 3.7) * 43758.5453;
   return v - Math.floor(v);
@@ -299,7 +303,8 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
   // Scalp: what shows between clumps, and the shaved sides of the cuts combed back.
   const scalp = (u: number) => {
     const a = Math.abs(u);
-    const front = cut.flow === 'back' ? 0.148 : 0.13;
+    // Combed back it shows whole: a peak in the middle and higher at the temples.
+    const front = cut.flow === 'back' ? 0.172 - 0.014 * temple(u) : 0.172;
     return (
       front +
       (0.255 - front) * ss(0.62, 1.15, a) -
@@ -336,7 +341,7 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
 
   const fall: Surface = (u, s, off) => {
     const front = Math.exp(-((u / 1.0) ** 2));
-    const a = u + fr.sweep(u) * ss(0.05, 0.21, s) * (1 - ss(0.9, 1.5, Math.abs(u)));
+    const a = u + fr.sweep(u) * ss(...PARTING, s) * (1 - ss(0.9, 1.5, Math.abs(u)));
     const pole = new Vector3(fr.part, 0.112, -0.01 + 0.045 * Math.cos(u)).normalize();
     const lift = vol * Math.sin(Math.PI * Math.min(1, s / 0.27)) * (0.75 + 0.45 * front);
     const o = off + lift;
@@ -465,10 +470,10 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
     );
   } else if (cut.flow === 'back') {
     // Combed over the top: clumps run side by side from the forehead to the nape.
-    const top = 1.33;
+    const top = 1.47;
     const back: Surface = (u, s, off) => {
       const o = off + vol * Math.exp(-(((s - 0.085) / 0.06) ** 2)) * Math.cos(u);
-      const psi = top - s / 0.114;
+      const psi = top - 0.12 * temple(u) - s / 0.114;
       const p = Math.max(psi, -1.45);
       const pt = onHead(
         new Vector3(Math.sin(u), Math.cos(u) * Math.cos(p), Math.cos(u) * Math.sin(p)),
