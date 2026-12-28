@@ -3,6 +3,7 @@ import { DUNGEONS, dungeonLevel } from './dungeon';
 import { Encounter, MonsterId, Rank } from './models';
 import { hash, Rng } from './rng';
 import { monsterFoe } from './rules';
+import { isNight } from './sky';
 
 /**
  * The virtual world: always the same land, with monsters, chests and rifts that change with the
@@ -13,16 +14,16 @@ export interface At {
   z: number;
 }
 /** Nobody gets further than this from the centre. */
-export const EDGE = 158;
+export const EDGE = 316;
 
 /* ---------- regions ---------- */
 export const REGIONS: { name: string; text: string; x: number; z: number }[] = [
   { name: 'Pradera del Alba', text: 'Tierra tranquila', x: 0, z: 0 },
-  { name: 'Valle de Escarcha', text: 'Nieve que no se derrite', x: 10, z: -112 },
-  { name: 'Cañón Rojo', text: 'Territorio orco', x: 114, z: -22 },
-  { name: 'Marisma Esmeralda', text: 'No sigas las luces', x: -112, z: -22 },
-  { name: 'Tierras de Ceniza', text: 'El suelo aún arde', x: 78, z: 104 },
-  { name: 'Páramo del Vacío', text: 'Donde se rompió el cielo', x: -78, z: 104 },
+  { name: 'Valle de Escarcha', text: 'Nieve que no se derrite', x: 20, z: -212 },
+  { name: 'Cañón Rojo', text: 'Territorio orco', x: 216, z: -42 },
+  { name: 'Marisma Esmeralda', text: 'No sigas las luces', x: -212, z: -42 },
+  { name: 'Tierras de Ceniza', text: 'El suelo aún arde', x: 150, z: 198 },
+  { name: 'Páramo del Vacío', text: 'Donde se rompió el cielo', x: -150, z: 198 },
 ];
 const lattice = (x: number, z: number) => {
   let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263);
@@ -42,8 +43,8 @@ const smooth = (x: number, z: number) => {
 };
 export function regionAt(x: number, z: number): Rank {
   const [a, b] = [
-    x + (smooth(x / 17, z / 17) - 0.5) * 26,
-    z + (smooth(x / 17 + 90, z / 17) - 0.5) * 26,
+    x + (smooth(x / 26, z / 26) - 0.5) * 44,
+    z + (smooth(x / 26 + 90, z / 26) - 0.5) * 44,
   ];
   let best = 0;
   let near = Infinity;
@@ -55,7 +56,7 @@ export function regionAt(x: number, z: number): Rank {
 }
 
 /* ---------- towns ---------- */
-export type HouseKind = 'casa' | 'herrero' | 'alquimista' | 'taberna' | 'torre';
+export type HouseKind = 'casa' | 'hogar' | 'herrero' | 'alquimista' | 'taberna' | 'torre';
 export interface House {
   kind: HouseKind;
   x: number;
@@ -78,28 +79,40 @@ export interface Town {
 }
 const PLACES: Pick<Town, 'name' | 'x' | 'z' | 'r' | 'rank'>[] = [
   { name: 'Ciudad de Albor', x: 0, z: 0, r: 27, rank: 0 },
-  { name: 'Villa Escarcha', x: 18, z: -116, r: 19, rank: 1 },
-  { name: 'Puerta Roja', x: 118, z: -12, r: 19, rank: 2 },
-  { name: 'Último Fuego', x: 4, z: 122, r: 19, rank: 4 },
+  { name: 'Villa Escarcha', x: 30, z: -215, r: 19, rank: 1 },
+  { name: 'Puerta Roja', x: 222, z: -26, r: 19, rank: 2 },
+  { name: 'Último Fuego', x: 62, z: 226, r: 19, rank: 4 },
+  { name: 'Candil', x: -206, z: -50, r: 20, rank: 3 },
+  { name: 'Bastión del Eclipse', x: -146, z: 186, r: 20, rank: 5 },
 ];
-/** Roads wander a little; the last one only leads into the marsh. */
+/** Roads wander a little. The way to the last town starts in the one before. */
 const ROADS: At[][] = [
   [PLACES[0], PLACES[1]],
   [PLACES[0], PLACES[2]],
   [PLACES[0], PLACES[3]],
-  [PLACES[0], { x: -108, z: -18 }],
+  [PLACES[0], PLACES[4]],
+  [PLACES[3], PLACES[5]],
 ].map(([a, b], n) => {
   const [dx, dz] = [b.x - a.x, b.z - a.z];
   const l = Math.hypot(dx, dz);
-  return Array.from({ length: 25 }, (_, i) => {
-    const t = i / 24;
-    const s = Math.sin(t * Math.PI) * Math.sin(t * 7 + n * 2) * 13;
+  return Array.from({ length: 49 }, (_, i) => {
+    const t = i / 48;
+    const s = Math.sin(t * Math.PI) * Math.sin(t * 7 + n * 2) * 22;
     return { x: a.x + dx * t - (dz / l) * s, z: a.z + dz * t + (dx / l) * s };
   });
 });
+const BOXES = ROADS.map((r) => ({
+  x0: Math.min(...r.map((p) => p.x)) - 24,
+  x1: Math.max(...r.map((p) => p.x)) + 24,
+  z0: Math.min(...r.map((p) => p.z)) - 24,
+  z1: Math.max(...r.map((p) => p.z)) + 24,
+}));
+/** Metres to the nearest road, up to about 20. */
 export function roadGap(x: number, z: number): number {
   let best = 99;
-  for (const road of ROADS)
+  for (const [n, road] of ROADS.entries()) {
+    const box = BOXES[n];
+    if (x < box.x0 || x > box.x1 || z < box.z0 || z > box.z1) continue;
     for (let i = 1; i < road.length; i++) {
       const [a, b] = [road[i - 1], road[i]];
       if (Math.abs(a.x - x) > 24 || Math.abs(a.z - z) > 24) continue;
@@ -107,6 +120,7 @@ export function roadGap(x: number, z: number): number {
       const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
       best = Math.min(best, Math.hypot(x - a.x - dx * t, z - a.z - dz * t));
     }
+  }
   return best;
 }
 const apart = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -165,6 +179,32 @@ const FOLK: { name: string; lines: string[] }[][] = [
       lines: ['Dicen que en el Páramo hay un rey sin corona. Dicen que espera a alguien.'],
     },
   ],
+  [
+    {
+      name: 'Madre Candil',
+      lines: ['Colgamos un farol por cada uno que volvió. Hay más clavos que faroles.'],
+    },
+    {
+      name: 'Pescador Ulises',
+      lines: [
+        'Donde el agua hace círculos, hay pez. Espera a que el corcho esté en lo verde y tira.',
+        'Con lluvia pican más grandes. No sé por qué. Ellos tampoco.',
+      ],
+    },
+  ],
+  [
+    {
+      name: 'Centinela Iria',
+      lines: ['Aquí la noche no se va del todo. Si oyes que te llaman, no contestes.'],
+    },
+    {
+      name: 'Cartógrafo Nilo',
+      lines: [
+        'En cada región hay una torre alta. Sube y dibujarás todo lo que veas.',
+        'Y hay cuevas que no salen en ningún mapa. Ni en el mío.',
+      ],
+    },
+  ],
 ];
 
 export const TOWNS: Town[] = PLACES.map((p, n) => {
@@ -203,6 +243,9 @@ export const TOWNS: Town[] = PLACES.map((p, n) => {
       face: a + Math.PI,
     };
   });
+  // One of the capital is for sale.
+  const own = n ? undefined : houses.find((h) => h.kind === 'casa');
+  if (own) own.kind = 'hogar';
   return {
     ...p,
     gates,
@@ -226,9 +269,11 @@ export const plaza = (t: Town): At => ({ x: t.x, z: t.z + 3 });
 
 /* ---------- ground ---------- */
 export const STEP = 2;
-export const SIDE = 171;
+export const SIDE = 341;
 export const WATER = -1.35;
-const HALF = ((SIDE - 1) * STEP) / 2;
+/** Width of the whole square that is drawn. */
+export const SPAN = (SIDE - 1) * STEP;
+const HALF = SPAN / 2;
 let ground: Float32Array | undefined;
 /** Heights every two metres, worked out once. */
 export function heights(): Float32Array {
@@ -264,6 +309,110 @@ export function heightAt(x: number, z: number): number {
     : g[k + SIDE + 1] +
         (g[k + SIDE] - g[k + SIDE + 1]) * (1 - u) +
         (g[k + 1] - g[k + SIDE + 1]) * (1 - v);
+}
+
+/* ---------- places worth finding ---------- */
+export type SiteKind = 'mirador' | 'ruina' | 'cueva';
+export interface Site extends At {
+  kind: SiteKind;
+  rank: Rank;
+  /** Way it looks. */
+  face: number;
+  /** Round things one bumps into. */
+  blocks: { x: number; z: number; r: number }[];
+}
+/** Metres kept clear of trees around each one. */
+const ROOM: Record<SiteKind, number> = { mirador: 6, ruina: 9, cueva: 7 };
+/** The four stones of a ruin, always in the same corners. */
+export const stonesOf = (s: Site): At[] =>
+  [0, 1, 2, 3].map((i) => {
+    const a = s.face + 0.9 + i * 1.5;
+    return { x: s.x + Math.sin(a) * 4.6, z: s.z + Math.cos(a) * 4.6 };
+  });
+export const siteKey = (s: Site) => s.kind[0] + s.rank;
+let places: Site[] | undefined;
+/** A watchtower, a ruin and a hidden cave in each region. They never move. */
+export function sites(): Site[] {
+  if (places) return places;
+  const out: Site[] = [];
+  const kinds: [SiteKind, number, number][] = [
+    ['mirador', 7, 17],
+    ['ruina', 14, 99],
+    ['cueva', 20, 99],
+  ];
+  REGIONS.forEach((r, n) => {
+    const rank = n as Rank;
+    for (const [kind, near, far] of kinds) {
+      const rng = new Rng(seedOf('s', kind, rank));
+      // Fewer demands with every try, so there is always one.
+      for (let t = 0; t < 6000; t++) {
+        const [a, d] = [rng.range(0, Math.PI * 2), rng.range(kind === 'cueva' ? 55 : 30, 110)];
+        const [x, z] = [r.x + Math.cos(a) * d, r.z + Math.sin(a) * d];
+        // Against the mountains there would be no room to look at it.
+        if (Math.hypot(x, z) > EDGE - 38) continue;
+        const road = roadGap(x, z);
+        if (road < near || (road > far && t < 3000) || !wild(x, z, near)) continue;
+        if ([0, 1, 2, 3].some((k) => regionAt(x + (k - 1.5) * 8, z + (k % 2) * 8) !== rank))
+          continue;
+        if (UNIQUES.some((u) => Math.hypot(u.x - x, u.z - z) < 28)) continue;
+        if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 45)) continue;
+        const h = [0, 1, 2, 3, 4, 5, 6, 7].map((k) =>
+          heightAt(x + Math.cos(k * 0.785) * 5.5, z + Math.sin(k * 0.785) * 5.5),
+        );
+        if (Math.max(...h) - Math.min(...h) > 0.9 + t / 4000 || Math.min(...h) < WATER + 0.5)
+          continue;
+        const face = rng.range(0, 6.28);
+        const s: Site = { kind, rank, x, z, face, blocks: [] };
+        s.blocks =
+          kind === 'mirador'
+            ? [{ x, z, r: 1.9 }]
+            : kind === 'ruina'
+              ? [...stonesOf(s).map((p) => ({ ...p, r: 0.6 })), { x, z, r: 0.75 }]
+              : [-1, 1, 0].map((k) => ({
+                  x: x + Math.sin(face + k * 1.9) * (k ? 1.9 : -0.9),
+                  z: z + Math.cos(face + k * 1.9) * (k ? 1.9 : -0.9),
+                  r: k ? 1.25 : 1.7,
+                }));
+        out.push(s);
+        break;
+      }
+    }
+  });
+  return (places = out);
+}
+let sheets: (At & { rank: Rank })[] | undefined;
+/** Twelve pages of a diary, two in each region. */
+export function pages(): (At & { rank: Rank })[] {
+  if (sheets) return sheets;
+  const out: (At & { rank: Rank })[] = [];
+  REGIONS.forEach((r, rank) => {
+    const rng = new Rng(seedOf('n', rank));
+    for (let t = 0, n = 0; n < 2 && t < 4000; t++) {
+      const [a, d] = [rng.range(0, Math.PI * 2), rng.range(25, 115)];
+      const [x, z] = [r.x + Math.cos(a) * d, r.z + Math.sin(a) * d];
+      if (regionAt(x, z) !== rank || !wild(x, z, 5) || !bare(x, z)) continue;
+      if (sites().some((s) => Math.hypot(s.x - x, s.z - z) < 14)) continue;
+      if (UNIQUES.some((u) => Math.hypot(u.x - x, u.z - z) < 14)) continue;
+      if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 40)) continue;
+      out.push({ x, z, rank: rank as Rank });
+      n++;
+    }
+  });
+  return (sheets = out);
+}
+/** Someone lost in a region today. */
+export function lostIn(rank: Rank, day: number): At {
+  const rng = new Rng(seedOf('l', rank, day));
+  const r = REGIONS[rank];
+  for (let t = 0; t < 4000; t++) {
+    const [a, d] = [rng.range(0, Math.PI * 2), rng.range(35, 100)];
+    const [x, z] = [r.x + Math.cos(a) * d, r.z + Math.sin(a) * d];
+    if (regionAt(x, z) !== rank || !wild(x, z, 6) || !bare(x, z)) continue;
+    if (sites().some((s) => Math.hypot(s.x - x, s.z - z) < 12)) continue;
+    if (UNIQUES.some((u) => Math.hypot(u.x - x, u.z - z) < 22)) continue;
+    return { x, z };
+  }
+  return { x: r.x + 24, z: r.z + 24 };
 }
 
 /* ---------- things that grow ---------- */
@@ -304,7 +453,8 @@ export function propIn(i: number, j: number): Prop | null {
     townAt(x, z, 4) < 0 &&
     roadGap(x, z) > (kind === 'mata' ? 2.2 : 3.6) &&
     heightAt(x, z) > WATER + 0.35 &&
-    UNIQUES.every((u) => Math.hypot(u.x - x, u.z - z) > 7)
+    UNIQUES.every((u) => Math.hypot(u.x - x, u.z - z) > 7) &&
+    sites().every((s) => Math.hypot(s.x - x, s.z - z) > ROOM[s.kind])
   ) {
     const size = rng.range(0.8, 1.35);
     prop = {
@@ -347,6 +497,9 @@ export function wander(at: At, dx: number, dz: number, r: number): At {
       [x, z] = [px + ux * reach, pz + uz * reach];
     };
     for (const p of propsNear({ x, z }, 3)) if (p.r) push(p.x, p.z, p.r + r);
+    for (const s of sites())
+      if (Math.abs(s.x - x) < 9 && Math.abs(s.z - z) < 9)
+        for (const b of s.blocks) push(b.x, b.z, b.r + r);
     const t = TOWNS[townAt(x, z, 3)];
     if (t) {
       push(t.x, t.z, 1.5 + r);
@@ -391,12 +544,12 @@ const bare = (x: number, z: number) => propsNear({ x, z }, 3.4).every((p) => !p.
 
 /** The only one of its kind in each region. It comes back the next day. */
 export const UNIQUES: (At & { name: string; monster: MonsterId; rank: Rank })[] = [
-  { name: 'Colmillo Blanco', monster: 'lobo', rank: 0, x: -44, z: 36 },
-  { name: 'Vidriera, la Tejedora', monster: 'arana', rank: 1, x: -34, z: -124 },
-  { name: 'Grom Rompemontes', monster: 'orco', rank: 2, x: 112, z: -72 },
-  { name: 'La Dama del Fango', monster: 'espectro', rank: 3, x: -108, z: -60 },
-  { name: 'Ignaroth', monster: 'dragon', rank: 4, x: 104, z: 92 },
-  { name: 'El Rey sin Corona', monster: 'caballero', rank: 5, x: -92, z: 108 },
+  { name: 'Colmillo Blanco', monster: 'lobo', rank: 0, x: -88, z: 72 },
+  { name: 'Vidriera, la Tejedora', monster: 'arana', rank: 1, x: -66, z: -236 },
+  { name: 'Grom Rompemontes', monster: 'orco', rank: 2, x: 212, z: -140 },
+  { name: 'La Dama del Fango', monster: 'espectro', rank: 3, x: -204, z: -124 },
+  { name: 'Ignaroth', monster: 'dragon', rank: 4, x: 204, z: 176 },
+  { name: 'El Rey sin Corona', monster: 'caballero', rank: 5, x: -204, z: 206 },
 ];
 export interface Roamer extends At {
   key: string;
@@ -406,6 +559,8 @@ export interface Roamer extends At {
   rank: Rank;
   /** Index in UNIQUES. */
   unique?: number;
+  /** Only out after dark: stronger, and with more to give. */
+  night?: boolean;
 }
 export interface Rift extends At {
   key: string;
@@ -420,9 +575,19 @@ export interface Cache extends At {
 }
 
 const BLOCK = 24;
+/** Those who take over at night in each region. */
+const NOCTURNAL: MonsterId[][] = [
+  ['espectro', 'arana'],
+  ['espectro', 'caballero'],
+  ['caballero', 'espectro'],
+  ['caballero', 'dragon'],
+  ['caballero', 'espectro'],
+  ['caballero', 'espectro'],
+];
 /** Groups of monsters around a point; new ones every quarter of an hour. */
 export function roamers(at: At, d: number, now: number): Roamer[] {
   const slot = Math.floor(now / (15 * MINUTE));
+  const dark = isNight(now);
   const out: Roamer[] = [];
   for (let i = Math.floor((at.x - d) / BLOCK); i <= (at.x + d) / BLOCK; i++)
     for (let j = Math.floor((at.z - d) / BLOCK); j <= (at.z + d) / BLOCK; j++) {
@@ -431,14 +596,17 @@ export function roamers(at: At, d: number, now: number): Roamer[] {
       const z = (j + rng.range(0.2, 0.8)) * BLOCK;
       if (rng.next() > 0.8 || !wild(x, z, 5) || Math.hypot(x - at.x, z - at.z) > d) continue;
       if (UNIQUES.some((u) => Math.hypot(u.x - x, u.z - z) < 16)) continue;
+      if (sites().some((s) => Math.hypot(s.x - x, s.z - z) < 13)) continue;
       const rank = regionAt(x, z);
+      const day = rng.pick(DUNGEONS[rank].foes);
       out.push({
         x,
         z,
         rank,
-        key: `rm:${i},${j}`,
+        ...(dark && { night: true }),
+        key: `rm:${i},${j}${dark ? 'n' : ''}`,
         until: (slot + 1) * 15 * MINUTE,
-        monster: rng.pick(DUNGEONS[rank].foes),
+        monster: dark && rng.next() < 0.6 ? rng.pick(NOCTURNAL[rank]) : day,
         count: rng.next() < 0.4 ? 2 : 1,
       });
     }
@@ -449,18 +617,19 @@ export function roamers(at: At, d: number, now: number): Roamer[] {
   });
   return out;
 }
-/** Two rifts open in each region every hour. */
+/** Three rifts open in each region every hour. */
 export function rifts(now: number): Rift[] {
   const slot = Math.floor(now / (60 * MINUTE));
   return REGIONS.flatMap((r, rank) => {
     const rng = new Rng(seedOf('b', rank, slot));
     const out: Rift[] = [];
-    for (let tries = 0; out.length < 2 && tries < 400; tries++) {
-      const [a, d] = [rng.range(0, Math.PI * 2), rng.range(12, 62)];
+    for (let tries = 0; out.length < 3 && tries < 600; tries++) {
+      const [a, d] = [rng.range(0, Math.PI * 2), rng.range(20, 120)];
       const [x, z] = [r.x + Math.cos(a) * d, r.z + Math.sin(a) * d];
       if (regionAt(x, z) !== rank || !wild(x, z, 6) || !bare(x, z)) continue;
       if (UNIQUES.some((u) => Math.hypot(u.x - x, u.z - z) < 16)) continue;
-      if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 30)) continue;
+      if (sites().some((s) => Math.hypot(s.x - x, s.z - z) < 14)) continue;
+      if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 45)) continue;
       out.push({
         x,
         z,
@@ -481,7 +650,7 @@ export function caches(at: At, d: number, now: number): Cache[] {
     for (let j = Math.floor((at.z - d) / B); j <= (at.z + d) / B; j++) {
       const seed = seedOf('c', i, j, midnight);
       const rng = new Rng(seed);
-      if (rng.next() > 0.7) continue;
+      if (rng.next() > 0.52) continue;
       // Tries a few places, as many have a tree, water or a road.
       let [x, z] = [0, 0];
       let free = false;
@@ -496,12 +665,67 @@ export function caches(at: At, d: number, now: number): Cache[] {
   return out;
 }
 
+export type NodeKind = 'planta' | 'veta' | 'pesca';
+export interface Source extends At {
+  key: string;
+  until: number;
+  kind: NodeKind;
+  rank: Rank;
+  /** The good kind. */
+  rare: boolean;
+  seed: number;
+}
+/** Plants, ore and fishing spots; they come back every half an hour. */
+export function sources(at: At, d: number, now: number): Source[] {
+  const slot = Math.floor(now / (30 * MINUTE));
+  const out: Source[] = [];
+  const B = 22;
+  for (let i = Math.floor((at.x - d) / B); i <= (at.x + d) / B; i++)
+    for (let j = Math.floor((at.z - d) / B); j <= (at.z + d) / B; j++) {
+      const seed = seedOf('g', i, j, slot);
+      const rng = new Rng(seed);
+      const dice = rng.next();
+      const rare = rng.next() < 0.2;
+      for (let k = 0; k < 14; k++) {
+        const x = (i + rng.range(0.1, 0.9)) * B;
+        const z = (j + rng.range(0.1, 0.9)) * B;
+        if (Math.hypot(x, z) > EDGE - 8 || townAt(x, z, 5) >= 0) continue;
+        const h = heightAt(x, z);
+        let kind: NodeKind | null = null;
+        // Fish keep near the shore, where a line can reach them.
+        if (h < WATER - 0.5) {
+          const shore = [0, 1, 2, 3, 4, 5, 6, 7].some(
+            (q) =>
+              heightAt(x + Math.cos(q * 0.785) * 4.4, z + Math.sin(q * 0.785) * 4.4) > WATER + 0.1,
+          );
+          if (shore) kind = 'pesca';
+        } else if (dice < 0.62 && wild(x, z, 3.4) && bare(x, z))
+          kind = dice < 0.36 ? 'planta' : 'veta';
+        if (!kind || sites().some((s) => Math.hypot(s.x - x, s.z - z) < ROOM[s.kind])) continue;
+        if (Math.hypot(x - at.x, z - at.z) < d)
+          out.push({
+            x,
+            z,
+            kind,
+            rare,
+            seed,
+            rank: regionAt(x, z),
+            key: `rn:${i},${j}`,
+            until: (slot + 1) * 30 * MINUTE,
+          });
+        break;
+      }
+    }
+  return out;
+}
+
 export function roamerFight(g: Roamer, playerLevel: number, seed: number, first: boolean) {
   const base = dungeonLevel(g.rank, playerLevel);
   const u = g.unique === undefined ? null : UNIQUES[g.unique];
   const count = playerLevel >= 4 ? g.count : 1;
+  const late = g.night ? 2 : 0;
   const level = u ? base + 2 : count > 1 ? Math.max(1, base - 2) : base;
-  const foes = Array.from({ length: count }, () => monsterFoe(g.monster, level, !!u));
+  const foes = Array.from({ length: count }, () => monsterFoe(g.monster, level + late, !!u));
   if (u) {
     foes[0].name = u.name;
     // Tuned for one hunter, but tougher than the lord of a dungeon.
@@ -519,6 +743,7 @@ export function roamerFight(g: Roamer, playerLevel: number, seed: number, first:
     spotUntil: g.until,
     world: true,
     unique: g.unique,
+    night: g.night,
     opening: first ? 0.15 : 0,
   };
   return enc;

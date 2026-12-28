@@ -378,7 +378,7 @@ const FRAG = /* glsl */ `
 uniform vec3 uKey, uRimA, uRimB, uFlashColor;
 uniform vec3 uFog;
 uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge;
-uniform vec3 uHue;
+uniform vec3 uHue, uTone;
 uniform sampler2D uMap;
 uniform vec2 uMapSize;
 varying vec3 vN, vW, vC, vP, vS;
@@ -456,7 +456,7 @@ void main() {
   vec3 rc = mix(uRimA, uRimB, smoothstep(-.3, .3, side));
   vec3 glint = hair ? base * .7 + rc * .16 : skin ? rc * .1 + base * .2 : rc * .5 + base * .35 + .04;
   c += rim * smoothstep(.1, .45, abs(side)) * glint * (hair ? .55 * smoothstep(-.2, .2, n.y) : .8);
-  c *= uDim * min(1., .87 / max(c.r, max(c.g, c.b)));
+  c *= uTone * uDim * min(1., .87 / max(c.r, max(c.g, c.b)));
   // Pure colours in the painting are light.
   float hot = painted ? smoothstep(.8, .88, max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b))) : 0.;
   c = mix(c, base * (1.35 + .35 * sin(uTime * 2.6)) + .04, max(vFx.x, hot));
@@ -476,6 +476,11 @@ void main() {
 
 const BLANK = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 BLANK.needsUpdate = true;
+
+/** Light of the hour outdoors, shared by everything that is drawn. White anywhere else. */
+export const TONE = { value: new Color(1, 1, 1) };
+/** How thick the air is outdoors. */
+export const AIR = { value: 0.0125 };
 
 /** One pair of materials per actor, so each can flash, dissolve and carry its own aura light. */
 export class Skin {
@@ -498,6 +503,7 @@ export class Skin {
     uTinge: { value: 0 },
     uHue: { value: new Color('#8f6bff') },
     uFlashColor: { value: new Color('#ffffff') },
+    uTone: TONE,
   };
   readonly fill = new ShaderMaterial({
     vertexShader: VERT,

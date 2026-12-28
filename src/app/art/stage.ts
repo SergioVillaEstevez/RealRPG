@@ -122,6 +122,8 @@ export class Stage {
   readonly renderer: WebGLRenderer;
   onFrame: ((dt: number) => void) | null = null;
   shake = 0;
+  /** Something covers it all: nothing moves and nothing is drawn. */
+  paused = false;
   private composer?: EffectComposer;
   private bloom?: UnrealBloomPass;
   private raf = 0;
@@ -180,6 +182,10 @@ export class Stage {
 
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop);
+    if (this.paused) {
+      this.last = now;
+      return;
+    }
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now;
     this.time += dt;

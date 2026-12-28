@@ -323,6 +323,11 @@ export function rewards(
     loot.gold += Math.round((10 + f.level * 4) * k * rng.range(0.8, 1.3));
     loot.essence += f.boss ? 6 + enc.rank * 4 : rng.int(0, 2);
   }
+  if (enc.night) {
+    loot.xp = Math.round(loot.xp * 1.3);
+    loot.gold = Math.round(loot.gold * 1.4);
+    loot.essence += 2;
+  }
   const top = enc.foes[enc.foes.length - 1].level;
   if (enc.kind === 'incursion') {
     loot.items.push(
@@ -332,8 +337,10 @@ export function rewards(
     loot.potions += 1;
   } else if (enc.unique !== undefined) {
     loot.items.push(rollItem(rng, top, cls, Math.min(5, enc.rank + 1)));
-  } else if (rng.next() < (enc.kind === 'rival' ? 0.8 : 0.32)) {
-    loot.items.push(rollItem(rng, top, cls, 0, zone === 'armas' ? 'arma' : undefined));
+  } else if (rng.next() < (enc.kind === 'rival' ? 0.8 : enc.night ? 0.5 : 0.32)) {
+    loot.items.push(
+      rollItem(rng, top, cls, enc.night ? 1 : 0, zone === 'armas' ? 'arma' : undefined),
+    );
   }
   if (rng.next() < 0.18) loot.potions += 1;
   return applyZone(loot, zone);

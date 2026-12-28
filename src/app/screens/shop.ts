@@ -15,6 +15,7 @@ import {
 } from '../core/rules';
 import { Icon } from '../ui/icon';
 import { ItemTile } from '../ui/item-tile';
+import { Recipes } from '../ui/recipes';
 
 const TITLE = { herrero: 'Herrero', alquimista: 'Alquimista', taberna: 'Taberna' } as Record<
   string,
@@ -24,7 +25,7 @@ const REST = 10 * 60_000;
 
 @Component({
   selector: 'app-shop',
-  imports: [Icon, ItemTile],
+  imports: [Icon, ItemTile, Recipes],
   template: `
     @if (game.save(); as s) {
       <div class="screen page">
@@ -219,6 +220,7 @@ const REST = 10 * 60_000;
               </div>
             }
           }
+          <app-recipes [shop]="spot.kind" />
         </main>
       </div>
     }

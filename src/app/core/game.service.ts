@@ -7,6 +7,7 @@ import {
   Item,
   Look,
   Loot,
+  MatId,
   Rank,
   Run,
   Save,
@@ -39,6 +40,9 @@ import { bonusOf, canLearn, cleanLearned, equippedSkills, freePoints, TREES } fr
 import { randomSeed, Rng } from './rng';
 import { SPEC_LEVEL, specCost, specOf, squadOf } from './specs';
 import { itemKey, killKey } from './lore';
+import { MOUNT_OF, stableOf } from './mounts';
+import { added, BREW, canMake, RECIPES } from './craft';
+import { advance, Chat, chatWith, Deed, DIARY, Errand, errandDay } from './tales';
 import { CODES } from './codes';
 import {
   ALL,
@@ -58,7 +62,11 @@ import {
 } from './quests';
 
 const KEY = 'realrpg.save';
+/** Changes when the places of the virtual world move. */
+const MAP = 2;
 export const BAG_SIZE = 40;
+export const STORE_SIZE = 60;
+export const HOME_COST = 2500;
 
 function parse(raw: string | null): Save | null {
   try {
@@ -98,9 +106,12 @@ export class GameService {
 
   readonly derived = computed(() => {
     const s = this.save();
-    return s
-      ? derive(s.hero.cls, s.level, s.stats, s.equip, bonusOf(s.hero.cls, s.skills, s.spec))
-      : null;
+    if (!s) return null;
+    const bonus = { ...bonusOf(s.hero.cls, s.skills, s.spec) };
+    const now = Date.now();
+    if ((s.brews?.atk ?? 0) > now) bonus.atk += 0.12;
+    if ((s.brews?.def ?? 0) > now) bonus.def += 0.18;
+    return derive(s.hero.cls, s.level, s.stats, s.equip, bonus);
   });
   readonly rank = computed(() => hunterRank(this.save()?.level ?? 1));
   readonly xpNeed = computed(() => xpNeeded(this.save()?.level ?? 1));
@@ -436,14 +447,26 @@ export class GameService {
     });
     if (win && enc.spotKey) this.use(enc.spotKey, enc.spotUntil ?? 0);
     if (enc.kind === 'mazmorra') this.afterPack(enc, win);
+    if (enc.world && win) {
+      this.did({ do: 'matar', rank: enc.rank, n: enc.foes.length });
+      if (enc.unique !== undefined) {
+        this.found('u' + enc.unique);
+        this.did({ do: 'unico', id: enc.unique });
+        const mount = MOUNT_OF[enc.unique];
+        if (mount) this.tame(mount);
+      }
+    }
     // Falling in the virtual world means waking up in the last town, rested.
     if (enc.world && !win) this.wake();
   }
 
   /* ---------- virtual world ---------- */
-  readonly realm = computed(
-    () => this.save()?.realm ?? { ...plaza(TOWNS[0]), face: 0, towns: [0] },
-  );
+  readonly realm = computed((): NonNullable<Save['realm']> => {
+    const r = this.save()?.realm;
+    if (r?.map === MAP) return r;
+    // The world has grown since: what stood there is now somewhere else.
+    return { ...plaza(TOWNS[0]), face: 0, towns: r?.towns ?? [0], map: MAP };
+  });
   setMode(mode: 'real' | 'virtual') {
     if (this.save()?.mode !== mode) this.patch(() => ({ mode }));
   }
@@ -457,6 +480,173 @@ export class GameService {
     const gap = (i: number) => Math.hypot(TOWNS[i].x - r.x, TOWNS[i].z - r.z);
     const near = r.towns.reduce((a, b) => (gap(b) < gap(a) ? b : a));
     this.patch(() => ({ hp: 1, realm: { ...r, ...plaza(TOWNS[near]), face: 0 } }));
+  }
+
+  /** Tells the tale and the errands about something done, and pays for the steps it completes. */
+  did(deed: Deed) {
+    const s = this.save();
+    if (!s) return;
+    const { save, steps, ready } = advance(s, deed);
+    if (!save.tale && !save.errands) return;
+    this.patch(() => save);
+    for (const e of ready) this.notify(`Encargo hecho. Vuelve con ${e.who}`, '#ffd257');
+    for (const step of steps) {
+      const { level } = this.save()!;
+      this.pay(
+        { xp: Math.round(xpNeeded(level) * 0.2), gold: 60 + level * 14, essence: 4 },
+        step.gift,
+      );
+      this.news.update((n) => [
+        ...n,
+        { over: 'Historia', title: step.text, icon: 'scroll', color: '#ffd257' },
+      ]);
+    }
+  }
+  chat(who: string, usual: string[]): Chat {
+    return chatWith(this.save()!, who, usual);
+  }
+  /** Once everything has been said. */
+  heard(who: string, chat: Chat, yes = true) {
+    if (chat.kind === 'cuento' || chat.kind === 'hallado') this.did({ do: 'hablar', who });
+    if (chat.kind === 'pide' && yes) this.takeOn(chat.errand);
+    if (chat.kind === 'paga' && chat.errand) this.payErrand(chat.errand);
+  }
+  private mark(id: string, n: number) {
+    const day = errandDay();
+    this.patch((s) => ({
+      errands: { day, list: { ...(s.errands?.day === day ? s.errands.list : {}), [id]: n } },
+    }));
+  }
+  private takeOn(e: Errand) {
+    this.mark(e.id, 0);
+    this.notify(`Encargo aceptado: ${e.text}`, '#ffd257');
+  }
+  private payErrand(e: Errand) {
+    const s = this.save()!;
+    if (s.errands?.list[e.id] === -1) return;
+    this.mark(e.id, -1);
+    this.patch((v) => ({ counts: this.tally(v, { quests: 1 }) }));
+    this.pay(
+      {
+        xp: Math.round(xpNeeded(s.level) * 0.18),
+        gold: 70 + s.level * 14 + e.rank * 30,
+        essence: 3 + e.rank * 2,
+        potions: 1,
+      },
+      // Going far for someone deserves a piece.
+      e.kind === 'llevar' || e.kind === 'buscar' ? e.rank : undefined,
+    );
+  }
+  /** Something found once and for all. False when it already was. */
+  found(id: string): boolean {
+    if (this.save()?.finds?.includes(id)) return false;
+    this.patch((s) => ({ finds: [...(s.finds ?? []), id] }));
+    const pages = this.save()!.finds!.filter((f) => f[0] === 'n').length;
+    if (id[0] === 'n' && pages === DIARY.length) this.tame('alba');
+    return true;
+  }
+  private tame(id: string) {
+    const s = this.save()!;
+    if (s.mounts?.includes(id)) return;
+    this.patch((v) => ({ mounts: [...(v.mounts ?? []), id], mount: id }));
+    const m = stableOf(this.save()!).find((x) => x.id === id)!;
+    this.news.update((n) => [
+      ...n,
+      { over: 'Nueva montura', title: m.name, icon: 'paw', color: '#7fe0ff' },
+    ]);
+  }
+  ride(id: string) {
+    this.patch((s) => (stableOf(s).some((m) => m.id === id) ? { mount: id } : {}));
+  }
+  gather(mats: Partial<Record<MatId, number>>) {
+    this.patch((s) => ({ mats: added(s.mats, mats) }));
+    for (const [mat, n] of Object.entries(mats) as [MatId, number][])
+      this.did({ do: 'recoger', mat, n });
+  }
+  /** Makes something out of what was gathered. The new piece, if it is one. */
+  craft(id: string): Item | boolean {
+    const s = this.save();
+    const r = RECIPES.find((x) => x.id === id);
+    if (!s || !r || !canMake(s, r.needs)) return false;
+    const piece = id === 'pieza' || id === 'hoja';
+    if (piece && s.bag.length >= BAG_SIZE) return false;
+    const mats = added(s.mats, r.needs, -1);
+    const until = Date.now() + BREW;
+    if (piece) {
+      const rng = new Rng(randomSeed());
+      const item =
+        id === 'hoja'
+          ? rollItem(rng, s.level, s.hero.cls, 3, 'arma')
+          : rollItem(rng, s.level, s.hero.cls, 2);
+      this.patch((v) => ({
+        mats,
+        bag: [item, ...v.bag],
+        codex: noted(v, [item]),
+        counts: this.tally(v, { forged: 1, pieces: 1, legends: item.rank === 5 ? 1 : 0 }),
+      }));
+      return item;
+    }
+    const feast = (v: Save, k: number) => ({
+      hp: 1,
+      fedUntil: Math.max(v.fedUntil, Date.now() + BREW * k),
+      counts: this.tally(v, { meals: 1 }),
+    });
+    this.patch((v) => ({
+      mats,
+      ...(id === 'fundir' && { essence: v.essence + 6 }),
+      ...(id === 'pocion' && { potions: v.potions + 1 }),
+      ...(id === 'furia' && { brews: { ...v.brews, atk: until } }),
+      ...(id === 'piedra' && { brews: { ...v.brews, def: until } }),
+      ...(id === 'asado' && feast(v, 1)),
+      ...(id === 'festin' && { ...feast(v, 3), brews: { ...v.brews, atk: until } }),
+    }));
+    return true;
+  }
+
+  /* ---------- home ---------- */
+  buyHome(): boolean {
+    const s = this.save();
+    if (!s || s.home || s.gold < HOME_COST) return false;
+    this.patch(() => ({
+      gold: s.gold - HOME_COST,
+      home: { stands: [null, null, null, null], store: [] },
+    }));
+    return true;
+  }
+  rest() {
+    this.patch(() => ({ hp: 1 }));
+  }
+  /** From the bag to a stand; whatever was there goes back to the bag. */
+  exhibit(slot: number, item: Item | null) {
+    this.patch((s) => {
+      if (!s.home) return {};
+      const stands = [...s.home.stands];
+      const old = stands[slot];
+      stands[slot] = item;
+      const bag = item ? s.bag.filter((i) => i.id !== item.id) : s.bag;
+      if (old && bag.length >= BAG_SIZE) return {};
+      return { home: { ...s.home, stands }, bag: old ? [old, ...bag] : bag };
+    });
+  }
+  stash(item: Item) {
+    this.patch((s) =>
+      s.home && s.home.store.length < STORE_SIZE && s.bag.some((i) => i.id === item.id)
+        ? {
+            home: { ...s.home, store: [item, ...s.home.store] },
+            bag: s.bag.filter((i) => i.id !== item.id),
+          }
+        : {},
+    );
+  }
+  unstash(item: Item) {
+    this.patch((s) =>
+      s.home?.store.some((i) => i.id === item.id) && s.bag.length < BAG_SIZE
+        ? {
+            home: { ...s.home, store: s.home.store.filter((i) => i.id !== item.id) },
+            bag: [item, ...s.bag],
+          }
+        : {},
+    );
   }
 
   /* ---------- dungeons ---------- */
@@ -490,7 +680,10 @@ export class GameService {
       run: { ...run, dead: [...new Set([...run.dead, enc.pack!])] },
       counts: this.tally(s, { dungeons: boss ? 1 : 0, rifts: boss && run.rift ? 1 : 0 }),
     }));
-    if (boss && run.rift) this.use(run.rift.key, run.rift.until);
+    if (boss && run.rift) {
+      this.use(run.rift.key, run.rift.until);
+      if (run.rift.key.startsWith('rb')) this.did({ do: 'cerrar', id: run.rank });
+    }
   }
   /** Opens a chest of the run and gives what it holds. */
   loot(i: number): { loot: Loot; overflow: number } | null {

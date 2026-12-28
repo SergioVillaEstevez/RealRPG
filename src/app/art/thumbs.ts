@@ -4,7 +4,9 @@ import { elementOf } from '../core/elements';
 import { addWeapon, paletteOf } from './gear';
 import { humanBones } from './hunter';
 import { addArmor } from './tailor';
-import { Rig, Skin, V3 } from './kit';
+import { Rig, Skin, TONE, V3 } from './kit';
+import { Mount } from '../core/mounts';
+import { buildMount } from './bound';
 import { buildMonster } from './monsters';
 
 let gl: WebGLRenderer | null = null;
@@ -27,23 +29,19 @@ function shoot(rig: Rig, size: number, turn: V3, pad = 1.08, head = false): stri
   const d = ((Math.max(s.x, s.y) / 2) * pad) / Math.tan((10 * Math.PI) / 180) + s.z / 2;
   cam.position.set(c.x, c.y, c.z + d);
   gl.setSize(size, size, false);
+  // Always in plain light, whatever the hour outside.
+  const tone = TONE.value.clone();
+  TONE.value.set(1, 1, 1);
   gl.render(scene, cam);
+  TONE.value.copy(tone);
   const url = gl.domElement.toDataURL('image/png');
   rig.dispose();
   return url;
 }
 
-/** Inventory pictures are the real 3D pieces, so what you see is what you wear. */
-export function itemImage(item: Item, cls: ClassId): string {
+/** A piece of gear on its own, and the way it is best looked at. */
+export function pieceRig(item: Item, cls: ClassId): { rig: Rig; turn: V3; pad: number } {
   const c = item.cls ?? cls;
-  const key = [
-    item.slot,
-    item.rank,
-    item.variant,
-    item.slot === 'arma' ? c + elementOf(item) : '',
-  ].join('-');
-  let url = cache.get(key);
-  if (url) return url;
   const rig = new Rig(new Skin(paletteOf(item).glow, 0.006));
   humanBones(rig);
   let turn: V3 = [0.08, -0.45, 0];
@@ -85,6 +83,20 @@ export function itemImage(item: Item, cls: ClassId): string {
     addArmor(rig, item);
   }
   rig.bake();
+  return { rig, turn, pad };
+}
+/** Inventory pictures are the real 3D pieces, so what you see is what you wear. */
+export function itemImage(item: Item, cls: ClassId): string {
+  const c = item.cls ?? cls;
+  const key = [
+    item.slot,
+    item.rank,
+    item.variant,
+    item.slot === 'arma' ? c + elementOf(item) : '',
+  ].join('-');
+  let url = cache.get(key);
+  if (url) return url;
+  const { rig, turn, pad } = pieceRig(item, cls);
   rig.root.updateMatrixWorld(true);
   url = shoot(rig, 192, turn, pad, pad < 0.7);
   cache.set(key, url);
@@ -95,5 +107,12 @@ export function monsterImage(id: MonsterId, boss = false, size = 224): string {
   const key = `m-${id}-${boss}-${size}`;
   let url = cache.get(key);
   if (!url) cache.set(key, (url = shoot(buildMonster(id, boss).rig, size, [0.05, -0.5, 0], 1.02)));
+  return url;
+}
+
+export function mountImage(m: Mount): string {
+  const key = 'mount-' + m.id;
+  const url = cache.get(key) ?? shoot(buildMount(m).rig, 256, [0.12, 0.75, 0], 1.05);
+  cache.set(key, url);
   return url;
 }

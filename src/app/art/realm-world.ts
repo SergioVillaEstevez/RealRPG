@@ -25,6 +25,7 @@ import {
   ShaderMaterial,
   SphereGeometry,
   Sprite,
+  TorusGeometry,
   SpriteMaterial,
   Vector3,
 } from 'three';
@@ -33,6 +34,7 @@ import { RANK_COLORS } from '../core/data';
 import { Rank } from '../core/models';
 import {
   At,
+  EDGE,
   heightAt,
   heights,
   House,
@@ -41,7 +43,14 @@ import {
   regionAt,
   Rift,
   roadGap,
+  pages,
   SIDE,
+  Site,
+  siteKey,
+  sites,
+  Source,
+  SPAN,
+  stonesOf,
   STEP,
   Town,
   TOWNS,
@@ -50,7 +59,9 @@ import {
 } from '../core/realm';
 import { hash, Rng } from '../core/rng';
 import { surface } from './dungeon-world';
-import { facet, loft, Paint, Rig, Skin, smoothNormals, spike, V3 } from './kit';
+import { duskAt, nightAt, Weather, weatherAt } from '../core/sky';
+import { Fall } from './weather';
+import { AIR, facet, loft, Paint, Rig, Skin, TONE, smoothNormals, spike, V3 } from './kit';
 import { dot, paint, sigil, Stage } from './stage';
 
 /* ---------- colours ---------- */
@@ -133,12 +144,16 @@ export const LANDS: Land[] = [
 export class Sky {
   private readonly dome: Mesh<SphereGeometry, ShaderMaterial>;
   readonly haze = new Color();
+  private readonly fall: Fall;
+  private readonly thick: number;
   constructor(
     private readonly stage: Stage,
     rank: Rank,
     density: number,
   ) {
     const l = LANDS[rank];
+    this.thick = density;
+    this.fall = new Fall(stage);
     this.haze.set(l.haze);
     this.dome = new Mesh(
       new SphereGeometry(300, 32, 20),
@@ -150,22 +165,35 @@ export class Sky {
           low: { value: this.haze },
           puff: { value: new Color(l.cloud) },
           t: { value: 0 },
+          night: { value: 0 },
+          dusk: { value: 0 },
         },
         vertexShader: `varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-        fragmentShader: `uniform vec3 top,low,puff; uniform float t; varying vec3 d;
+        fragmentShader: `uniform vec3 top,low,puff; uniform float t,night,dusk; varying vec3 d;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5); }
 float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
 float f(vec2 p){ return n(p)*.52+n(p*2.1)*.27+n(p*4.3)*.14+n(p*9.)*.07; }
 void main(){
   vec3 v=normalize(d);
   vec3 c=mix(low,top,smoothstep(.0,.5,v.y));
+  c+=vec3(.5,.16,.02)*dusk*smoothstep(.45,.0,abs(v.y-.02))*smoothstep(-.5,1.,v.x);
+  if(night>.02&&v.y>.02){
+    // Stars in cells of the sky, and a big moon in the north.
+    vec2 g=vec2(atan(v.z,v.x)*26.,v.y*30.),i=floor(g);
+    float r=h(i);
+    vec2 o=g-i-.5-(vec2(h(i+3.),h(i+7.))-.5)*.6;
+    c+=vec3(.8,.86,1.)*step(.72,r)*smoothstep(.12+.1*h(i+1.),.0,length(o))*night*(.65+.35*sin(t*2.+r*60.))*smoothstep(.02,.2,v.y);
+    float m=distance(v,normalize(vec3(.35,.42,-.84)));
+    c=mix(c,vec3(.93,.95,1.)-.13*n(v.xy*26.),smoothstep(.092,.088,m)*night);
+    c+=vec3(.25,.32,.6)*smoothstep(.42,.09,m)*night*.4;
+  }
   // Heaped clouds in two flat tones, thinner towards the top.
   if(v.y>.01){
     vec2 p=v.xz/(v.y+.22)*1.5+vec2(t*.006,0.);
     float q=f(p),lit=f(p+vec2(.10,-.12));
     float a=smoothstep(.52,.55,q)*smoothstep(.03,.14,v.y);
     vec3 k=mix(mix(puff,top,.36),puff*.86,step(lit,q+.012));
-    c=mix(c,k,a*.92);
+    c=mix(c,k,a*mix(.92,.6,night));
   }
   gl_FragColor=vec4(min(c,vec3(.8)),1.);
 }`,
@@ -179,18 +207,62 @@ void main(){
     stage.camera.far = 420;
     stage.camera.updateProjectionMatrix();
   }
+  /** Colours follow the land, the hour and the weather. The first time, at once. */
   update(dt: number, rank: Rank) {
     const l = LANDS[rank];
-    const k = 1 - Math.exp(-dt * 1.4);
+    const now = Date.now();
+    const [night, dusk] = [nightAt(now), duskAt(now)];
+    const { kind, k: heavy } = weatherAt(rank, now);
+    const k = this.fresh ? 1 : 1 - Math.exp(-dt * 1.4);
+    this.fresh = false;
     const u = this.dome.material.uniforms;
     u['t'].value += dt;
-    u['top'].value.lerp(new Color(l.sky), k);
-    u['puff'].value.lerp(new Color(l.cloud), k);
-    this.haze.lerp(new Color(l.haze), k);
-    (this.stage.scene.fog as FogExp2).color.copy(this.haze);
+    u['night'].value = night;
+    u['dusk'].value = dusk;
+    const grey = GLOOM[kind];
+    const mist = (hex: string, more: number) => {
+      const c = new Color(hex);
+      if (grey) c.lerp(new Color(grey), heavy * more);
+      return c;
+    };
+    u['top'].value.lerp(mist(l.sky, 0.55).lerp(new Color('#060a24'), night * 0.9), k);
+    u['puff'].value.lerp(mist(l.cloud, 0.5).lerp(new Color('#2c3970'), night * 0.86), k);
+    const low = mist(l.haze, 0.7).lerp(new Color('#ff9a64'), dusk * 0.4);
+    this.haze.lerp(low.lerp(new Color('#1d2a5c'), night * 0.86), k);
+    const tone = new Color(1, 1, 1).lerp(new Color(1, 0.8, 0.68), dusk * 0.75);
+    tone.lerp(new Color(0.36, 0.45, 0.78), night);
+    if (grey) tone.multiplyScalar(1 - heavy * (1 - night) * 0.16);
+    TONE.value.lerp(tone, k);
+    const thick = this.thick * (1 + heavy * (THICK[kind] ?? 0));
+    AIR.value += (thick - AIR.value) * k;
+    const fog = this.stage.scene.fog as FogExp2;
+    fog.color.copy(this.haze);
+    fog.density = AIR.value;
+    this.fall.update(dt, kind, heavy);
     this.dome.position.copy(this.stage.camera.position);
   }
+  /** Sets the light at once in the next frame. */
+  fresh = true;
+  dispose() {
+    TONE.value.set(1, 1, 1);
+  }
 }
+/** Colour each weather gives to the air, and how much thicker it makes it. */
+const GLOOM: Partial<Record<Weather, string>> = {
+  lluvia: '#8296ad',
+  nieve: '#d5e0ee',
+  arena: '#e3a463',
+  niebla: '#a9cdbd',
+  ceniza: '#5c434c',
+  esquirlas: '#6a49b8',
+};
+const THICK: Partial<Record<Weather, number>> = {
+  lluvia: 0.35,
+  nieve: 0.6,
+  arena: 1,
+  niebla: 1.5,
+  ceniza: 0.3,
+};
 
 /* ---------- plants and stones ---------- */
 interface Part {
@@ -244,10 +316,10 @@ function carve(parts: Part[]): { fill: BufferGeometry; ink: BufferGeometry } {
   return { fill, ink };
 }
 /** Flat tones with a leafy edge between light and shadow, and air in the distance. */
-function brush(line: boolean, haze: Color, density: number): ShaderMaterial {
+function brush(line: boolean, haze: Color): ShaderMaterial {
   return new ShaderMaterial({
     side: line ? BackSide : DoubleSide,
-    uniforms: { fog: { value: haze }, k: { value: density }, hero: { value: 0 } },
+    uniforms: { fog: { value: haze }, k: AIR, tone: TONE, hero: { value: 0 } },
     vertexShader: `attribute vec3 tint; attribute vec2 kind; varying vec3 c,n,w,v; varying vec2 q;
 void main(){
   mat4 m=modelMatrix*instanceMatrix;
@@ -255,7 +327,7 @@ void main(){
   w=p.xyz; c=tint; q=kind; n=normalize(mat3(m)*normal);
   p=viewMatrix*p; v=p.xyz; gl_Position=projectionMatrix*p;
 }`,
-    fragmentShader: `uniform vec3 fog; uniform float k,hero; varying vec3 c,n,w,v; varying vec2 q;
+    fragmentShader: `uniform vec3 fog,tone; uniform float k,hero; varying vec3 c,n,w,v; varying vec2 q;
 float h(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5); }
 float noise(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
@@ -267,13 +339,13 @@ void main(){
   vec3 o=c;
   ${
     line
-      ? 'o=c*vec3(.13,.13,.2);'
+      ? 'o=c*vec3(.13,.13,.2)*tone;'
       : `vec3 m=gl_FrontFacing?normalize(n):-normalize(n);
   float s=dot(m,normalize(vec3(.35,.8,.48)));
   if(q.y>.5) s+=(noise(w*7.)-.5)*.55+(noise(w*2.6)-.5)*.3;
   o=c*mix(vec3(.46,.52,.74),vec3(1.),smoothstep(.1,.15,s));
   o*=1.+.2*smoothstep(.74,.79,s);
-  o=min(o,vec3(.86));
+  o=min(o,vec3(.86))*tone;
   o=mix(o,c*1.15,q.x);`
   }
   float f=length(v)*k;
@@ -349,6 +421,82 @@ const tuft = (c: string, n: number, h: number, flower?: string): Part[] =>
       ...(flower && i % 2 ? [{ g: ball(0), c: flower, p: top, s: 0.085 }] : []),
     ];
   }).flat();
+
+/** What can be gathered, whatever the land. */
+const FINDS: Record<string, () => Part[]> = {
+  planta: () => [
+    ...tuft('#3f9a52', 6, 0.55),
+    ...[0, 1, 2].map((i): Part => ({
+      g: ball(0),
+      c: '#c9ff8a',
+      glow: true,
+      p: [Math.cos(i * 2.1) * 0.24, 0.62 + i * 0.08, Math.sin(i * 2.1) * 0.24],
+      s: 0.1,
+    })),
+  ],
+  flor: () => [
+    ...tuft('#4a7fb0', 5, 0.5),
+    ...[0, 1, 2, 3, 4].map((i): Part => ({
+      g: ball(0),
+      c: '#d9b8ff',
+      glow: true,
+      p: [Math.cos(i * 1.257) * 0.2, 0.78, Math.sin(i * 1.257) * 0.2],
+      s: [0.17, 0.06, 0.17],
+    })),
+    { g: ball(0), c: '#fff2a8', glow: true, p: [0, 0.82, 0], s: 0.1 },
+  ],
+  veta: () => [
+    ...boulder('#6d7183'),
+    ...[0, 1, 2, 3, 4].map((i): Part => ({
+      g: new OctahedronGeometry(0.2),
+      c: '#ffb070',
+      glow: i % 2 === 0,
+      p: [Math.cos(i * 1.4) * 0.72, 0.5 + (i % 3) * 0.25, Math.sin(i * 1.4) * 0.66],
+      r: [i, i, 0],
+    })),
+  ],
+  mana: () => [
+    ...boulder('#5b6080'),
+    ...shards(5, 1.35, '#6fd8ff', '#c8f4ff').map((p) => ({
+      ...p,
+      p: [p.p![0], 0.5, p.p![2]] as V3,
+    })),
+  ],
+  pesca: () => [
+    ...[0.95, 0.6].map((r): Part => ({
+      g: facet(new TorusGeometry(r, 0.035, 4, 22).rotateX(Math.PI / 2)),
+      c: '#f4fdff',
+      glow: true,
+    })),
+    {
+      g: ball(0),
+      c: '#bfe6ff',
+      glow: true,
+      p: [0.1, 0.1, 0],
+      s: [0.3, 0.1, 0.1],
+      r: [0, 0.4, 0.5],
+    },
+    { g: spike(0.24, 0.08), c: '#bfe6ff', glow: true, p: [-0.2, 0.02, 0.08], r: [0, 0, 0.6] },
+  ],
+  pagina: () => [
+    {
+      g: new BoxGeometry(0.42, 0.03, 0.56),
+      c: '#fff4d0',
+      glow: true,
+      p: [0, 0.6, 0],
+      r: [0.9, 0.3, 0.1],
+    },
+    { g: new BoxGeometry(0.3, 0.035, 0.03), c: '#8a5a3c', p: [0, 0.66, 0.06], r: [0.9, 0.3, 0.1] },
+    { g: new BoxGeometry(0.3, 0.035, 0.03), c: '#8a5a3c', p: [0, 0.58, 0.12], r: [0.9, 0.3, 0.1] },
+    {
+      g: new CylinderGeometry(0.42, 0.5, 0.12, 9),
+      c: '#ffd257',
+      glow: true,
+      p: [0, 0.03, 0],
+      s: [1, 0.3, 1],
+    },
+  ],
+};
 
 /** Two trees, a rock and a bush for each land. */
 const FLORA: Record<Prop['kind'], () => Part[]>[] = [
@@ -443,10 +591,9 @@ class Garden {
   constructor(
     private readonly stage: Stage,
     haze: Color,
-    density: number,
   ) {
-    this.fill = brush(false, haze, density);
-    this.ink = brush(true, haze, density);
+    this.fill = brush(false, haze);
+    this.ink = brush(true, haze);
   }
   /** Distance to the hunter, who must always be in sight. */
   clear(hero: number) {
@@ -478,10 +625,12 @@ class Garden {
     for (const [bed, all] of groups) {
       const [rank, kind] = bed.split(':');
       const parts =
-        kind === 'hierba'
-          ? () => tuft(LANDS[+rank].grass, 5, 0.34)
-          : FLORA[+rank][kind as Prop['kind']];
-      for (const mesh of this.bed(bed, parts, kind !== 'hierba')) {
+        rank === 'x'
+          ? FINDS[kind]
+          : kind === 'hierba'
+            ? () => tuft(LANDS[+rank].grass, 5, 0.34)
+            : FLORA[+rank][kind as Prop['kind']];
+      for (const mesh of this.bed(bed, parts, kind !== 'hierba' && kind !== 'pesca')) {
         mesh.count = Math.min(all.length, this.room);
         for (let i = 0; i < mesh.count; i++) {
           const p = all[i];
@@ -532,6 +681,7 @@ function strokes(): CanvasTexture {
 export class Clearing {
   private readonly sky: Sky;
   private readonly garden: Garden;
+  private readonly ground: Mesh<CircleGeometry, MeshBasicMaterial>;
   constructor(
     stage: Stage,
     private readonly rank: Rank,
@@ -540,13 +690,13 @@ export class Clearing {
     this.sky = new Sky(stage, rank, 0.016);
     const map = strokes();
     map.repeat.set(26, 26);
-    const ground = new Mesh(
+    const ground = (this.ground = new Mesh(
       new CircleGeometry(80, 48),
       new MeshBasicMaterial({ color: LANDS[rank].ground, map }),
-    );
+    ));
     ground.rotation.x = -Math.PI / 2;
     stage.scene.add(ground);
-    this.garden = new Garden(stage, this.sky.haze, 0.016);
+    this.garden = new Garden(stage, this.sky.haze);
     const rng = new Rng(seed);
     const kinds = ['arbol', 'alto', 'roca', 'mata'] as const;
     this.garden.plant([
@@ -574,8 +724,10 @@ export class Clearing {
   }
   update(dt: number) {
     this.sky.update(dt, this.rank);
+    this.ground.material.color.set(LANDS[this.rank].ground).multiply(TONE.value);
   }
   dispose() {
+    this.sky.dispose();
     this.garden.dispose();
   }
 }
@@ -586,11 +738,14 @@ const STYLES = [
   { wall: '#dfe8f4', beam: '#5d6f94', roof: '#f7fbff', stone: '#a9bdd8', lamp: '#8fe6ff' },
   { wall: '#f0cfa0', beam: '#7c4230', roof: '#c8402f', stone: '#d39a6c', lamp: '#ffb45c' },
   { wall: '#b9a6b4', beam: '#4a3544', roof: '#5b3f8a', stone: '#8a7a8c', lamp: '#ff9a4c' },
+  { wall: '#d8dcb8', beam: '#4c5a44', roof: '#2f8f7a', stone: '#8fa592', lamp: '#b8ffb0' },
+  { wall: '#c3b8ea', beam: '#3a2f70', roof: '#2b2358', stone: '#8f82cc', lamp: '#ff8fd0' },
 ];
 const SIGNS: Partial<Record<House['kind'], [string, string]>> = {
   herrero: ['Herrero', '#ff9a4c'],
   alquimista: ['Alquimista', '#6fe0a0'],
   taberna: ['Taberna', '#ffd257'],
+  hogar: ['Tu casa', '#ff9ac2'],
 };
 /** Roof with two slopes and the ridge along x. */
 function gable(w: number, h: number, d: number): BufferGeometry {
@@ -610,6 +765,13 @@ function gable(w: number, h: number, d: number): BufferGeometry {
   g.computeVertexNormals();
   return g;
 }
+/** The four stones of the ruins. */
+export const SYMBOLS = [
+  { name: 'Sol', color: '#ffd257' },
+  { name: 'Luna', color: '#b69cff' },
+  { name: 'Nieve', color: '#8fe6ff' },
+  { name: 'Llama', color: '#ff7a3c' },
+];
 export function label(text: string, color: string, size = 1): Sprite {
   const map = paint(512, (g) => {
     g.font = "400 78px 'Dela Gothic One', sans-serif";
@@ -632,7 +794,7 @@ export function label(text: string, color: string, size = 1): Sprite {
 function buildTown(t: Town, style: (typeof STYLES)[number], haze: Color): Rig {
   const skin = new Skin(style.lamp, 0.004);
   skin.u.uFog.value = haze;
-  skin.u.uHaze.value = 0.0125;
+  skin.u.uHaze = AIR;
   skin.u.uKey.value.set(0.4, 0.75, 0.5);
   const rig = new Rig(skin);
   rig.bone('all', null, [0, 0, 0]);
@@ -805,6 +967,14 @@ export class RealmWorld {
   private readonly swirl: ShaderMaterial[] = [];
   private readonly water: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private planted: At = { x: 1e9, z: 0 };
+  private soil!: MeshBasicMaterial;
+  private squares: { m: MeshBasicMaterial; c: Color }[] = [];
+  private readonly spots = sites().map((s) => ({ s, rig: undefined as Rig | undefined }));
+  /** Crystals over the stones of the ruins, by ruin and stone. */
+  private readonly gems = new Map<string, Mesh<OctahedronGeometry, MeshBasicMaterial>>();
+  private readonly names: { s: Sprite; at: At }[] = [];
+  private litter: { x: number; z: number; bed: string; seed: number }[] = [];
+  private readonly pool = new Color(LANDS[0].water);
   private time = 0;
 
   constructor(
@@ -812,7 +982,7 @@ export class RealmWorld {
     at: At,
   ) {
     this.sky = new Sky(stage, regionAt(at.x, at.z), 0.0125);
-    this.garden = new Garden(stage, this.sky.haze, 0.0125);
+    this.garden = new Garden(stage, this.sky.haze);
     this.ground();
     const map = paint(256, (g) => {
       g.fillStyle = '#dcdcdc';
@@ -830,9 +1000,9 @@ export class RealmWorld {
       }
     });
     map.wrapS = map.wrapT = RepeatWrapping;
-    map.repeat.set(60, 60);
+    map.repeat.set(120, 120);
     this.water = new Mesh(
-      new PlaneGeometry(340, 340),
+      new PlaneGeometry(SPAN, SPAN),
       new MeshBasicMaterial({ map, color: LANDS[0].water, transparent: true, opacity: 0.86 }),
     );
     this.water.rotation.x = -Math.PI / 2;
@@ -842,13 +1012,18 @@ export class RealmWorld {
 
   private ground() {
     const h = heights();
-    const half = ((SIDE - 1) * STEP) / 2;
+    const half = SPAN / 2;
     const map = strokes();
-    const mat = new MeshBasicMaterial({ vertexColors: true, map });
+    const mat = (this.soil = new MeshBasicMaterial({ vertexColors: true, map }));
     const tones = LANDS.map((l) => [new Color(l.ground), new Color(l.shade), new Color(l.path)]);
     const at = (i: number, j: number) =>
       h[Math.max(0, Math.min(SIDE - 1, j)) * SIDE + Math.max(0, Math.min(SIDE - 1, i))];
     const col = new Float32Array(SIDE * SIDE * 3);
+    const zone = new Uint8Array(SIDE * SIDE);
+    for (let j = 0; j < SIDE; j++)
+      for (let i = 0; i < SIDE; i++)
+        zone[j * SIDE + i] = regionAt(i * STEP - half, j * STEP - half);
+    const lim = (v: number) => Math.max(0, Math.min(SIDE - 1, v));
     const c = new Color();
     for (let j = 0; j < SIDE; j++)
       for (let i = 0; i < SIDE; i++) {
@@ -862,12 +1037,12 @@ export class RealmWorld {
         // A few samples around soften the borders between lands.
         for (const [a, b] of [
           [0, 0],
-          [4, 1],
-          [-4, -1],
-          [1, -4],
-          [-1, 4],
+          [2, 1],
+          [-2, -1],
+          [1, -2],
+          [-1, 2],
         ]) {
-          const [g, s, p] = tones[regionAt(x + a, z + b)];
+          const [g, s, p] = tones[zone[lim(j + b) * SIDE + lim(i + a)]];
           const mix = (k: 'r' | 'g' | 'b') =>
             (g[k] + (s[k] - g[k]) * dark) * (1 - road) + p[k] * road;
           c.r += mix('r') / 5;
@@ -904,6 +1079,157 @@ export class RealmWorld {
         this.stage.scene.add(m);
         this.land.push({ m, x: (a + N / 2) * STEP - half, z: (b + N / 2) * STEP - half });
       }
+  }
+
+  /** Plants, ore, fish and pages in reach, among the rest of what grows. */
+  setLitter(list: Source[], sheets: number[]) {
+    const next = [
+      ...list.map((s) => ({
+        x: s.x,
+        z: s.z,
+        seed: s.seed,
+        bed:
+          'x:' +
+          (s.kind === 'pesca'
+            ? 'pesca'
+            : s.kind === 'planta'
+              ? s.rare
+                ? 'flor'
+                : 'planta'
+              : s.rare
+                ? 'mana'
+                : 'veta'),
+      })),
+      ...sheets.map((i) => ({ x: pages()[i].x, z: pages()[i].z, seed: i, bed: 'x:pagina' })),
+    ];
+    const id = (l: typeof next) => l.map((x) => x.bed + x.x).join();
+    if (id(next) === id(this.litter)) return;
+    this.litter = next;
+    this.planted = { x: 1e9, z: 0 };
+  }
+  /** Lights the crystals of a ruin that have been touched. */
+  light(s: Site, on: number[]) {
+    for (let i = 0; i < 4; i++) {
+      const g = this.gems.get(siteKey(s) + i);
+      g?.material.color.set(SYMBOLS[i].color).multiplyScalar(on.includes(i) ? 1.5 : 0.42);
+      g?.scale.setScalar(on.includes(i) ? 1.35 : 1);
+    }
+  }
+  private erect(s: Site): Rig {
+    const land = LANDS[s.rank];
+    const skin = new Skin('#ffe6a8', 0.004);
+    skin.u.uFog.value = this.sky.haze;
+    skin.u.uHaze = AIR;
+    skin.u.uKey.value.set(0.4, 0.75, 0.5);
+    const rig = new Rig(skin);
+    rig.bone('all', null, [0, 0, 0]);
+    const y0 = heightAt(s.x, s.z);
+    const P = (color: string, metal = 0): Paint => ({ color, metal });
+    const [stone, wood] = ['#aeb2c4', '#7c5a44'];
+    const box = (w: number, h: number, d: number) => facet(new BoxGeometry(w, h, d));
+    if (s.kind === 'mirador') {
+      rig.add(
+        'all',
+        facet(
+          loft(
+            [
+              [-1, 2, 2],
+              [1.4, 1.75, 1.75],
+              [11, 1.2, 1.2],
+            ],
+            9,
+            2,
+          ),
+        ),
+        P(stone),
+      );
+      rig.add('all', facet(new CylinderGeometry(2.3, 1.5, 0.8, 9)), P(wood), { p: [0, 11.2, 0] });
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        rig.add('all', box(0.22, 2.4, 0.22), P(wood), {
+          p: [Math.sin(a) * 1.9, 12.7, Math.cos(a) * 1.9],
+        });
+        rig.add(
+          'all',
+          box(0.5, 0.9, 0.12),
+          { color: '#ffe6a8', glow: 1, ink: false },
+          { p: [Math.sin(a) * 1.45, 5 + (i % 3) * 1.6, Math.cos(a) * 1.45], r: [0, a, 0] },
+        );
+      }
+      rig.add('all', facet(new ConeGeometry(2.9, 2.6, 9)), P('#e8503f'), { p: [0, 15.2, 0] });
+      rig.add(
+        'all',
+        new OctahedronGeometry(0.75),
+        { color: '#ffd257', glow: 1 },
+        { p: [0, 12.9, 0], s: [0.8, 1.4, 0.8] },
+      );
+      rig.add('all', box(1.2, 2.2, 0.5), P(wood), {
+        p: [Math.sin(s.face) * 1.75, 1, Math.cos(s.face) * 1.75],
+        r: [0, s.face, 0],
+      });
+    } else if (s.kind === 'ruina') {
+      rig.add('all', facet(new CylinderGeometry(6.2, 6.8, 1.4, 14)), P(land.shade), {
+        p: [0, -0.62, 0],
+      });
+      rig.add('all', facet(new CylinderGeometry(3.2, 3.4, 0.2, 14)), P(stone), { p: [0, 0.12, 0] });
+      rig.add('all', box(1.1, 1.2, 0.5), P(stone), { p: [0, 0.6, 0], r: [0, s.face, 0] });
+      rig.add(
+        'all',
+        box(0.9, 0.06, 0.6),
+        { color: '#8ff0ff', glow: 1 },
+        { p: [0, 1.25, 0], r: [0.3, s.face, 0] },
+      );
+      stonesOf(s).forEach((p, i) => {
+        const [x, z] = [p.x - s.x, p.z - s.z];
+        rig.add('all', box(1, 3, 0.7), P(stone), {
+          p: [x, 1.4, z],
+          r: [0.03, s.face + 0.9 + i * 1.5, 0.04 * (i - 1.5)],
+        });
+        const g = new Mesh(new OctahedronGeometry(0.42), new MeshBasicMaterial({ fog: false }));
+        g.position.set(p.x, y0 + 3.6, p.z);
+        this.gems.set(siteKey(s) + i, g);
+        const l = label(SYMBOLS[i].name, SYMBOLS[i].color, 0.75);
+        l.position.set(p.x, y0 + 4.4, p.z);
+        this.names.push({ s: l, at: s });
+        this.stage.scene.add(g, l);
+      });
+      // Broken columns, further out.
+      for (let i = 0; i < 5; i++) {
+        const a = s.face + i * 1.27;
+        const h = 0.8 + ((i * 7) % 4) * 0.7;
+        rig.add('all', facet(new CylinderGeometry(0.42, 0.5, h, 8)), P(stone), {
+          p: [Math.sin(a) * 6, h / 2 - 0.1, Math.cos(a) * 6],
+          r: [0.06 * i, 0, 0.05],
+        });
+      }
+    } else {
+      const [fx, fz] = [Math.sin(s.face), Math.cos(s.face)];
+      s.blocks.forEach((b, i) =>
+        rig.add('all', facet(new IcosahedronGeometry(1, 1)), P(i % 2 ? land.shade : stone), {
+          p: [b.x - s.x, i === 2 ? 1.5 : 0.7, b.z - s.z],
+          s: i === 2 ? [2.7, 2.3, 2.2] : [1.6, 2, 1.6],
+          r: [0.3, i * 2, 0.2],
+        }),
+      );
+      rig.add(
+        'all',
+        new CircleGeometry(1.15, 18),
+        { color: '#000000', ink: false },
+        { p: [fx * 1.98, 1.15, fz * 1.98], r: [-0.08, s.face, 0], s: [1, 1.35, 1] },
+      );
+      for (const k of [-1, 1])
+        rig.add(
+          'all',
+          spike(0.9, 0.16),
+          { color: '#7fd4ff', glow: 1 },
+          { p: [fx * 2.3 + fz * k * 1.5, -0.1, fz * 2.3 - fx * k * 1.5], r: [0.2, 0, 0.3 * k] },
+        );
+    }
+    rig.bake();
+    rig.root.position.set(s.x, y0, s.z);
+    this.stage.scene.add(rig.root);
+    if (s.kind === 'ruina') this.light(s, []);
+    return rig;
   }
 
   /** Rifts still open, each with its column of light. */
@@ -990,7 +1316,10 @@ void main(){
     const rank = regionAt(at.x, at.z);
     this.sky.update(dt, rank);
     this.water.material.map!.offset.set(this.time * 0.012, this.time * 0.02);
-    this.water.material.color.lerp(new Color(LANDS[rank].water), 1 - Math.exp(-dt * 1.5));
+    this.pool.lerp(new Color(LANDS[rank].water), 1 - Math.exp(-dt * 1.5));
+    this.water.material.color.copy(this.pool).multiply(TONE.value);
+    this.soil.color.copy(TONE.value);
+    this.squares.forEach(({ m, c }) => m.color.copy(c).multiply(TONE.value));
     this.swirl.forEach((m) => (m.uniforms['t'].value = this.time));
     const cam = this.stage.camera.position;
     const eye = Math.hypot(cam.x - at.x, cam.y - heightAt(at.x, at.z) - 1, cam.z - at.z);
@@ -1021,8 +1350,27 @@ void main(){
           bed: `${p.region}:${p.kind}`,
         })),
         ...this.blades(at),
+        ...this.litter.map((l) => ({
+          ...l,
+          y: l.bed === 'x:pesca' ? WATER + 0.05 : heightAt(l.x, l.z),
+          size: 1,
+          turn: l.seed % 6,
+        })),
       ]);
     }
+    for (const p of this.spots) {
+      const far = Math.hypot(p.s.x - at.x, p.s.z - at.z);
+      if (!p.rig && build && far < 110) {
+        p.rig = this.erect(p.s);
+        build = false;
+      }
+      if (!p.rig) continue;
+      p.rig.root.visible = far < 170;
+      p.rig.skin.u.uTime.value = this.time;
+      p.rig.skin.u.uHole.value = eye;
+    }
+    for (const n of this.names) n.s.visible = Math.hypot(n.at.x - at.x, n.at.z - at.z) < 13;
+    for (const g of this.gems.values()) g.rotation.y = this.time * 0.8;
     TOWNS.forEach((t, i) => {
       const s = this.towns[i];
       const far = Math.hypot(t.x - at.x, t.z - at.z);
@@ -1085,6 +1433,7 @@ void main(){
     );
     s.seal.rotation.x = -Math.PI / 2;
     s.seal.position.set(t.x, 0.07, t.z);
+    this.squares.push({ m: square.material, c: new Color(style.stone) });
     this.stage.scene.add(square, s.seal);
     for (const h of t.houses) {
       const sign = SIGNS[h.kind];
@@ -1094,6 +1443,10 @@ void main(){
       this.stage.scene.add(l);
       s.signs.push(l);
     }
+  }
+  /** Back from another screen, which is seen in plain light. */
+  wake() {
+    this.sky.fresh = true;
   }
   /** Soft light on the ground, for chests and the like. */
   halo(color: string, size: number): Mesh {
@@ -1111,7 +1464,9 @@ void main(){
     return m;
   }
   dispose() {
+    this.sky.dispose();
     this.garden.dispose();
+    this.spots.forEach((p) => p.rig?.dispose());
     this.towns.forEach((t) => t.rig?.dispose());
   }
 }
@@ -1129,14 +1484,20 @@ export function chartOf(size: number): HTMLCanvasElement {
   );
   for (let j = 0; j < size; j++)
     for (let i = 0; i < size; i++) {
-      const [x, z] = [(i / size - 0.5) * 340, (j / size - 0.5) * 340];
+      const [x, z] = [(i / size - 0.5) * SPAN, (j / size - 0.5) * SPAN];
       const far = Math.hypot(x, z);
-      if (far > 166) continue;
+      if (far > EDGE + 12) continue;
       const t = tones[regionAt(x, z)];
       const h = heightAt(x, z);
       const lit = heightAt(x - 2, z - 2) < h - 0.05;
       const p =
-        far > 159 ? [70, 66, 92] : h < WATER ? t[3] : roadGap(x, z) < 1.9 ? t[2] : t[lit ? 0 : 1];
+        far > EDGE + 1
+          ? [70, 66, 92]
+          : h < WATER
+            ? t[3]
+            : roadGap(x, z) < 2.6
+              ? t[2]
+              : t[lit ? 0 : 1];
       img.data.set([...p, 255], (j * size + i) * 4);
     }
   g.putImageData(img, 0, 0);

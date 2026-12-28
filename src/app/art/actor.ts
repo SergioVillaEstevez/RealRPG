@@ -19,6 +19,10 @@ export function turn(from: number, to: number, k: number) {
 export class Actor {
   readonly root: Group;
   walking = 0;
+  /** Speed of its steps. */
+  pace = 1;
+  /** Sitting on a mount. */
+  riding = false;
   dead = false;
   private clip: Clip | null = null;
   private t = 0;

@@ -4,6 +4,8 @@ import { itemKey, PAGES } from './lore';
 import { CountId, Item, Save, Slot, StatId } from './models';
 import { FEATS, modernize, STORY } from './quests';
 import { TREES } from './skills';
+import { MOUNTS } from './mounts';
+import { MAT_IDS } from './craft';
 
 /** Words typed in the options, in lower case, and what each one does to the save. */
 export const CODES: Record<string, { text: string; apply: (s: Save) => Save }> = {
@@ -101,7 +103,20 @@ function unlockAll(s: Save): Save {
       chests: total('chests'),
     },
     codex: { items, kills },
-    realm: { x: 0, z: 3, face: 0, ...s.realm, towns: TOWNS.map((_, i) => i) },
+    realm: {
+      x: 0,
+      z: 3,
+      face: 0,
+      map: 2,
+      ...(s.realm?.map === 2 && s.realm),
+      towns: TOWNS.map((_, i) => i),
+    },
+    mounts: MOUNTS.map((m) => m.id),
+    mats: Object.fromEntries(MAT_IDS.map((m) => [m, Math.max(s.mats?.[m] ?? 0, 99)])),
+    finds: [
+      ...new Set([...(s.finds ?? []), ...[0, 1, 2, 3, 4, 5].flatMap((i) => ['m' + i, 'u' + i])]),
+    ],
+    home: s.home ?? { stands: [null, null, null, null], store: [] },
     story: STORY.flatMap((c) => c.quests.map((q) => q.id)),
     feats: Object.fromEntries(FEATS.map((f) => [f.id, 3])),
   });

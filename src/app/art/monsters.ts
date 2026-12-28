@@ -381,6 +381,25 @@ const beastMotion = (a: Actor, t: number, pose: Pose) => {
   for (let i = 0; i < 8; i++) add('leg' + i, 0, 0, Math.sin(t * 5 + i * 1.7) * 0.035);
   const at = pose['at'] ?? [0, 0, 0];
   pose['at'] = [at[0], at[1] + b * 0.015, at[2]];
+  if (a.walking < 0.05) return;
+  // Opposite legs together, as animals trot.
+  const w = a.walking;
+  const p = t * 9.5 * a.pace;
+  const [s, c] = [Math.sin(p) * w, Math.cos(p) * w];
+  add('legFL', s * 0.75);
+  add('legBR', s * 0.7);
+  add('legFR', -s * 0.75);
+  add('legBL', -s * 0.7);
+  add('legL', s * 0.55);
+  add('legR', -s * 0.55);
+  add('armL', -s * 0.3);
+  add('armR', s * 0.3);
+  add('torso', c * 0.05);
+  for (let i = 0; i < 8; i++) {
+    const k = Math.sin(p * 1.3 + (i % 2) * Math.PI + (i >> 1) * 0.9) * w;
+    add('leg' + i, 0, k * 0.3, Math.abs(k) * 0.12);
+  }
+  pose['at'] = [at[0], at[1] + Math.abs(s) * 0.05, at[2]];
 };
 
 function wolf(boss: boolean): Actor {

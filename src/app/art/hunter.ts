@@ -477,7 +477,20 @@ export function humanMotion(a: Actor, t: number, pose: Pose) {
     const p = pose[b] ?? a.rig.rest[b];
     pose[b] = [p[0] + x, p[1] + y, p[2] + z];
   };
-  if (a.walking > 0.05) {
+  if (a.riding) {
+    const b = Math.sin(t * 11) * a.walking;
+    pose['thighL'] = [-1.05, 0.1, 0.52];
+    pose['thighR'] = [-1.05, -0.1, -0.52];
+    pose['shinL'] = [1.25, 0, 0];
+    pose['shinR'] = [1.25, 0, 0];
+    pose['torso'] = [0.12 + a.walking * 0.22 + b * 0.03, 0, 0];
+    pose['head'] = [-0.05 - a.walking * 0.16, 0, 0];
+    pose['armL'] = [-0.62 + b * 0.05, 0, 0.12];
+    pose['foreL'] = [-0.6, 0, 0];
+    pose['armR'] = [-0.1, 0, -0.35];
+    pose['foreR'] = [-0.5, 0, 0];
+    pose['at'] = [0, b * 0.03, 0];
+  } else if (a.walking > 0.05) {
     const s = Math.sin(t * 7.5),
       c = Math.cos(t * 7.5);
     pose['thighL'] = [-s * 0.6, 0, 0.02];

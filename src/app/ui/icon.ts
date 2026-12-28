@@ -45,6 +45,13 @@ export const ICONS: Record<string, string> = {
   book: 'M12 6c-2-2-5-3-9-3v15c4 0 7 1 9 3 2-2 5-3 9-3V3c-4 0-7 1-9 3zM12 6v15M6 8l3 1M6 12l3 1M18 8l-3 1M18 12l-3 1',
   check: 'M4 12l6 6L20 6',
   next: 'M9 4l8 8-8 8',
+  paw: 'M12 11c-3 0-6 4-6 7 0 2 2 3 4 2l2-.5 2 .5c2 1 4 0 4-2 0-3-3-7-6-7zM5 8v3M9 4v3M15 4v3M19 8v3',
+  leaf: 'M4 20C4 9 10 4 20 4c0 10-5 16-13 16M4 20l9-9',
+  ore: 'M3 19l3-9 6-5 7 4 2 10zM9 14l3-4 3 4-3 3z',
+  fish: 'M2 12c4-6 11-6 15 0-4 6-11 6-15 0zM17 12l5-5v10zM6.500 11v1',
+  house: 'M3 11l9-8 9 8M5 10v11h14V10M10 21v-6h4v6',
+  tower: 'M7 21l1-12h8l1 12zM6 9V4h3v2h2V4h2v2h2V4h3v5zM11 21v-4h2v4',
+  menu: 'M4 6h16M4 12h16M4 18h16',
   lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
 };
 

@@ -119,3 +119,124 @@ header .num {
 .pin.town:disabled {
   color: #c9cfe6;
 }
+
+.pin.site {
+  color: #ffd9a0;
+  padding: 2px;
+  background: #1c1420;
+}
+.pin.site.done {
+  color: #a9a4c0;
+}
+.quest {
+  color: #ffd257;
+  text-align: left;
+  pointer-events: auto;
+  align-items: start;
+  line-height: 1.25;
+}
+.tools .mount {
+  color: #ffd9a0;
+}
+.tools .mount.on {
+  background: linear-gradient(180deg, #ffc65a, #c9760f);
+  color: #251602;
+}
+.end {
+  justify-content: flex-end;
+}
+.paper {
+  width: min(100%, 360px);
+  display: grid;
+  gap: 16px;
+  padding: 28px 26px 22px;
+  background: linear-gradient(160deg, #fbf0d0, #ecd7a4);
+  color: #38260f;
+  rotate: -1.2deg;
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+.paper h1 {
+  color: #6a3a12;
+  text-shadow: none;
+}
+.fishing {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  align-content: end;
+  justify-items: center;
+  gap: 14px;
+  padding: 0 26px calc(60px + env(safe-area-inset-bottom));
+  text-align: center;
+  background: linear-gradient(0deg, rgba(5, 14, 34, 0.9), transparent 55%);
+  touch-action: manipulation;
+}
+.fishing .impact {
+  font-size: 2rem;
+}
+.reel {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  height: 34px;
+  background: #0d2b4d;
+  border: 3px solid #05060f;
+  outline: 2px solid #8fd6ff;
+}
+.reel i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.reel .zone {
+  background: #49d67a;
+}
+.reel .cork {
+  width: 12px;
+  margin-left: -6px;
+  top: -9px;
+  bottom: -9px;
+  background: #ff5a4c;
+  border: 3px solid #05060f;
+}
+.menu {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  --nav: calc(66px + env(safe-area-inset-bottom));
+  background: radial-gradient(120% 40% at 50% 0, #241c52, transparent), var(--void);
+}
+.menu nav {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 20;
+  height: var(--nav);
+  padding-bottom: env(safe-area-inset-bottom);
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  background: #0d1026;
+  border-top: 2px solid var(--system);
+}
+.menu nav button {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #b9c2e6;
+}
+.menu nav .on {
+  color: #fff;
+  background: linear-gradient(180deg, #4a3fb0, #1a1f4c);
+}
+.menu nav .shut {
+  color: #ffb0bf;
+}
+@media (max-height: 700px) {
+  .goal.small {
+    font-size: 0.8125rem;
+  }
+}

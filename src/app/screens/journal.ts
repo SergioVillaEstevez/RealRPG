@@ -1,0 +1,224 @@
+import { Component, computed, inject } from '@angular/core';
+import { MAT_IDS, MATS } from '../core/craft';
+import { GameService } from '../core/game.service';
+import { REGIONS } from '../core/realm';
+import {
+  CHAPTERS,
+  DIARY,
+  doneOf,
+  errandDay,
+  errandsOn,
+  needOf,
+  stepOf,
+  TALE,
+  taleOf,
+} from '../core/tales';
+import { Icon } from '../ui/icon';
+
+/** Tale, errands, materials and the pages found. */
+@Component({
+  selector: 'app-journal',
+  imports: [Icon],
+  template: `
+    @if (game.save(); as s) {
+      <div class="page">
+        <h1>Diario</h1>
+        <section class="tale">
+          <p class="small">
+            {{
+              step()
+                ? 'Capítulo ' + (step()!.chapter + 1) + ' de ' + chapters.length
+                : 'Historia terminada'
+            }}
+          </p>
+          <h2 class="impact">{{ step() ? chapters[step()!.chapter] : 'El cielo aguanta' }}</h2>
+          @if (step(); as t) {
+            <p>
+              {{ t.text }}
+              @if (need() > 1) {
+                <b class="num">{{ now() }}/{{ need() }}</b>
+              }
+            </p>
+          } @else {
+            <p>Los vecinos siguen teniendo encargos, y los únicos vuelven cada día.</p>
+          }
+          <div class="bar"><i [style.transform]="'scaleX(' + ratio() + ')'"></i></div>
+        </section>
+
+        <section>
+          <h2 class="impact">Encargos de hoy</h2>
+          @for (e of errands(); track e.id) {
+            <div class="line" [class.done]="e.ready">
+              <app-icon [name]="e.ready ? 'check' : 'scroll'" />
+              <p class="grow">
+                <b>{{ e.ready ? 'Vuelve con ' + e.who : e.text }}</b>
+                <span class="small">{{ e.ready ? e.text : 'Lo pidió ' + e.who }}</span>
+              </p>
+              @if (e.need > 1) {
+                <b class="num">{{ e.n }}/{{ e.need }}</b>
+              }
+            </div>
+          } @empty {
+            <p>
+              No llevas ninguno. Quien tenga algo que pedir lleva una exclamación azul encima.
+              {{ paid() ? 'Hoy ya has cumplido ' + paid() + '.' : '' }}
+            </p>
+          }
+        </section>
+
+        <section>
+          <h2 class="impact">Materiales</h2>
+          <div class="mats">
+            @for (m of mats; track m) {
+              <div [style.--c]="info[m].color">
+                <app-icon [name]="info[m].icon" [size]="26" />
+                <b class="num">{{ s.mats?.[m] ?? 0 }}</b>
+                <span>{{ info[m].name }}</span>
+              </div>
+            }
+          </div>
+          <p class="small">
+            Con ellos se fabrica en la herrería, la alquimista y la taberna de cualquier ciudad.
+          </p>
+        </section>
+
+        <section>
+          <h2 class="impact">Páginas sueltas</h2>
+          <p>
+            Tienes {{ found().length }} de {{ diary.length }}. Hay dos en cada región, brillando
+            entre la hierba.
+          </p>
+          @for (i of found(); track i) {
+            <details name="page">
+              <summary>
+                <b>{{ diary[i].title }}</b><span class="small">{{ regions[half(i)].name }}</span>
+              </summary>
+              <p>{{ diary[i].text }}</p>
+            </details>
+          }
+        </section>
+      </div>
+    }
+  `,
+  styles: `
+    .page {
+      height: 100%;
+      overflow: auto;
+      display: grid;
+      grid-auto-rows: max-content;
+      gap: 22px;
+      padding: calc(18px + env(safe-area-inset-top)) 18px calc(var(--nav) + 20px);
+    }
+    section {
+      display: grid;
+      gap: 9px;
+    }
+    h2 {
+      font-size: 1.1875rem;
+      line-height: 1.15;
+    }
+    .tale {
+      padding: 16px 18px 18px;
+      background: linear-gradient(135deg, #8a5a12, #2a1c3c 75%);
+      clip-path: polygon(
+        16px 0,
+        100% 0,
+        100% calc(100% - 16px),
+        calc(100% - 16px) 100%,
+        0 100%,
+        0 16px
+      );
+    }
+    .tale h2 {
+      font-size: 1.5rem;
+      color: #ffe2a0;
+    }
+    .tale .bar i {
+      background: var(--gold);
+    }
+    .line {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      background: #161b38;
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+    }
+    .line p {
+      display: grid;
+      line-height: 1.25;
+    }
+    .line.done {
+      background: linear-gradient(90deg, #6a4c10, #161b38);
+    }
+    .mats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .mats div {
+      display: grid;
+      justify-items: center;
+      gap: 1px;
+      padding: 10px 4px;
+      text-align: center;
+      font-size: 0.875rem;
+      line-height: 1.15;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 26%, #11142b), #11142b);
+    }
+    .mats app-icon {
+      color: var(--c);
+    }
+    .mats b {
+      font-size: 1.25rem;
+    }
+    details {
+      background: #f3e6c4;
+      color: #38260f;
+      padding: 0 16px;
+    }
+    summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      min-height: 46px;
+      cursor: pointer;
+    }
+    details p {
+      padding-bottom: 14px;
+      line-height: 1.45;
+    }
+  `,
+})
+export class Journal {
+  protected readonly game = inject(GameService);
+  protected readonly chapters = CHAPTERS;
+  protected readonly diary = DIARY;
+  protected readonly regions = REGIONS;
+  protected readonly mats = MAT_IDS;
+  protected readonly info = MATS;
+  protected readonly half = (i: number) => Math.floor(i / 2);
+  private readonly day = errandDay();
+  protected readonly step = computed(() => stepOf(this.game.save()!));
+  protected readonly need = computed(() => (this.step() ? needOf(this.step()!.goal) : 1));
+  protected readonly now = computed(() => taleOf(this.game.save()!).n);
+  protected readonly ratio = computed(() =>
+    Math.min(1, taleOf(this.game.save()!).step / TALE.length),
+  );
+  private readonly list = computed(() =>
+    errandsOn(this.day).map((e) => ({ ...e, n: doneOf(this.game.save()!, e.id, this.day) })),
+  );
+  protected readonly errands = computed(() =>
+    this.list()
+      .filter((e) => e.n !== undefined && e.n >= 0)
+      .map((e) => ({
+        ...e,
+        need: needOf(e.goal),
+        ready: e.kind !== 'llevar' && e.n! >= needOf(e.goal),
+      })),
+  );
+  protected readonly paid = computed(() => this.list().filter((e) => e.n === -1).length);
+  protected readonly found = computed(() =>
+    DIARY.map((_, i) => i).filter((i) => this.game.save()?.finds?.includes('n' + i)),
+  );
+}

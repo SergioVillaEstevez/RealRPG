@@ -133,7 +133,20 @@ export interface Save {
   /** How one last went out to play. */
   mode?: 'real' | 'virtual';
   /** Place in the virtual world, and towns whose crystal has been touched. */
-  realm?: { x: number; z: number; face: number; towns: number[] };
+  realm?: { x: number; z: number; face: number; towns: number[]; map?: number };
+  /** Mounts won, and the one in use. */
+  mounts?: string[];
+  mount?: string;
+  /** What has been found or done once: towers, ruins, pages, uniques. */
+  finds?: string[];
+  mats?: Partial<Record<MatId, number>>;
+  /** Until when each brew lasts. */
+  brews?: Partial<Record<'atk' | 'def', number>>;
+  /** Place in the tale of the virtual world, and how much of the step is done. */
+  tale?: { step: number; n: number };
+  /** Errands of the day, by their id: how much is done, or -1 once paid. */
+  errands?: { day: number; list: Record<string, number> };
+  home?: { stands: (Item | null)[]; store: Item[] };
   totals: { walk: number; wins: number; raids: number; chests: number };
 }
 
@@ -197,7 +210,10 @@ export interface Encounter {
   world?: boolean;
   /** One of the unique monsters of that world. */
   unique?: number;
+  /** After dark there is more to win. */
+  night?: boolean;
 }
+export type MatId = 'hierba' | 'flor' | 'hierro' | 'cristal' | 'pez' | 'dorado';
 
 /** A dungeon being explored. The map itself comes from the seed. */
 export interface Run {
