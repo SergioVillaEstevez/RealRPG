@@ -1,11 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { GameService } from './game.service';
 import { itemKey, TOTAL_ITEMS, TOTAL_MONSTERS } from './lore';
-import { Encounter } from './models';
+import { Encounter, Hero } from './models';
 import { monsterFoe, randomHunter } from './rules';
 import { Rng } from './rng';
 import { ALL, STORY } from './quests';
 import { TREES } from './skills';
+import { SPECS } from './specs';
+import { ROLES } from './styles';
 
 const fight = (x: Partial<Encounter>): Encounter => ({
   kind: 'monstruo',
@@ -122,13 +124,13 @@ describe('GameService', () => {
     expect([s.level, s.gold, s.bag.length, s.skills, s.dev]).toEqual([
       1,
       100,
-      0,
+      5,
       undefined,
       undefined,
     ]);
     expect(Object.keys(s.equip).sort()).toEqual(['arma', 'botas', 'pecho']);
     expect(s.codex).toMatchObject({ kills: {} });
-    expect(s.codex!.items.length).toBe(3);
+    expect(s.codex!.items.length).toBe(3 + 5);
   });
 
   it('restores its own copies with everything in place', () => {
@@ -139,5 +141,51 @@ describe('GameService', () => {
     expect(game.restore(copy)).toBe(true);
     expect(JSON.stringify(game.save())).toBe(copy);
     expect(game.restore('{"v":1}')).toBe(false);
+  });
+});
+
+describe('Todas las armas', () => {
+  const hero: Hero = {
+    name: 'Prueba',
+    cls: 'guerrero',
+    look: { body: 'a', hair: 0, hairColor: '#000000', skin: '#ffffff', aura: '#7a5cff' },
+  };
+  const fresh = () => {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+    return TestBed.inject(GameService);
+  };
+  it('everyone carries the six, and the role is that of the one in hand', () => {
+    const game = fresh();
+    game.create(hero);
+    expect(Object.keys(game.arms()).sort()).toEqual([...ROLES].sort());
+    expect(game.wield('mago')).toBe(true);
+    expect(game.save()!.hero.cls).toBe('mago');
+    expect(game.save()!.equip.arma!.cls).toBe('mago');
+    expect(Object.keys(game.arms())).toHaveLength(6);
+    expect(game.wield('mago')).toBe(false);
+  });
+  it('an old character keeps its points, speciality and skills', () => {
+    const game = fresh();
+    game.create(hero);
+    const { arsenal: _, ...old } = game.save()!;
+    game.restore(
+      JSON.stringify({
+        ...old,
+        level: 25,
+        bag: [],
+        skills: { 'guerrero-0-a': 3 },
+        spec: SPECS.find((s) => s.cls === 'guerrero')!.id,
+        loadout: ['base-1', 'base-0'],
+      }),
+    );
+    const s = game.save()!;
+    expect(s.skills).toEqual({ 'guerrero-0-a': 3 });
+    expect(game.spec()?.cls).toBe('guerrero');
+    expect(s.loadouts?.guerrero).toEqual(['base-1', 'base-0']);
+    expect(Object.keys(game.arms())).toHaveLength(6);
+    // The gift comes only once.
+    game.restore(JSON.stringify({ ...s, bag: [] }));
+    expect(Object.keys(game.arms())).toHaveLength(1);
   });
 });

@@ -27,6 +27,7 @@ import { Anim } from './actor';
 import { facet, spike } from './kit';
 import { claws, flames, geyser, lightning } from './strike';
 import { DRAWING, moon, stroke, styleOf, TONES } from './fx';
+import { arrow } from './doubles';
 import { paint, sigil, Stage } from './stage';
 
 /** The families of effects a skill can have. */
@@ -342,7 +343,7 @@ export function fangs(
   });
 }
 /** A ball that flies and bursts. Gives how long it takes. */
-function hurl(
+export function hurl(
   s: Stage,
   from: Vector3,
   to: Vector3,
@@ -838,5 +839,6 @@ export function warmUp(s: Stage) {
     s.bolt(at, up, c);
     flames(s, at, c, 1, 1, 1);
     lightning(s, at, up, c);
+    arrow(s, at, up, c);
   });
 }

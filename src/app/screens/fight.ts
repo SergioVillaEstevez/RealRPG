@@ -14,7 +14,8 @@ import { Actor } from '../art/actor';
 import { bound } from '../art/bound';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
-import { castSpell, POSE, spellOf, warmUp } from '../art/spells';
+import { arrow, double, echo, veil } from '../art/doubles';
+import { castSpell, hurl, POSE, spellOf, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
 import { elemental } from '../art/strike';
 import { edgeTrail } from '../art/tools';
@@ -22,6 +23,7 @@ import { Combat, CombatEvent } from '../core/combat';
 import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
 import { AFFINITY, ELEMENTS } from '../core/elements';
 import { kitOf } from '../core/skills';
+import { Evasion, EVASIONS, STYLES } from '../core/styles';
 import { GameService } from '../core/game.service';
 import { GeoService } from '../core/geo.service';
 import { bindChance, prey, TRIES } from '../core/specs';
@@ -216,7 +218,7 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
               [disabled]="h().dodgeCd > 0"
               (pointerdown)="fight.dodge()"
             >
-              <app-icon name="dodge" [size]="26" /><span>Esquivar</span>
+              <app-icon [name]="evasion.icon" [size]="26" /><span>{{ evasion.label }}</span>
             </button>
             <button
               class="act hit"
@@ -777,6 +779,7 @@ export class Fight implements AfterViewInit, OnDestroy {
   private readonly save = this.game.save()!;
   protected readonly shadowy = this.game.spec()?.pets?.kind === 'sombra';
   protected readonly def = CLASSES[this.save.hero.cls];
+  protected readonly evasion = EVASIONS[STYLES[this.save.hero.cls].dodge];
   protected readonly kit = kitOf(this.save);
   protected readonly ultimate = this.kit.ultimate ?? this.def.ultimate;
   private readonly spec = this.game.spec();
@@ -959,6 +962,14 @@ export class Fight implements AfterViewInit, OnDestroy {
     });
     this.pets.forEach((a) => a.update(g));
     this.foe.update(g);
+    if (this.twin) {
+      this.twin.update(g);
+      if (this.fight.double <= 0) {
+        s.puff(this.chest(this.twin), '#8f7dff', 0.7, 0.4);
+        this.twin.dispose();
+        this.twin = null;
+      }
+    }
     this.corpses.forEach((c) => c.update(g));
     this.hudClock += dt;
     if (this.hudClock > 0.05) {
@@ -1006,11 +1017,24 @@ export class Fight implements AfterViewInit, OnDestroy {
         }
         const a = this.team[e.who];
         const cls = e.who ? this.enc.allies[e.who - 1].hero : this.save.hero;
-        const basic = CLASSES[cls.cls].basic;
-        a.play(basic === 'slash' ? 'attack' : basic);
-        if (basic === 'slash') this.charge(e.who, 0.75);
-        else
-          this.later(90, () => s.bolt(this.chest(a), foeAt, e.who ? cls.look.aura : this.mine, 1));
+        const style = STYLES[cls.cls];
+        a.play('attack', e.step);
+        const hue = e.who ? cls.look.aura : this.mine;
+        if (CLASSES[cls.cls].basic === 'slash') {
+          this.charge(e.who, 0.85);
+          break;
+        }
+        const step = style.steps[e.step ?? 0];
+        const last = e.step === style.steps.length - 1;
+        for (let i = 0; i < (step.hits ?? 1); i++)
+          this.later((step.at ?? 0.15) * 1000 - 90 + i * 90, () => {
+            const from = this.chest(a).add(
+              new Vector3((i - ((step.hits ?? 1) - 1) / 2) * 0.5, 0, 0),
+            );
+            if (cls.cls === 'arquero') arrow(s, from, foeAt, hue, 1, 0.12);
+            else if (last && cls.cls === 'sanador') s.pillar(this.foe.root.position, hue, 0.9);
+            else hurl(s, from, foeAt, hue, 0.18, 0.14, () => s.puff(foeAt, hue, 0.45, 0.4, 1));
+          });
         break;
       }
       case 'skill': {
@@ -1129,14 +1153,37 @@ export class Fight implements AfterViewInit, OnDestroy {
       }
       case 'dodge':
         this.dash[0].hold = 0;
-        this.team[0].play('dodge');
-        if (e.perfect) {
+        this.evade(e.kind, e.trick);
+        if (e.perfect && e.kind !== 'parada') {
           this.slow = 0.5;
           this.say('Esquiva perfecta', '#9fe0ff');
           s.flash(this.chest(this.team[0]), '#9fe0ff', 3);
           navigator.vibrate?.(15);
         }
         break;
+      case 'parry': {
+        const me = this.team[0];
+        const at = this.chest(me).add(new Vector3(0, 0, -0.6));
+        me.play('deflect');
+        this.foe.play('hurt');
+        this.slow = 0.5;
+        this.say('¡Parry!', '#cfe4ff');
+        s.impact(at, '#cfe4ff', 2.6, 0.45);
+        s.burst(at, '#ffe7a0', 30, 1.8);
+        s.loop(at, s.camera.position, '#ffffff', 1.3, 0.4);
+        s.shake = Math.max(s.shake, 0.6);
+        navigator.vibrate?.([20, 20, 45]);
+        break;
+      }
+      case 'pop': {
+        const at = this.chest(this.team[0]).add(new Vector3(-0.9, 0, -0.4));
+        this.twin?.dispose();
+        this.twin = null;
+        s.puff(at, '#a99bff', 1.2, 0.6, 1);
+        s.impact(at, '#a99bff', 2);
+        this.say('El clon estalla', '#c9bfff');
+        break;
+      }
       case 'heal':
         this.number(this.chest(this.team[0], 0.9), `+${e.amount}`, '#4fe08f', false);
         break;
@@ -1162,6 +1209,43 @@ export class Fight implements AfterViewInit, OnDestroy {
       case 'end':
         this.finish(e.win);
     }
+  }
+
+  private twin: Actor | null = null;
+  /** Gets out of the way as the weapon in hand does it. */
+  private evade(kind: Evasion, trick: boolean) {
+    const s = this.stage;
+    const me = this.team[0];
+    const at = this.chest(me);
+    if (kind === 'sombra') {
+      me.play('dodge');
+      veil(me, '#7a35e8');
+      for (let i = 0; i < 5; i++) this.later(i * 45, () => echo(s, me, '#5a26b8', 0.34));
+      this.later(330, () => veil(me, null));
+      s.puff(at, '#2a1450', 0.8, 0.45);
+    } else if (kind === 'clon') {
+      echo(s, me, '#a99bff', 0.3);
+      me.play('dodge');
+      s.puff(at, '#8f7dff', 0.6, 0.4);
+      if (!trick) return;
+      this.twin?.dispose();
+      const t = (this.twin = double(me, '#a99bff'));
+      t.root.position.copy(me.root.position).add(new Vector3(-0.9, 0, -0.4));
+      s.scene.add(t.root);
+      t.snap();
+      t.play('swap');
+    } else if (kind === 'parada') {
+      me.play('parry');
+      s.loop(at.add(new Vector3(0, 0, -0.5)), s.camera.position, '#cfe4ff', 0.9, 0.24, true);
+    } else if (kind === 'destello') {
+      me.play(trick ? 'nova' : 'dodge');
+      if (!trick) return;
+      s.flash(at, '#ffe07a', 3.5);
+      s.shockwave(me.root.position, '#ffe07a', 2.6);
+      s.impact(at, '#ffe07a', 2.2);
+      s.pillar(me.root.position, '#ffe07a', 0.9);
+      this.foe.play('hurt');
+    } else me.play('roll');
   }
 
   private finish(win: boolean) {
@@ -1269,7 +1353,7 @@ export class Fight implements AfterViewInit, OnDestroy {
   ngOnDestroy() {
     this.timers.forEach(clearTimeout);
     this.game.encounter.set(null);
-    [...this.team, ...this.pets, this.foe, ...this.corpses].forEach((a) => a?.dispose());
+    [...this.team, ...this.pets, this.twin, this.foe, ...this.corpses].forEach((a) => a?.dispose());
     this.stage?.dispose();
   }
 }

@@ -9,6 +9,7 @@ import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
 import { TONE } from '../art/kit';
 import { Stage } from '../art/stage';
+import { patiently } from '../art/toil';
 import { edgeTrail } from '../art/tools';
 import { CLASSES, RANK_COLORS } from '../core/data';
 import { ELEMENTS } from '../core/elements';
@@ -24,13 +25,14 @@ import {
   spiritOf,
 } from '../core/forms';
 import { GameService } from '../core/game.service';
-import { Encounter, Loot, Shadow, Spirit } from '../core/models';
+import { ClassId, Encounter, Loot, Shadow, Spirit } from '../core/models';
 import { Body, RUN, SPRINT, WALK } from '../core/motion';
 import { At, Ground } from '../core/realm';
 import { randomSeed } from '../core/rng';
 import { rewards } from '../core/rules';
 import { kitOf } from '../core/skills';
 import { REACH, Rival, Skirmish } from '../core/skirmish';
+import { EVASIONS, ROLES, STYLES } from '../core/styles';
 import { bindChance, prey, TRIES } from '../core/specs';
 import { Brawl } from './brawl';
 
@@ -94,6 +96,18 @@ export abstract class Arena implements Playable {
   });
   readonly ultimate = computed(
     () => this.kit().ultimate ?? CLASSES[this.game.save()!.hero.cls].ultimate,
+  );
+  /** Looking for another weapon. */
+  readonly choosing = signal(false);
+  /** The weapons at hand, in the order of the tree. */
+  readonly rack = computed(() => {
+    const own = this.game.arms();
+    const now = this.game.save()?.hero.cls;
+    return ROLES.filter((c) => own[c]).map((c) => ({ c, on: c === now, ...STYLES[c] }));
+  });
+  /** How one gets out of the way with what is in hand. */
+  readonly evasion = computed(
+    () => EVASIONS[this.shape() ? 'rueda' : STYLES[this.game.save()!.hero.cls].dodge],
   );
   readonly banner = signal<{ text: string; color: string; more?: string } | null>(null);
   readonly knob = signal({ x: 0, y: 0 });
@@ -209,7 +223,7 @@ export abstract class Arena implements Playable {
           const el = this.kit().element;
           return el ? ELEMENTS[el].color : save.hero.look.aura;
         },
-        petHue: this.game.spec()?.color ?? '#ffffff',
+        petHue: () => this.game.spec()?.color ?? '#ffffff',
         buzz: (ms) => this.controls.buzz(ms),
         say: (t, c, m) => this.say(t, c, m),
         later: (ms, fn) => this.later(ms, fn),
@@ -228,21 +242,28 @@ export abstract class Arena implements Playable {
     addEventListener('keyup', this.key);
     addEventListener('pagehide', this.keep);
   }
-  private dress() {
+  private dress(ready?: Actor) {
     const { hero, equip } = this.game.save()!;
-    this.human = this.hero = buildHunter(hero, equip);
+    this.human = this.hero = ready ?? buildHunter(hero, equip);
     this.settle(this.hero, 1.5);
     this.stage.scene.add(this.hero.root);
     this.unedge?.();
     this.unedge = edgeTrail(this.stage, this.hero, hero.cls, hero.look.aura);
   }
   /** Puts on what has just been chosen. True when it was something else. */
-  protected redress(): boolean {
+  protected redress(ready?: Actor): boolean {
     const { equip } = this.game.save()!;
+    if (!ready) this.unforge();
     if (equip === this.worn) return false;
     this.worn = equip;
     const old = this.hero;
-    this.dress();
+    this.shed();
+    // The double was made out of the one who leaves.
+    this.fight.decoy = null;
+    this.brawl()!.merge();
+    this.dress(ready);
+    const { gait, walking, lean } = old;
+    Object.assign(this.hero, { gait, walking, lean });
     old.dispose();
     return true;
   }
@@ -251,10 +272,11 @@ export abstract class Arena implements Playable {
     const save = this.game.save()!;
     this.vital = save.hp;
     const [me, s] = [this.game.derived()!, this.shape()];
-    this.fight.renew(s ? formStats(me, s) : me, save.level, save.hp, this.kit());
+    this.fight.renew(s ? formStats(me, s) : me, save.level, save.hp, this.kit(), save.hero.cls);
   }
   protected quit() {
     if (this.fight) this.vitals();
+    this.unforge();
     this.brawl()?.dispose();
     this.timers.forEach(clearTimeout);
     removeEventListener('keydown', this.key);
@@ -284,6 +306,17 @@ export abstract class Arena implements Playable {
   }
   protected clash(dt: number, busy: boolean) {
     const brawl = this.brawl()!;
+    const { body } = this;
+    // With the feet still, holding the button keeps the shield up.
+    brawl.covering =
+      !busy &&
+      (this.dash || this.keys.has('shift')) &&
+      this.fight.dodge === 'parada' &&
+      !this.mounted() &&
+      !body.aloft &&
+      !body.spent &&
+      body.speed < 1.2;
+    if (!busy) this.hammer();
     if (!busy) brawl.update(dt, this.face);
     this.leash(busy);
     if (brawl.pain()) this.dismount();
@@ -406,6 +439,9 @@ export abstract class Arena implements Playable {
         if (own) this.hero.play('roll');
         else this.stage.burst(at, GHOST, 18, 1.2);
         ring(5, 0.45);
+      } else if (f === 'sombra' || f === 'clon') {
+        // The fight draws them.
+        ring(3, 0.35);
       } else if (f === 'frena') {
         if (own) this.hero.play('skid');
         ring(4, 0.5);
@@ -650,7 +686,59 @@ export abstract class Arena implements Playable {
   }
   dodge(down: boolean) {
     this.dash = down && !this.busy();
-    if (this.dash && !this.mounted()) this.body.dive(this.face);
+    if (this.dash && !this.mounted()) this.brawl()!.evade(this.face);
+  }
+  /** Takes out another of the weapons one carries, in the middle of anything. */
+  swap(cls: ClassId) {
+    this.choosing.set(false);
+    const arma = this.game.arms()[cls];
+    const { hero, equip } = this.game.save()!;
+    if (this.busy() || this.shape() || !arma || hero.cls === cls) return;
+    this.dismount();
+    this.unforge();
+    // Made little by little, or the game would stop for a moment.
+    const a = patiently(() => buildHunter({ ...hero, cls }, { ...equip, arma }));
+    this.forge = { cls, a, job: a.rig.toil() };
+    this.hero.play('guard');
+    this.stage.gather(this.spot3(this.at, 1), STYLES[cls].color, 16, 0.9);
+  }
+  private forge: { cls: ClassId; a: Actor; job: Generator<void> } | null = null;
+  private unforge() {
+    this.forge?.a.dispose();
+    this.forge = null;
+  }
+  private hammer() {
+    if (!this.forge) return;
+    const { cls, a, job } = this.forge;
+    for (const end = performance.now() + 7; performance.now() < end;)
+      if (job.next().done) {
+        this.forge = null;
+        return this.wield(cls, a);
+      }
+  }
+  /** The new figure is ready. */
+  private wield(cls: ClassId, a: Actor) {
+    this.vitals();
+    if (this.shape() || !this.game.wield(cls)) return a.dispose();
+    this.redress(a);
+    this.renew();
+    this.muster();
+    this.plant();
+    this.hero.snap();
+    this.hero.play('swap');
+    const { color } = STYLES[cls];
+    const at = this.spot3(this.at, 1);
+    this.stage.loop(at, this.stage.camera.position, color, 1.2, 0.3);
+    this.stage.burst(at, color, 18, 1.1);
+    this.controls.buzz(12);
+    this.game.notify(CLASSES[cls].name + ' · ' + EVASIONS[STYLES[cls].dodge].label, color);
+  }
+  /** The one after the one in hand. */
+  private next() {
+    const own = this.game.arms();
+    const all = ROLES.filter((c) => own[c]);
+    const now = all.indexOf(this.game.save()!.hero.cls);
+    if (all.length > 1) this.swap(all[(now + 1) % all.length]);
   }
   protected move(e: PointerEvent, start = false) {
     const el = e.currentTarget as HTMLElement;
@@ -725,6 +813,7 @@ export abstract class Arena implements Playable {
     else if (c === 'one' || c === 'two') this.cast(c === 'one' ? 0 : 1);
     else if (c === 'ult') this.cast('ult');
     else if (c === 'form') this.shift();
+    else if (c === 'arms') this.next();
     else if (c === 'potion') this.drink();
     else if (c === 'menu') this.pause();
     else this.extra(c);

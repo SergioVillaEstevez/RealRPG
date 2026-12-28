@@ -11,8 +11,10 @@ import {
   DoubleSide,
   Euler,
   Group,
+  Material,
   Matrix4,
   Mesh,
+  Object3D,
   Quaternion,
   ShaderMaterial,
   SRGBColorSpace,
@@ -788,9 +790,55 @@ export class Rig {
     }
     list.forEach((x) => x.dispose());
   }
+  /** Someone else's geometry. */
+  private lent = false;
+  /** The same figure with a pose and a look of its own, over the same geometry. */
+  twin(): Rig {
+    const skin = new Skin();
+    const r = new Rig(skin);
+    r.lent = true;
+    const own = ['uTime', 'uWind', 'uFlash', 'uDissolve', 'uBlink', 'uGhost', 'uHue', 'uRimA'];
+    const mine = skin.u as Record<string, { value: unknown }>;
+    const inks = new Map<Material, Material>();
+    const copy = this.root.clone(true);
+    copy.traverse((o) => {
+      const m = (o as Mesh).material as ShaderMaterial | undefined;
+      if (!m?.isShaderMaterial) return;
+      let n = inks.get(m);
+      if (!n) {
+        const { vertexShader, fragmentShader, side, polygonOffset, transparent, depthWrite } = m;
+        n = new ShaderMaterial({
+          vertexShader,
+          fragmentShader,
+          side,
+          polygonOffset,
+          transparent,
+          depthWrite,
+          polygonOffsetFactor: m.polygonOffsetFactor,
+          polygonOffsetUnits: m.polygonOffsetUnits,
+          uniforms: {
+            ...m.uniforms,
+            ...Object.fromEntries(own.filter((k) => k in m.uniforms).map((k) => [k, mine[k]])),
+          },
+        });
+        inks.set(m, n);
+        skin.extra.push(n);
+      }
+      (o as Mesh).material = n;
+    });
+    const pair = (a: Object3D, b: Object3D) => {
+      const name = Object.keys(this.bones).find((k) => this.bones[k] === a);
+      if (name) r.bones[name] = b as Group;
+      a.children.forEach((c, i) => pair(c, b.children[i]));
+    };
+    pair(this.root, copy);
+    Object.assign(r.rest, this.rest);
+    (r as { root: Group }).root = copy;
+    return r;
+  }
   dispose() {
     this.root.removeFromParent();
-    this.root.traverse((o) => (o as Mesh).geometry?.dispose());
+    if (!this.lent) this.root.traverse((o) => (o as Mesh).geometry?.dispose());
     this.skin.dispose();
   }
 }

@@ -4,6 +4,7 @@ import { itemKey, PAGES } from './lore';
 import { CountId, Item, Save, Slot, StatId } from './models';
 import { FEATS, modernize, STORY } from './quests';
 import { TREES } from './skills';
+import { ROLES } from './styles';
 import { MOUNTS } from './mounts';
 import { MAT_IDS } from './craft';
 import { MAX_BOND, MONSTER_IDS } from './forms';
@@ -19,16 +20,11 @@ const TOP = RANKS.length - 1;
 
 /** Everything the game has, at once. What the player already owned stays in the bag. */
 function unlockAll(s: Save): Save {
-  const { cls } = s.hero;
-  const nodes = TREES[cls].flatMap((b) => b.nodes);
+  const nodes = Object.values(TREES).flatMap((t) => t.flatMap((b) => b.nodes));
   const skills = Object.fromEntries(nodes.map((n) => [n.id, n.max]));
-  const level = Math.max(
-    s.level,
-    45,
-    nodes.reduce((a, n) => a + n.max, 0),
-  );
-  const piece = (slot: Slot, variant: number): Item => ({
-    id: `dev-${slot}-${variant}`,
+  const level = Math.max(s.level, 45);
+  const piece = (slot: Slot, variant: number, cls = s.hero.cls): Item => ({
+    id: `dev-${slot}-${variant}${slot === 'arma' ? cls : ''}`,
     slot,
     rank: TOP as Item['rank'],
     level,
@@ -38,9 +34,13 @@ function unlockAll(s: Save): Save {
     ...(slot === 'arma' ? { cls } : {}),
   });
   const own = [...Object.values(s.equip), ...s.bag].filter((i) => !i.id.startsWith('dev-'));
-  // Every weapon of the class, and the three shapes of each piece of armour.
+  // The three shapes of every weapon and of each piece of armour.
   const spare = SLOTS.flatMap(({ id }) =>
-    (id === 'arma' ? VARIANTS.slice(1) : [4, 8]).map((v) => piece(id, v)),
+    id === 'arma'
+      ? ROLES.flatMap((c) => [0, 4, 8].map((v) => piece(id, v, c))).filter(
+          (i) => i.variant || i.cls !== s.hero.cls,
+        )
+      : [4, 8].map((v) => piece(id, v)),
   );
 
   const goal = (metric: string) =>
@@ -81,7 +81,7 @@ function unlockAll(s: Save): Save {
       const k = p.boss ? p.id + '*' : p.id;
       kills[k] = Math.max(kills[k] ?? 0, 100);
     } else if (p.kind === 'equipo')
-      items.push(...VARIANTS.map((variant) => itemKey({ ...p, variant }, cls)));
+      items.push(...VARIANTS.map((variant) => itemKey({ ...p, variant }, s.hero.cls)));
   }
 
   return modernize({

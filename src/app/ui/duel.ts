@@ -153,6 +153,7 @@ export class DuelBars {
   imports: [CueKey, Icon, SkillGlyph],
   template: `
     @let a = of();
+    @let e = a.evasion();
     <button class="move jump" (pointerdown)="a.jump()" [class.on]="wings() && a.aloft()">
       <app-icon [name]="wings() && a.aloft() ? 'wing' : 'jump'" [size]="26" />
       <span>{{ wings() && a.aloft() ? 'Planear' : 'Saltar' }}</span><app-cue k="jump" />
@@ -166,11 +167,43 @@ export class DuelBars {
       (pointerup)="a.dodge(false)"
       (pointercancel)="a.dodge(false)"
       (pointerleave)="a.dodge(false)"
-      [attr.aria-label]="a.mounted() ? 'Galopar' : 'Rodar; si lo mantienes, correr más'"
+      [attr.aria-label]="a.mounted() ? 'Galopar' : e.label + ': ' + e.text"
     >
-      <app-icon name="dodge" [size]="26" />
-      <span>{{ a.mounted() ? 'Galope' : 'Rodar' }}</span><app-cue k="dodge" />
+      <app-icon [name]="a.mounted() ? 'paw' : e.icon" [size]="26" />
+      <span>{{ a.mounted() ? 'Galope' : e.label }}</span><app-cue k="dodge" />
+      @if ((a.duel()?.dodgeCd ?? 0) > 0.2 && e.rest > 1) {
+        <b class="wait num">{{ secs(a.duel()!.dodgeCd) }}</b>
+      }
     </button>
+    @if (!a.shape() && a.rack().length > 1) {
+      <div class="rack" [class.open]="a.choosing()">
+        @if (a.choosing()) {
+          @for (w of a.rack(); track w.c) {
+            <button
+              class="arm"
+              [class.on]="w.on"
+              [style.--c]="w.color"
+              (click)="a.swap(w.c)"
+              [attr.aria-label]="w.arm"
+            >
+              <app-icon [name]="w.icon" [size]="24" />
+            </button>
+          }
+        }
+        @for (w of a.rack(); track w.c) {
+          @if (w.on && !a.choosing()) {
+            <button
+              class="arm"
+              [style.--c]="w.color"
+              (click)="a.choosing.set(true)"
+              [attr.aria-label]="'Cambiar de arma. Llevas ' + w.arm"
+            >
+              <app-icon [name]="w.icon" [size]="24" /><app-cue k="arms" />
+            </button>
+          }
+        }
+      </div>
+    }
 
     @if (a.duel(); as d) {
       @for (k of a.kit().skills; track k.name; let i = $index) {

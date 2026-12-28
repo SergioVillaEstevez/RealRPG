@@ -1,10 +1,13 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Location } from '@angular/common';
+import { ActivatedRoute } from '@angular/router';
 import { monsterImage } from '../art/thumbs';
-import { RANK_COLORS, RANKS } from '../core/data';
+import { className, RANK_COLORS, RANKS } from '../core/data';
 import { GameService } from '../core/game.service';
+import { ClassId } from '../core/models';
 import { describe } from '../core/skills';
-import { follows, Spec, SPEC_LEVEL, specCost, specsOf, worth } from '../core/specs';
+import { ROLES, STYLES } from '../core/styles';
+import { follows, Spec, SPEC_LEVEL, specCost, specOf, specsOf, worth } from '../core/specs';
 import { Icon } from '../ui/icon';
 
 /** Choosing a speciality, and the shadows or beasts that come with some of them. */
@@ -21,16 +24,32 @@ import { Icon } from '../ui/icon';
           <h1>Especialidad</h1>
         </header>
 
+        <div class="roles">
+          @for (c of roles; track c) {
+            <button
+              [class.on]="role() === c"
+              [style.--c]="styles[c].color"
+              (click)="role.set(c)"
+              [attr.aria-label]="name(c)"
+              [attr.aria-pressed]="role() === c"
+            >
+              <app-icon [name]="styles[c].icon" [size]="24" />
+            </button>
+          }
+        </div>
         @if (s.level < min) {
           <p class="note">
-            Se elige al llegar a nivel {{ min }}. Te faltan {{ min - s.level }}. Mira ya las dos que
-            te esperan.
+            Se elige al llegar a nivel {{ min }}. Te faltan {{ min - s.level }}. Mira ya las que te
+            esperan con cada arma.
           </p>
-        } @else if (!game.spec()) {
-          <p class="note">Elige tu camino. La primera vez es gratis; cambiar después cuesta oro.</p>
+        } @else if (!spec()) {
+          <p class="note">
+            Tienes una para cada arma, y se activa al llevarla. La primera es gratis; cambiarla
+            cuesta oro.
+          </p>
         }
         @for (p of specs(); track p.id) {
-          <article [style.--c]="p.color" [class.on]="p.id === game.spec()?.id">
+          <article [style.--c]="p.color" [class.on]="p.id === spec()?.id">
             <span class="kan" aria-hidden="true">{{ p.kanji }}</span>
             <h2 class="impact"><app-icon [name]="p.icon" [size]="30" />{{ p.name }}</h2>
             <p>{{ p.text }}</p>
@@ -42,16 +61,16 @@ import { Icon } from '../ui/icon';
                 Definitiva: <b>{{ p.ultimate.name }}</b>. {{ p.ultimate.text }}
               </li>
             </ul>
-            @if (p.id === game.spec()?.id) {
+            @if (p.id === spec()?.id) {
               <p class="mine"><app-icon name="check" [size]="20" /> Es la tuya</p>
             } @else if (s.level >= min) {
               <button
                 class="btn block"
-                [disabled]="!!game.spec() && s.gold < cost()"
+                [disabled]="!!spec() && s.gold < cost()"
                 (click)="asking.set(p)"
               >
                 Elegir
-                @if (game.spec()) {
+                @if (spec()) {
                   <app-icon name="coin" [size]="18" />{{ cost() }}
                 }
               </button>
@@ -59,10 +78,15 @@ import { Icon } from '../ui/icon';
           </article>
         }
 
-        @if (game.spec()?.pets; as pets) {
+        @if (spec()?.pets; as pets) {
           <section>
             <h2 class="impact">{{ pets.kind === 'sombra' ? 'Tu ejército' : 'Tus bestias' }}</h2>
-            @if (army().length) {
+            @if (role() !== s.hero.cls) {
+              <p>
+                Pelean contigo cuando llevas {{ styles[role()].arm.toLowerCase() }}. Póntela para
+                elegir quién va.
+              </p>
+            } @else if (army().length) {
               <p class="dim">
                 Toca una para llamarla. Van contigo {{ pets.count }} como máximo, y las de más rango
                 pegan más.
@@ -72,7 +96,7 @@ import { Icon } from '../ui/icon';
                   <button
                     [class.on]="going().includes(a.key)"
                     [class.dark]="pets.kind === 'sombra'"
-                    [style.--c]="game.spec()!.color"
+                    [style.--c]="spec()!.color"
                     (click)="game.rally(a.key)"
                   >
                     <img [src]="a.img" alt="" />
@@ -102,11 +126,13 @@ import { Icon } from '../ui/icon';
               <h2 [style.color]="p.color">{{ p.name }}</h2>
               <p>
                 {{
-                  game.spec()
+                  spec()
                     ? 'Dejas de ser ' +
-                      game.spec()!.name +
+                      spec()!.name +
                       '. Lo que ya has levantado o domado se guarda.'
-                    : 'Será tu especialidad. Podrás cambiarla más adelante pagando oro.'
+                    : 'Será tu especialidad con ' +
+                      styles[role()].arm.toLowerCase() +
+                      '. Podrás cambiarla más adelante pagando oro.'
                 }}
               </p>
               <button class="btn block" (click)="choose(p)">Ser {{ p.name }}</button>
@@ -118,6 +144,26 @@ import { Icon } from '../ui/icon';
     }
   `,
   styles: `
+    .roles {
+      display: flex;
+      justify-content: space-between;
+      max-width: 420px;
+    }
+    .roles button {
+      width: 48px;
+      height: 48px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      color: color-mix(in srgb, var(--c) 70%, #fff);
+      background: color-mix(in srgb, var(--c) 22%, #0b0d1c);
+      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 55%, #0b0d1c);
+    }
+    .roles .on {
+      color: #0b0d1c;
+      background: var(--c);
+      box-shadow: 0 0 14px var(--c);
+    }
     .page {
       overflow: auto;
       display: grid;
@@ -267,12 +313,23 @@ export class SpecScreen {
   protected readonly ranks = RANKS;
   protected readonly colors = RANK_COLORS;
   protected readonly asking = signal<Spec | null>(null);
-  protected readonly specs = computed(() => specsOf(this.game.save()!.hero.cls));
+  protected readonly roles = ROLES;
+  protected readonly styles = STYLES;
+  /** The one it is about: each has its own. */
+  protected readonly role = signal<ClassId>(
+    ROLES.find((c) => c === inject(ActivatedRoute).snapshot.queryParamMap.get('rol')) ??
+      this.game.save()!.hero.cls,
+  );
+  protected readonly spec = computed(() => specOf(this.role(), this.game.save()!.specs));
+  protected readonly specs = computed(() => specsOf(this.role()));
+  protected name(c: ClassId) {
+    return className(c, this.game.save()!.hero.look.body);
+  }
   protected readonly cost = computed(() => specCost(this.game.save()!.level));
   protected readonly going = computed(() => this.game.squad().map((s) => s.key));
   protected readonly army = computed(() =>
     (this.game.save()!.shadows ?? [])
-      .filter((s) => follows(this.game.spec(), s))
+      .filter((s) => follows(this.spec(), s))
       .sort((a, b) => worth(b) - worth(a))
       .map((s) => ({
         ...s,

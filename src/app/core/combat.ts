@@ -3,10 +3,11 @@ import { ClassId, Derived, Encounter, Foe } from './models';
 import { Rng } from './rng';
 import { AFFINITY, ElementId, ELEMENTS } from './elements';
 import { Kit, noBonus } from './skills';
+import { Evasion, EVASIONS, STYLES } from './styles';
 
 export type CombatEvent =
   /** Negative numbers are the player's creatures, from -1 down. */
-  | { t: 'attack'; who: number }
+  | { t: 'attack'; who: number; step?: number }
   | { t: 'skill'; skill: Skill; ultimate: boolean }
   | {
       t: 'damage';
@@ -25,7 +26,11 @@ export type CombatEvent =
   | { t: 'windup'; heavy: boolean; time: number }
   | { t: 'strike'; heavy: boolean }
   | { t: 'hurt'; who: number; amount: number; absorbed: boolean }
-  | { t: 'dodge'; perfect: boolean }
+  /** `trick` when the double or the flash of light were ready. */
+  | { t: 'dodge'; perfect: boolean; kind: Evasion; trick: boolean }
+  | { t: 'parry' }
+  /** The double took the blow and burst. */
+  | { t: 'pop' }
   | { t: 'heal'; amount: number }
   | { t: 'down'; who: number }
   | { t: 'enrage' }
@@ -44,6 +49,8 @@ export interface Fighter {
 
 const DODGE_TIME = 0.42;
 const DODGE_CD = 1.05;
+/** Seconds the double waits to be hit. */
+const DOUBLE = 3;
 export type Source = 'basic' | 'skill' | 'ult' | 'proc';
 export const mitigation = (def: number) => 130 / (130 + def);
 
@@ -99,14 +106,27 @@ export class Combat {
   frozen = 0;
   combo = 0;
 
+  /** Place in the chain of the weapon. */
+  link = -1;
+  private last = -9;
+  /** Seconds until the double or the flash of light are ready again. */
+  trickCd = 0;
+  double = 0;
+
   private events: CombatEvent[] = [];
   private pause = 1;
   private idle = 1.4;
   private dodging = 0;
   private perfect = false;
   private counter = false;
-  private queue: { at: number; amount: number; color: string; from: Source; element?: boolean }[] =
-    [];
+  private queue: {
+    at: number;
+    amount: number;
+    color: string;
+    from: Source;
+    element?: boolean;
+    stun?: number;
+  }[] = [];
   private dot = 0;
   private revived = false;
   private readonly rng: Rng;
@@ -138,6 +158,10 @@ export class Combat {
     this.ult = Math.min(100, kit.bonus.opener * 100);
     this.raiseBarrier();
   }
+  private daze(time: number) {
+    const s = time * (1 + this.kit.bonus.stun) * (this.foe.boss ? 0.6 : 1);
+    this.stun = Math.max(this.stun, s);
+  }
   private raiseBarrier() {
     this.shield = Math.max(this.shield, this.me.hp * this.kit.bonus.barrier);
   }
@@ -154,10 +178,22 @@ export class Combat {
 
   attack(): boolean {
     if (this.busy || this.attackCd > 0 || this.dodging > 0) return false;
-    this.attackCd = 0.58 / this.me.haste;
-    this.events.push({ t: 'attack', who: 0 });
-    this.queue.push({ at: this.time + 0.12, amount: 1, color: '', from: 'basic' });
-    this.mana = Math.min(100, this.mana + 4);
+    const chain = STYLES[this.cls].steps;
+    this.link = this.time - this.last < 1.15 ? (this.link + 1) % chain.length : 0;
+    this.last = this.time;
+    const s = chain[this.link];
+    this.attackCd = s.cd / this.me.haste;
+    this.events.push({ t: 'attack', who: 0, step: this.link });
+    for (let i = 0; i < (s.hits ?? 1); i++)
+      this.queue.push({
+        at: this.time + (s.at ?? 0.12) + i * 0.09,
+        // Standing still, some of the time goes in nothing: here all blows land.
+        amount: s.mult * 0.94,
+        color: '',
+        from: 'basic',
+        stun: s.stun,
+      });
+    this.mana = Math.min(100, this.mana + 7 * s.cd);
     return true;
   }
 
@@ -166,7 +202,20 @@ export class Combat {
     this.dodgeCd = DODGE_CD;
     this.dodging = DODGE_TIME;
     this.perfect = this.windup > 0 && this.windup < 0.3;
-    this.events.push({ t: 'dodge', perfect: this.perfect });
+    const kind = STYLES[this.cls].dodge;
+    const { rest } = EVASIONS[kind];
+    const trick = (kind === 'clon' || kind === 'destello') && this.trickCd <= 0;
+    this.events.push({ t: 'dodge', perfect: this.perfect, kind, trick });
+    if (kind === 'sombra' && this.windup > 0)
+      this.queue.push({ at: this.time + 0.1, amount: 0.35, color: '#a24dff', from: 'basic' });
+    if (!trick) return true;
+    this.trickCd = rest;
+    if (kind === 'clon') this.double = DOUBLE;
+    else {
+      this.daze(0.8);
+      this.windup = 0;
+      this.healMe(this.me.hp * 0.02 * (1 + this.kit.bonus.heal));
+    }
     return true;
   }
 
@@ -231,6 +280,8 @@ export class Combat {
     this.time += dt;
     this.mana = Math.min(100, this.mana + dt * 4 * (1 + this.kit.bonus.mana));
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
+    this.trickCd = Math.max(0, this.trickCd - dt);
+    this.double = Math.max(0, this.double - dt);
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.potionCd = Math.max(0, this.potionCd - dt);
     this.skillCd = this.skillCd.map((c) => Math.max(0, c - dt));
@@ -241,7 +292,11 @@ export class Combat {
       return;
     }
     for (const hit of this.queue.filter((q) => q.at <= this.time))
-      if (!this.foeFell) this.hitFoe(0, hit.amount, hit.color, hit.from, hit.element);
+      if (!this.foeFell) {
+        this.hitFoe(0, hit.amount, hit.color, hit.from, hit.element);
+        // A push with the shield holds it back, but does not undo its blow.
+        if (hit.stun) this.daze(hit.stun * 0.7);
+      }
     this.queue = this.queue.filter((q) => q.at > this.time);
     this.ailments(dt);
 
@@ -364,7 +419,17 @@ export class Combat {
         this.counter = true;
         this.mana = Math.min(100, this.mana + 18);
         this.ult = Math.min(100, this.ult + 14);
+        if (STYLES[this.cls].dodge === 'parada') {
+          this.daze(1.2);
+          this.events.push({ t: 'parry' });
+        }
       }
+      return;
+    }
+    if (i === 0 && this.double > 0) {
+      this.double = 0;
+      this.events.push({ t: 'pop' });
+      this.hitFoe(0, 0.8, '#a99bff', 'skill');
       return;
     }
     let dmg =
@@ -424,7 +489,7 @@ export class Combat {
     const amount = Math.max(1, Math.round(f.atk * k));
     this.foeHp = Math.max(0, this.foeHp - amount);
     if (mine && !proc)
-      this.ult = Math.min(100, this.ult + (from === 'basic' ? 3.2 : 1.2) * (1 + b.ultGain));
+      this.ult = Math.min(100, this.ult + (from === 'basic' ? 3.2 * mult : 1.2) * (1 + b.ultGain));
     this.events.push({
       t: 'damage',
       amount,

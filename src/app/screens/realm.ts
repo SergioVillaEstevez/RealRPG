@@ -91,7 +91,7 @@ import {
   wander,
 } from '../core/realm';
 import { randomSeed, Rng } from '../core/rng';
-import { chestLoot, randomHunter, rollItem } from '../core/rules';
+import { chestLoot, randomHunter, rollLoot } from '../core/rules';
 import { CueKey } from '../ui/cue';
 import { Cue } from '../ui/controls';
 import { Icon } from '../ui/icon';
@@ -652,7 +652,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.pose(1);
   }
   protected override shed() {
+    // The wings and the tools were tied to the old figure.
     this.wings!.root.removeFromParent();
+    this.tools = {};
   }
   protected handy() {
     const a = this.act();
@@ -1638,7 +1640,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           const rank = Math.min(5, c.rank + (camp ? 1 : 0)) as Rank;
           const loot = chestLoot(c.seed, rank, save.level, save.hero.cls, 'calma');
           if (camp) {
-            loot.items = [rollItem(new Rng(c.seed), save.level, save.hero.cls, rank)];
+            loot.items = [rollLoot(new Rng(c.seed), save.level, save.hero.cls, rank)];
             loot.gold = Math.round(loot.gold * 2.2);
             loot.essence += 10 + c.rank * 4;
             loot.potions += 1;
@@ -1847,7 +1849,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const { level, hero } = this.game.save()!;
       const rank = Math.min(5, s.rank + 1) as Rank;
       const loot = chestLoot(randomSeed(), rank, level, hero.cls, 'armas');
-      loot.items = [rollItem(new Rng(randomSeed()), level, hero.cls, rank)];
+      loot.items = [rollLoot(new Rng(randomSeed()), level, hero.cls, rank)];
       loot.essence += 15;
       this.found.set({ title: 'La ruina se abre', loot, overflow: this.game.collect(loot) });
       this.game.did({ do: 'ruina', id: s.rank });
@@ -1913,9 +1915,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
   protected shut() {
     this.menu.set(null);
-    // The wings and the tools were tied to the old figure.
-    this.wings!.root.removeFromParent();
-    if (this.redress()) this.tools = {};
+    this.redress();
     if (this.mounted() && this.mount?.id !== mountOf(this.game.save()!).id) {
       this.dismount();
       this.stage.paused = false;

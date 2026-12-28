@@ -2,6 +2,7 @@ import {
   AfterViewInit,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   signal,
@@ -9,7 +10,9 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { formOf, formTime } from '../core/forms';
-import { SPEC_LEVEL } from '../core/specs';
+import { ClassId } from '../core/models';
+import { SPEC_LEVEL, specOf } from '../core/specs';
+import { EVASIONS, ROLES, STYLES } from '../core/styles';
 import { className, Skill } from '../core/data';
 import { GameService } from '../core/game.service';
 import { respecCost } from '../core/rules';
@@ -24,11 +27,22 @@ import {
 } from '../core/skills';
 import { Icon } from '../ui/icon';
 
-const H = 560;
-/** Bottom to top, so the tree grows from the class emblem. */
-const TIER_Y = [440, 354, 256, 158, 62];
-const ROOT = { x: 50, y: 524 };
-const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER_Y[n.tier] });
+/** Metres of the wheel, in px: where each arm keeps its emblem and its tiers. */
+const SIZE = 1560;
+const EMBLEM = 196;
+const TIER = [322, 408, 506, 604, 702];
+/** To the side of the arm and away from the base. */
+const spot = (n: TreeNode) => ({ u: (n.branch - 1) * 117 + n.side * 29, r: TIER[n.tier] });
+/** The same place on the board, whose arms open like the hours of a clock. */
+const place = (u: number, r: number, arm: number) => {
+  const a = (arm * Math.PI) / 3;
+  return {
+    x: SIZE / 2 + u * Math.cos(a) + r * Math.sin(a),
+    y: SIZE / 2 + u * Math.sin(a) - r * Math.cos(a),
+  };
+};
+const curve = (u: number, a: number, v: number, b: number) =>
+  `M${u} ${-a}C${u} ${-(a + b) / 2} ${v} ${-(a + b) / 2} ${v} ${-b}`;
 
 @Component({
   selector: 'app-skills',
@@ -43,6 +57,32 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
               {{ points() }} <span class="small">{{ points() === 1 ? 'punto' : 'puntos' }}</span>
             </p>
           </div>
+          <div class="roles" role="tablist">
+            @for (a of arms(); track a.c) {
+              <button
+                role="tab"
+                [attr.aria-selected]="focus() === a.c"
+                [class.on]="focus() === a.c"
+                [class.hand]="s.hero.cls === a.c"
+                [style.--c]="a.color"
+                (click)="go(a.c)"
+                [attr.aria-label]="a.name + ', ' + a.spent + ' puntos'"
+              >
+                <app-icon [name]="a.icon" [size]="24" />
+                @if (a.spent) {
+                  <b class="num">{{ a.spent }}</b>
+                }
+              </button>
+            }
+            <button
+              class="all"
+              [class.on]="!focus()"
+              (click)="go(null)"
+              aria-label="Ver el árbol entero"
+            >
+              <app-icon name="tree" [size]="24" />
+            </button>
+          </div>
           <div class="slots">
             @for (k of equipped(); track $index) {
               <button [style.--c]="k.skill.color" (click)="choosing.set($any($index))">
@@ -52,38 +92,57 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
               </button>
             }
           </div>
-          <a class="path" routerLink="/especialidad" [style.--c]="game.spec()?.color ?? '#8f6bff'">
-            <app-icon [name]="game.spec()?.icon ?? (s.level < min ? 'lock' : 'star')" />
+          <a
+            class="path"
+            routerLink="/especialidad"
+            [queryParams]="{ rol: role() }"
+            [style.--c]="spec()?.color ?? '#8f6bff'"
+          >
+            <app-icon [name]="spec()?.icon ?? (s.level < min ? 'lock' : 'star')" />
             <b class="grow">{{
-              game.spec()?.name ??
-                (s.level < min ? 'Especialidad en nivel ' + min : 'Elige tu especialidad')
+              spec()?.name ??
+                (s.level < min ? 'Especialidad en nivel ' + min : 'Especialidad de ' + name())
             }}</b>
             <app-icon name="next" [size]="18" />
           </a>
-          <div class="names">
-            @for (b of tree(); track b.name) {
-              <p class="head" [style.color]="b.color">{{ b.name }}</p>
-            }
-          </div>
         </header>
 
-        <div class="scroll" #scroll>
-          <div class="tree" [style.height.px]="height">
-            @for (b of tree(); track b.name; let i = $index) {
-              <i
+        <div
+          class="view"
+          #view
+          [class.far]="!focus()"
+          (pointerdown)="down($event)"
+          (pointermove)="drag($event)"
+          (pointerup)="up()"
+          (pointercancel)="up()"
+          (wheel)="roll($event)"
+        >
+          <div
+            class="board"
+            [class.still]="!!grip"
+            [style.--a]="turn() + 'deg'"
+            [style.transform]="where()"
+          >
+            @for (a of arms(); track a.c; let i = $index) {
+              <button
                 class="beam"
-                [style.--c]="b.color"
-                [style.left.%]="17.5 + i * 32.5"
-                [style.opacity]="0.12 + progress(i) * 0.5"
-              ></i>
+                tabindex="-1"
+                aria-hidden="true"
+                [style.--c]="a.color"
+                [style.transform]="'rotate(' + i * 60 + 'deg)'"
+                [style.opacity]="0.2 + 0.5 * a.done"
+                (click)="go(a.c)"
+              ></button>
             }
-            <svg [attr.viewBox]="'0 0 100 ' + height" preserveAspectRatio="none" aria-hidden="true">
+            <svg [attr.viewBox]="'0 0 ' + size + ' ' + size" aria-hidden="true">
               @for (l of links(); track l.id) {
-                <path [attr.d]="l.d" />
-                @if (l.on) {
-                  <path class="on" [attr.d]="l.d" [style.stroke]="l.color" />
-                  <path class="flow" [attr.d]="l.d" />
-                }
+                <g [attr.transform]="l.turn">
+                  <path [attr.d]="l.d" />
+                  @if (l.on) {
+                    <path class="on" [attr.d]="l.d" [style.stroke]="l.color" />
+                    <path class="flow" [attr.d]="l.d" />
+                  }
+                </g>
               }
             </svg>
             @for (n of nodes(); track n.id) {
@@ -94,9 +153,11 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
                 [class.open]="n.open"
                 [class.sel]="picked()?.id === n.id"
                 [style.--c]="n.color"
-                [style.left.%]="n.x"
+                [style.left.px]="n.x"
                 [style.top.px]="n.y"
-                (click)="selected.set(n.id)"
+                [tabindex]="focus() === n.cls ? 0 : -1"
+                (click)="pick(n)"
+                (focus)="near(n)"
                 [attr.aria-label]="n.name + ', ' + n.rank + ' de ' + n.max"
               >
                 <span class="shape"
@@ -109,10 +170,30 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
                 </span>
               </button>
             }
-            <div class="root" [style.top.px]="root.y" [style.--c]="s.hero.look.aura">
-              <span class="shape head">{{ role() }}</span>
-            </div>
+            @for (a of arms(); track a.c) {
+              <button
+                class="root"
+                [style.left.px]="a.x"
+                [style.top.px]="a.y"
+                [style.--c]="a.color"
+                (click)="go(a.c)"
+              >
+                <span class="shape"><app-icon [name]="a.icon" [size]="34" /></span>
+                <b class="head">{{ a.name }}</b>
+              </button>
+            }
+            <button class="root base" [style.--c]="s.hero.look.aura" (click)="go(null)">
+              <span class="shape impact num">{{ s.level }}</span>
+              <b class="head">Base</b>
+            </button>
           </div>
+          @if (focus()) {
+            <div class="names" [style.translate.px]="pan().x">
+              @for (b of branches(); track b.name) {
+                <p class="head" [style.color]="b.color">{{ b.name }}</p>
+              }
+            </div>
+          }
         </div>
 
         <div class="info win">
@@ -136,7 +217,7 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
             } @else {
               <button class="btn block" [disabled]="!n.can" (click)="learn(n)">
                 @if (n.missing) {
-                  Gasta {{ n.missing }} más en {{ tree()[n.branch].name }}
+                  Gasta {{ n.missing }} más en {{ branchOf(n) }}
                 } @else if (!points()) {
                   Sube de nivel para ganar un punto
                 } @else {
@@ -145,13 +226,21 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
               </button>
             }
           } @else {
-            <p>
-              Ganas un punto por nivel. Cada punto gastado suma 1 s a tu transformación, que ahora
-              dura {{ span() }} s.
-            </p>
+            @if (focus()) {
+              <h2 [style.color]="style().color">{{ name() }}: {{ style().arm.toLowerCase() }}</h2>
+              <p>{{ style().text }}</p>
+              <p class="small dim">{{ evasion().label }}: {{ evasion().text }}</p>
+            } @else {
+              <p>
+                Un solo árbol para todas las armas. Ganas un punto por nivel y lo gastas en el
+                camino que quieras: lo pasivo cuenta siempre y las habilidades salen del arma que
+                lleves.
+              </p>
+              <p class="small dim">Tu transformación dura {{ span() }} s: uno más por punto.</p>
+            }
             @if (used()) {
               <button class="btn ghost block" [disabled]="s.gold < cost()" (click)="game.respec()">
-                Recuperar todos los puntos <app-icon name="coin" [size]="18" />{{ cost() }}
+                Recuperar los puntos <app-icon name="coin" [size]="18" />{{ cost() }}
               </button>
             }
           }
@@ -244,27 +333,94 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
       background: linear-gradient(100deg, color-mix(in srgb, var(--c) 70%, #0b0d1c), #1a1f42);
       clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
     }
+    .roles {
+      display: flex;
+      justify-content: space-between;
+      margin: 10px 0 0;
+    }
+    .roles button {
+      --c: #8fa0d8;
+      position: relative;
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      color: color-mix(in srgb, var(--c) 70%, #fff);
+      background: color-mix(in srgb, var(--c) 22%, #0b0d1c);
+      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 55%, #0b0d1c);
+    }
+    .roles .on {
+      color: #0b0d1c;
+      background: var(--c);
+      box-shadow: 0 0 14px var(--c);
+    }
+    /* The weapon in hand. */
+    .roles .hand::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border: 2px solid #fff;
+      border-radius: 50%;
+    }
+    .roles b {
+      position: absolute;
+      right: -5px;
+      bottom: -4px;
+      min-width: 20px;
+      padding: 2px 4px;
+      font-size: 0.75rem;
+      line-height: 1.1;
+      color: #fff;
+      background: #05060f;
+      border-radius: 9px;
+    }
     .names {
+      position: absolute;
+      top: 0;
+      left: calc(50% - 175px);
+      width: 350px;
       display: grid;
       grid-template-columns: 1fr 1fr 1fr;
-      margin: 0 -6px;
+      padding: 6px 0 14px;
       text-align: center;
       font-size: 0.9375rem;
+      text-shadow:
+        0 0 5px #0a0b1c,
+        0 0 5px #0a0b1c;
+      pointer-events: none;
     }
-    .scroll {
+    .view {
+      position: relative;
       flex: 1;
       min-height: 0;
-      overflow: hidden auto;
-      overscroll-behavior: contain;
+      /* Not even the focus may scroll it: the wheel moves by itself. */
+      overflow: clip;
+      touch-action: none;
+      user-select: none;
     }
-    .tree {
-      position: relative;
+    .board {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 1560px;
+      height: 1560px;
+      margin: -780px 0 0 -780px;
+      transition: transform 0.7s cubic-bezier(0.3, 0.9, 0.25, 1);
+      will-change: transform;
+    }
+    .board.still {
+      transition: none;
     }
     svg {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
+      pointer-events: none;
+    }
+    svg g {
+      transform-origin: 780px 780px;
     }
     path {
       fill: none;
@@ -272,7 +428,11 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
       stroke-width: 2px;
       vector-effect: non-scaling-stroke;
     }
-    path.on {
+    .far path {
+      stroke-width: 1px;
+    }
+    path.on,
+    .far path.on {
       stroke-width: 4px;
     }
     path.flow {
@@ -288,19 +448,30 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
     }
     .beam {
       position: absolute;
-      top: 0;
-      bottom: 90px;
-      width: 128px;
-      margin-left: -64px;
+      left: 580px;
+      top: 20px;
+      width: 400px;
+      height: 700px;
+      transform-origin: 200px 760px;
       background: radial-gradient(closest-side, var(--c), transparent);
-      transition: opacity 0.4s;
+    }
+    .view:not(.far) .beam,
+    .far .node {
+      pointer-events: none;
+    }
+    .node,
+    .root {
+      /* Upright whatever the wheel does. */
+      rotate: calc(-1 * var(--a));
+      transition: rotate 0.7s cubic-bezier(0.3, 0.9, 0.25, 1);
     }
     .node {
       --s: 46px;
       position: absolute;
       width: 52px;
       height: 60px;
-      margin: -26px 0 0 -26px;
+      margin: -23px 0 0 -26px;
+      transform-origin: 26px 23px;
       display: grid;
       justify-items: center;
       align-content: start;
@@ -311,12 +482,14 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
       width: 64px;
       height: 76px;
       margin: -31px 0 0 -32px;
+      transform-origin: 32px 31px;
     }
     .maestria {
       --s: 70px;
       width: 72px;
       height: 84px;
       margin: -35px 0 0 -36px;
+      transform-origin: 36px 35px;
     }
     .shape {
       position: relative;
@@ -378,6 +551,12 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
         opacity: 0.45;
       }
     }
+    .far .node {
+      scale: 1.5;
+    }
+    .far .pips {
+      visibility: hidden;
+    }
     .node.got {
       color: #fff;
       filter: drop-shadow(0 0 9px var(--c));
@@ -420,10 +599,37 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
     .root {
       --s: 78px;
       position: absolute;
-      left: 50%;
-      margin: -46px 0 0 -39px;
+      width: 110px;
+      margin: -39px 0 0 -55px;
+      transform-origin: 55px 39px;
+      display: grid;
+      justify-items: center;
+      color: #fff;
       filter: drop-shadow(0 0 12px var(--c));
-      font-size: 0.8125rem;
+      font-size: 0.9375rem;
+      transition:
+        rotate 0.7s cubic-bezier(0.3, 0.9, 0.25, 1),
+        scale 0.7s;
+    }
+    .root .shape::after {
+      background: color-mix(in srgb, var(--c) 38%, #0b0d1c);
+    }
+    .far .root {
+      scale: 2.3;
+    }
+    .far .root b {
+      display: none;
+    }
+    .base {
+      --s: 92px;
+      left: 780px;
+      top: 780px;
+      margin-top: -46px;
+      transform-origin: 55px 46px;
+      font-size: 0.9375rem;
+    }
+    .base .shape {
+      font-size: 2rem;
     }
     .root .shape::before {
       background: var(--c);
@@ -458,13 +664,18 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
       .node .shape::before {
         animation: none !important;
       }
+      .board,
+      .node,
+      .root {
+        transition: none;
+      }
     }
     @media (max-height: 520px) and (orientation: landscape),
       (min-width: 900px) and (orientation: landscape) {
       /* The tree on the right from top to bottom; on the left, what the chosen node does. */
       .page {
         display: grid;
-        grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.05fr);
+        grid-template: auto auto auto auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.05fr);
         column-gap: 14px;
         padding: 12px var(--right) 0 var(--left);
       }
@@ -475,13 +686,17 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
       .info {
         grid-column: 1;
       }
-      header > .names {
-        grid-area: 1 / 2;
-        margin: 0;
-        align-self: center;
+      .view {
+        grid-area: 1 / 2 / -1;
       }
-      .scroll {
-        grid-area: 2 / 2 / -1;
+      .roles {
+        margin-top: 6px;
+        justify-content: flex-start;
+        gap: 9px;
+      }
+      .roles button {
+        width: 38px;
+        height: 38px;
       }
       .slots {
         margin: 8px 0;
@@ -515,10 +730,9 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
 })
 export class Skills implements AfterViewInit {
   protected readonly game = inject(GameService);
-  private readonly scroll = viewChild<ElementRef<HTMLElement>>('scroll');
-  protected readonly height = H;
+  private readonly view = viewChild<ElementRef<HTMLElement>>('view');
+  protected readonly size = SIZE;
   protected readonly min = SPEC_LEVEL;
-  protected readonly root = ROOT;
   protected readonly selected = signal<string | null>(null);
   protected readonly choosing = signal<0 | 1 | null>(null);
   protected readonly points = this.game.skillPoints;
@@ -527,61 +741,173 @@ export class Skills implements AfterViewInit {
     return formTime(s, formOf(s) ?? { n: 1 });
   });
 
-  private readonly cls = computed(() => this.game.save()!.hero.cls);
-  protected readonly role = computed(() => className(this.cls(), this.game.save()!.hero.look.body));
-  protected readonly tree = computed(() => TREES[this.cls()]);
+  /* ---------- where one is looking ---------- */
+  /** The arm that points up, or nothing to see them all. */
+  protected readonly focus = signal<ClassId | null>(null);
+  protected readonly turn = signal(0);
+  /** `y` is how far from the base the middle of the window is. */
+  protected readonly pan = signal({ x: 0, y: 0 });
+  private readonly room = signal({ w: 375, h: 330 });
+  protected grip: { x: number; y: number; far: boolean } | null = null;
+  protected readonly where = computed(() => {
+    const { w, h } = this.room();
+    const spin = ` rotate(${this.turn()}deg)`;
+    if (!this.focus()) return `scale(${Math.min(w, h, 700) / (SIZE - 20)})` + spin;
+    const { x, y } = this.pan();
+    return `translate(${x}px, ${y}px)` + spin;
+  });
+
+  protected readonly role = computed(() => this.focus() ?? this.game.save()!.hero.cls);
+  protected readonly name = computed(() => this.called(this.role()));
+  protected readonly style = computed(() => STYLES[this.role()]);
+  protected readonly evasion = computed(() => EVASIONS[this.style().dodge]);
+  protected readonly branches = computed(() => TREES[this.role()]);
+  protected readonly spec = computed(() => specOf(this.role(), this.game.save()!.specs));
   protected readonly used = computed(() => Object.keys(this.game.learned()).length);
   protected readonly cost = computed(() => respecCost(this.game.save()!.level));
-  protected readonly known = computed(() => knownSkills(this.cls(), this.game.learned()));
+  protected readonly known = computed(() => knownSkills(this.role(), this.game.learned()));
   protected readonly equipped = computed(() =>
-    equippedSkills(this.cls(), this.game.learned(), this.game.save()!.loadout),
+    equippedSkills(this.role(), this.game.learned(), this.game.save()!.loadouts?.[this.role()]),
   );
   protected readonly nodes = computed(() => {
     const l = this.game.learned();
     const level = this.game.save()!.level;
-    return this.tree().flatMap((b) =>
-      b.nodes.map((n) => {
-        const rank = l[n.id] ?? 0;
-        const can = canLearn(this.cls(), level, n, l);
-        return {
-          ...n,
-          ...at(n),
-          rank,
-          can,
-          color: b.color,
-          open: can && !rank,
-          missing: missing(this.cls(), n, l),
-          pips: Array.from({ length: n.max }, (_, i) => i < rank),
-        };
-      }),
+    return ROLES.flatMap((c, arm) =>
+      TREES[c].flatMap((b) =>
+        b.nodes.map((n) => {
+          const rank = l[n.id] ?? 0;
+          const can = canLearn(level, n, l);
+          const { u, r } = spot(n);
+          return {
+            ...n,
+            ...place(u, r, arm),
+            u,
+            r,
+            arm,
+            rank,
+            can,
+            color: b.color,
+            open: can && !rank,
+            missing: missing(n, l),
+            pips: Array.from({ length: n.max }, (_, i) => i < rank),
+          };
+        }),
+      ),
     );
   });
+  protected readonly arms = computed(() =>
+    ROLES.map((c, i) => {
+      const own = this.nodes().filter((n) => n.cls === c);
+      const spent = own.reduce((a, n) => a + n.rank, 0);
+      const { icon, color } = STYLES[c];
+      const done = Math.min(1, spent / 24);
+      return { c, icon, color, spent, done, name: this.called(c), ...place(0, EMBLEM, i) };
+    }),
+  );
   protected readonly picked = computed(() => this.nodes().find((n) => n.id === this.selected()));
   protected readonly links = computed(() => {
     const all = this.nodes();
-    return all.flatMap((n) => {
-      const from = n.tier
-        ? all.filter((m) => m.branch === n.branch && m.tier === n.tier - 1)
-        : [ROOT];
-      return from.map((m, i) => {
-        const mid = (m.y + n.y) / 2;
-        return {
+    const way = (arm: number) => `rotate(${arm * 60}) translate(${SIZE / 2} ${SIZE / 2})`;
+    return [
+      ...this.arms().map((a, i) => ({
+        id: a.c,
+        color: a.color,
+        on: a.spent > 0,
+        turn: way(i),
+        d: curve(0, 40, 0, EMBLEM - 36),
+      })),
+      ...all.flatMap((n) =>
+        (n.tier
+          ? all.filter((m) => m.cls === n.cls && m.branch === n.branch && m.tier === n.tier - 1)
+          : [{ u: 0, r: EMBLEM, rank: 1 }]
+        ).map((m, i) => ({
           id: n.id + i,
           color: n.color,
-          on: n.rank > 0 && (!('rank' in m) || (m.rank as number) > 0),
-          d: `M${m.x} ${m.y}C${m.x} ${mid} ${n.x} ${mid} ${n.x} ${n.y}`,
-        };
-      });
-    });
+          on: n.rank > 0 && m.rank > 0,
+          turn: way(n.arm),
+          d: curve(m.u, m.r, n.u, n.r),
+        })),
+      ),
+    ];
   });
 
-  ngAfterViewInit() {
-    const el = this.scroll()?.nativeElement;
-    if (el) el.scrollTop = el.scrollHeight;
+  constructor() {
+    const el = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const watch = new ResizeObserver(() => this.measure());
+    watch.observe(el);
+    inject(DestroyRef).onDestroy(() => watch.disconnect());
   }
-  protected progress(branch: number) {
-    const own = this.nodes().filter((n) => n.branch === branch);
-    return own.reduce((a, n) => a + n.rank, 0) / own.reduce((a, n) => a + n.max, 0);
+  private measure() {
+    const el = this.view()?.nativeElement;
+    if (!el?.clientHeight) return;
+    this.room.set({ w: el.clientWidth, h: el.clientHeight });
+    if (this.focus()) this.look(this.pan().x, this.pan().y);
+  }
+  ngAfterViewInit() {
+    const { cls } = this.game.save()!.hero;
+    // First the whole of it, for a moment.
+    setTimeout(() => {
+      this.measure();
+      this.go(cls);
+    }, 420);
+  }
+  private called(c: ClassId) {
+    return className(c, this.game.save()!.hero.look.body);
+  }
+
+  /* ---------- moving around ---------- */
+  protected go(c: ClassId | null) {
+    if (this.picked() && this.picked()!.cls !== c) this.selected.set(null);
+    this.focus.set(c);
+    if (!c) return;
+    // The shortest way round.
+    const to = -60 * ROLES.indexOf(c);
+    const now = this.turn();
+    this.turn.set(now + ((((to - now) % 360) + 540) % 360) - 180);
+    this.look(0, EMBLEM - 62 + this.room().h / 2);
+  }
+  private look(x: number, y: number) {
+    const spare = Math.max(30, 190 - this.room().w / 2);
+    this.pan.set({
+      x: Math.max(-spare, Math.min(spare, x)),
+      y: Math.max(0, Math.min(TIER[4], y)),
+    });
+  }
+  protected down(e: PointerEvent) {
+    this.grip = this.focus() ? { x: e.clientX, y: e.clientY, far: false } : null;
+  }
+  protected drag(e: PointerEvent) {
+    const g = this.grip;
+    if (!g) return;
+    const [dx, dy] = [e.clientX - g.x, e.clientY - g.y];
+    if (!g.far && Math.hypot(dx, dy) < 8) return;
+    // From here on it is not a tap on a node.
+    if (!g.far) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.grip = { x: e.clientX, y: e.clientY, far: true };
+    this.look(this.pan().x + dx, this.pan().y + dy);
+  }
+  protected up() {
+    this.grip = null;
+  }
+  protected roll(e: WheelEvent) {
+    e.preventDefault();
+    if (this.focus()) this.look(this.pan().x, this.pan().y - e.deltaY * 0.6);
+  }
+  /** Brings a node inside the window, for those who walk with the keys. */
+  protected near(n: { u: number; r: number; cls: ClassId }) {
+    if (this.focus() !== n.cls) return;
+    const half = this.room().h / 2 - 60;
+    const { x, y } = this.pan();
+    this.look(x, Math.max(n.r - half, Math.min(n.r + half, y)));
+  }
+  protected pick(n: { id: string; u: number; r: number; cls: ClassId }) {
+    this.selected.set(n.id);
+    this.near(n);
+  }
+
+  /* ---------- what it says ---------- */
+  protected branchOf(n: TreeNode) {
+    return TREES[n.cls][n.branch].name;
   }
   protected lines(n: TreeNode & { rank: number }): string[] {
     const now = describe(n.fx!, Math.max(1, n.rank));
@@ -606,10 +932,10 @@ export class Skills implements AfterViewInit {
     if (!this.game.learn(n.id)) return;
     navigator.vibrate?.(20);
     // A new skill goes straight to the second button the first time.
-    if (n.skill) this.game.setSkill(1, n.id);
+    if (n.skill) this.game.setSkill(1, n.id, n.cls);
   }
   protected choose(id: string) {
-    this.game.setSkill(this.choosing()!, id);
+    this.game.setSkill(this.choosing()!, id, this.role());
     this.choosing.set(null);
   }
 }

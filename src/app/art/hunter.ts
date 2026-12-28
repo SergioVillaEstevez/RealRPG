@@ -1,4 +1,5 @@
 import { ClassId, Hero, Item, Slot } from '../core/models';
+import { clipsOf } from './combos';
 import { Actor, Clip, Clips, Pose, strideOf } from './actor';
 import { addWeapon, GEAR_SLOTS, paletteOf } from './gear';
 import { mix } from './ink';
@@ -384,7 +385,7 @@ const shoot: Clip = {
         foreL: [0, 0, 0],
         handL: [1.57, 0, -1.57],
         armR: [-0.2, 0, -1.5],
-        foreR: [0, -2.2, -0.2],
+        foreR: [-2.45, 0, 0],
         thighL: [-0.2, 0, 0.2],
         thighR: [0.1, 0, -0.2],
       },
@@ -399,7 +400,7 @@ const shoot: Clip = {
         foreL: [0, 0, 0],
         handL: [1.57, 0, -1.57],
         armR: [0.3, 0, -1.4],
-        foreR: [0, -1, -0.4],
+        foreR: [-1.3, 0, 0],
         thighL: [-0.2, 0, 0.2],
         thighR: [0.1, 0, -0.2],
       },
@@ -1331,5 +1332,11 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
   rig.bone('armsR', 'handR', [0, 0, 0]);
   rig.bone('armsL', 'handL', [0, 0, 0]);
   if (equip.arma) addWeapon(rig, hero.cls, equip.arma, 'armsR', 'armsL');
-  return new Actor(rig.bake(), 1.88, STAND[hero.cls], HUMAN_CLIPS, humanMotion);
+  return new Actor(
+    rig.bake(),
+    1.88,
+    STAND[hero.cls],
+    { ...HUMAN_CLIPS, ...clipsOf(hero.cls) },
+    humanMotion,
+  );
 }

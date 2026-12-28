@@ -209,8 +209,8 @@ export const SPECS: Spec[] = [
 ];
 export const specsOf = (cls: ClassId) => SPECS.filter((s) => s.cls === cls);
 /** Ignores anything that does not belong to the class, whatever the save says. */
-export const specOf = (cls: ClassId, id?: string): Spec | undefined =>
-  id ? SPECS.find((s) => s.id === id && s.cls === cls) : undefined;
+export const specOf = (cls: ClassId, specs?: Save['specs']): Spec | undefined =>
+  SPECS.find((s) => s.id === specs?.[cls] && s.cls === cls);
 export const specCost = (level: number) => 200 + level * 40;
 
 /* ---------- shadows and beasts ---------- */
@@ -231,7 +231,7 @@ export const follows = (spec: Spec | undefined, s: Pick<Shadow, 'monster'>) =>
 
 /** The monster that can be bound after a victory, if it would add anything. */
 export function prey(save: Save, enc: Encounter): Shadow | null {
-  const spec = specOf(save.hero.cls, save.spec);
+  const spec = specOf(save.hero.cls, save.specs);
   const foe = enc.foes[enc.foes.length - 1];
   if (!spec?.pets || !foe.monster) return null;
   const s: Shadow = {
@@ -257,9 +257,9 @@ export const worth = (s: Shadow) =>
 
 /** Those that go along now: the chosen ones first, and then the strongest. */
 export function squadOf(
-  save: Pick<Save, 'spec' | 'shadows' | 'squad'> & { hero: { cls: ClassId } },
+  save: Pick<Save, 'specs' | 'shadows' | 'squad'> & { hero: { cls: ClassId } },
 ): Shadow[] {
-  const spec = specOf(save.hero.cls, save.spec);
+  const spec = specOf(save.hero.cls, save.specs);
   if (!spec?.pets) return [];
   const all = (save.shadows ?? []).filter((s) => follows(spec, s));
   const chosen = (save.squad ?? []).flatMap((k) => all.filter((s) => s.key === k));

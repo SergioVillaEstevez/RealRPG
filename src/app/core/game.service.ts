@@ -1,6 +1,7 @@
 import { computed, effect, Injectable, signal } from '@angular/core';
-import { CLASSES, itemName } from './data';
+import { CLASSES, itemName, START } from './data';
 import {
+  ClassId,
   CountId,
   Encounter,
   Hero,
@@ -31,6 +32,7 @@ import {
   MAX_PLUS,
   potionCost,
   rollItem,
+  rollLoot,
   starterGear,
   upgradeChance,
   upgradeCost,
@@ -38,9 +40,9 @@ import {
   ZoneId,
 } from './rules';
 import { ElementId, elementOf } from './elements';
-import { bonusOf, canLearn, cleanLearned, equippedSkills, freePoints, TREES } from './skills';
+import { bonusOf, canLearn, cleanLearned, equippedSkills, freePoints, nodeOf } from './skills';
 import { randomSeed, Rng } from './rng';
-import { SPEC_LEVEL, specCost, specOf, squadOf } from './specs';
+import { SPEC_LEVEL, specCost, specOf, SPECS, squadOf } from './specs';
 import { itemKey, killKey } from './lore';
 import { MOUNT_OF, stableOf } from './mounts';
 import { added, BREW, canMake, RECIPES } from './craft';
@@ -94,6 +96,12 @@ function load(): Save | null {
   }
 }
 
+/** With the piece on. A weapon brings its role with it. */
+const wielding = (s: Save, item: Item): Pick<Save, 'equip' | 'hero'> => ({
+  equip: { ...s.equip, [item.slot]: item },
+  hero: item.slot === 'arma' && item.cls ? { ...s.hero, cls: item.cls } : s.hero,
+});
+
 /** Owns the save file. Every change goes through here and is stored on the device. */
 @Injectable({ providedIn: 'root' })
 export class GameService {
@@ -107,7 +115,7 @@ export class GameService {
   readonly derived = computed(() => {
     const s = this.save();
     if (!s) return null;
-    const bonus = { ...bonusOf(s.hero.cls, s.skills, s.spec) };
+    const bonus = bonusOf(s);
     const now = Date.now();
     if ((s.brews?.atk ?? 0) > now) bonus.atk += 0.12;
     if ((s.brews?.def ?? 0) > now) bonus.def += 0.18;
@@ -139,7 +147,7 @@ export class GameService {
       level: 1,
       xp: 0,
       points: 3,
-      stats: { ...CLASSES[hero.cls].base },
+      stats: { ...START },
       gold: 100,
       essence: 5,
       potions: 3,
@@ -191,8 +199,8 @@ export class GameService {
   /** Test mode: puts on any piece straight from the codex. */
   summon(piece: Item) {
     const s = this.save();
-    if (!s?.dev || !this.canUse(piece)) return;
-    const { cls } = s.hero;
+    if (!s?.dev) return;
+    const cls = piece.cls ?? s.hero.cls;
     const item: Item = {
       ...piece,
       id: 'libro-' + itemKey(piece, cls),
@@ -203,7 +211,7 @@ export class GameService {
       const old = v.equip[item.slot];
       const bag = v.bag.filter((i) => i.id !== item.id);
       return {
-        equip: { ...v.equip, [item.slot]: item },
+        ...wielding(v, item),
         // Pieces taken from the book go back to it.
         bag: old && !old.id.startsWith('libro-') ? [old, ...bag] : bag,
       };
@@ -290,17 +298,17 @@ export class GameService {
   /* ---------- skill tree ---------- */
   readonly learned = computed(() => {
     const s = this.save();
-    return s ? cleanLearned(s.hero.cls, s.skills) : {};
+    return s ? cleanLearned(s.skills) : {};
   });
   readonly skillPoints = computed(() => {
     const s = this.save();
-    return s ? freePoints(s.hero.cls, s.level, s.skills) : 0;
+    return s ? freePoints(s.level, s.skills) : 0;
   });
   learn(id: string): boolean {
     const s = this.save();
-    const node = s && TREES[s.hero.cls].flatMap((b) => b.nodes).find((n) => n.id === id);
+    const node = nodeOf(id);
     const l = this.learned();
-    if (!s || !node || !canLearn(s.hero.cls, s.level, node, l)) return false;
+    if (!s || !node || !canLearn(s.level, node, l)) return false;
     this.patch(() => ({ skills: { ...l, [id]: (l[id] ?? 0) + 1 } }));
     return true;
   }
@@ -308,35 +316,36 @@ export class GameService {
   respec() {
     this.patch((s) => {
       const gold = respecCost(s.level);
-      return s.gold >= gold ? { gold: s.gold - gold, skills: {}, loadout: undefined } : {};
+      return s.gold >= gold ? { gold: s.gold - gold, skills: {}, loadouts: undefined } : {};
     });
   }
   /** Puts a skill in a button; if it was in the other one, they swap. */
-  setSkill(slot: 0 | 1, id: string) {
+  setSkill(slot: 0 | 1, id: string, cls: ClassId) {
     this.patch((s) => {
-      const now = equippedSkills(s.hero.cls, s.skills, s.loadout).map((k) => k.id);
+      const now = equippedSkills(cls, s.skills, s.loadouts?.[cls]).map((k) => k.id);
       if (now[1 - slot] === id) now[1 - slot] = now[slot];
       now[slot] = id;
-      return { loadout: now };
+      return { loadouts: { ...s.loadouts, [cls]: now } };
     });
   }
 
   /* ---------- speciality ---------- */
   readonly spec = computed(() => {
     const s = this.save();
-    return s ? specOf(s.hero.cls, s.spec) : undefined;
+    return s ? specOf(s.hero.cls, s.specs) : undefined;
   });
   readonly squad = computed(() => {
     const s = this.save();
     return s ? squadOf(s) : [];
   });
-  /** The first choice is free. */
+  /** One for each role. The first choice of each is free. */
   specialize(id: string): boolean {
     const s = this.save();
-    if (!s || s.level < SPEC_LEVEL || s.spec === id || !specOf(s.hero.cls, id)) return false;
-    const gold = this.spec() ? specCost(s.level) : 0;
+    const spec = SPECS.find((o) => o.id === id);
+    if (!s || !spec || s.level < SPEC_LEVEL || s.specs?.[spec.cls] === id) return false;
+    const gold = s.specs?.[spec.cls] ? specCost(s.level) : 0;
     if (s.gold < gold) return false;
-    this.patch(() => ({ spec: id, gold: s.gold - gold }));
+    this.patch(() => ({ specs: { ...s.specs, [spec.cls]: id }, gold: s.gold - gold }));
     return true;
   }
   bind(shadow: Shadow) {
@@ -815,7 +824,7 @@ export class GameService {
     const items =
       minRank === undefined
         ? []
-        : [rollItem(new Rng(randomSeed()), s.level, s.hero.cls, Math.min(5, minRank))];
+        : [rollLoot(new Rng(randomSeed()), s.level, s.hero.cls, Math.min(5, minRank))];
     const full = { xp: 0, gold: 0, essence: 0, potions: 0, items, ...loot };
     const lost = this.collect(full);
     this.notify(
@@ -883,15 +892,11 @@ export class GameService {
   }
 
   /* ---------- gear ---------- */
-  canUse(item: Item): boolean {
-    return !item.cls || item.cls === this.save()?.hero.cls;
-  }
   equip(item: Item) {
-    if (!this.canUse(item)) return;
     this.patch((s) => {
       const old = s.equip[item.slot];
       const bag = s.bag.filter((i) => i.id !== item.id);
-      return { equip: { ...s.equip, [item.slot]: item }, bag: old ? [old, ...bag] : bag };
+      return { ...wielding(s, item), bag: old ? [old, ...bag] : bag };
     });
   }
   unequip(slot: Slot) {
@@ -908,8 +913,31 @@ export class GameService {
     if (!s) return;
     for (const item of [...s.bag].sort((a, b) => itemPower(b) - itemPower(a))) {
       const worn = this.save()!.equip[item.slot];
-      if (this.canUse(item) && (!worn || itemPower(item) > itemPower(worn))) this.equip(item);
+      if (this.suits(item) && (!worn || itemPower(item) > itemPower(worn))) this.equip(item);
     }
+  }
+  /** Whether it goes with the way one is fighting now. */
+  suits(item: Item): boolean {
+    const s = this.save();
+    return !item.cls || !s?.equip.arma || item.cls === s.hero.cls;
+  }
+  /** The best weapon of each role that one carries. */
+  readonly arms = computed(() => {
+    const s = this.save();
+    const best: Partial<Record<ClassId, Item>> = {};
+    for (const i of s ? s.bag : []) {
+      const c = i.slot === 'arma' && i.cls;
+      if (c && (!best[c] || itemPower(i) > itemPower(best[c]!))) best[c] = i;
+    }
+    if (s?.equip.arma) best[s.hero.cls] = s.equip.arma;
+    return best;
+  });
+  /** Takes out the best weapon of a role. */
+  wield(cls: ClassId): boolean {
+    const item = this.arms()[cls];
+    if (!item || cls === this.save()?.hero.cls) return false;
+    this.equip(item);
+    return true;
   }
   dismantle(item: Item) {
     this.patch((s) =>

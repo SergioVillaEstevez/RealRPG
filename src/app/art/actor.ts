@@ -21,7 +21,13 @@ export type Anim =
   | 'roll'
   | 'land'
   | 'skid'
-  | 'leap';
+  | 'leap'
+  | 'shade'
+  | 'blink'
+  | 'parry'
+  | 'deflect'
+  | 'nova'
+  | 'swap';
 /** Bone rotations; `at` moves the whole body. Bones not named go back to rest. */
 export type Pose = Record<string, V3>;
 export interface Clip {
@@ -72,6 +78,8 @@ export class Actor {
   /** Size it was built with. */
   readonly size: number;
   private clip: Clip | null = null;
+  /** Bones that stay like this whatever the rest does. */
+  brace: Pose | null = null;
   /** In the middle of a blow. */
   swinging = false;
   private combo = 0;
@@ -112,11 +120,12 @@ export class Actor {
   has(a: Anim) {
     return !!this.clips[a];
   }
-  play(a: Anim) {
+  /** Of a combo, the step it is told, or the next one. */
+  play(a: Anim, step?: number) {
     const c = this.clips[a] ?? this.clips.attack;
     if (this.dead || !c) return;
     if (Array.isArray(c)) {
-      this.combo = this.since < 1.1 ? (this.combo + 1) % c.length : 0;
+      this.combo = (step ?? (this.since < 1.15 ? this.combo + 1 : 0)) % c.length;
       this.since = 0;
       this.clip = c[this.combo];
     } else this.clip = c;
@@ -194,14 +203,20 @@ export class Actor {
         this.clip = null;
         this.swinging = false;
         // A full turn ends where it began, instead of unwinding.
-        const r = this.rig.bones['body']?.rotation;
-        if (r) {
+        for (const n of ['body', 'handR']) {
+          const r = this.rig.bones[n]?.rotation;
+          if (!r) continue;
           r.y = Math.atan2(Math.sin(r.y), Math.cos(r.y));
-          r.x = Math.atan2(Math.sin(r.x), Math.cos(r.x));
+          r.z = Math.atan2(Math.sin(r.z), Math.cos(r.z));
+          if (n === 'body') r.x = Math.atan2(Math.sin(r.x), Math.cos(r.x));
         }
       }
     }
     if (!this.clip && !this.dead) this.motion(this, this.time, pose);
+    if (this.brace && !this.clip && !this.dead) {
+      Object.assign(pose, this.brace);
+      speed = 20;
+    }
     const steps = this.gait && this.walking > 0.05 && !this.clip && !this.dead && !this.air;
     this.crisp = steps && !this.horse ? Math.min(70, this.crisp + dt * 260) : 7;
     if (steps) speed = Math.max(speed, this.crisp);
@@ -222,6 +237,10 @@ export class Actor {
     const body = this.rig.bones['body'];
     for (let i = 0; i < 3; i++) this.at[i] += (at[i] - this.at[i]) * k;
     if (body) body.position.set(this.at[0], this.rig.rest['bodyPos'][1] + this.at[1], this.at[2]);
+  }
+  /** The same one again, that moves by itself. */
+  double(): Actor {
+    return new Actor(this.rig.twin(), this.height, this.idle, this.clips, this.motion);
   }
   dispose() {
     this.rig.dispose();

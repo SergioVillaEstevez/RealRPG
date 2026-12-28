@@ -57,13 +57,14 @@ const SONY: Record<PadKey, string> = {
 /** Everything one can do, with its key and its button. */
 export const CUES = {
   hit: { key: 'Clic', pad: 'x', text: 'Atacar' },
-  dodge: { key: 'Mayús', pad: 'b', text: 'Rodar; mantenido, correr' },
+  dodge: { key: 'Mayús', pad: 'b', text: 'Esquivar; mantenido, correr' },
   jump: { key: 'Espacio', pad: 'a', text: 'Saltar y planear' },
   use: { key: 'E', pad: 'y', text: 'Hablar, abrir, recoger' },
   lock: { key: 'Q', pad: 'lt', text: 'Fijar al enemigo' },
   one: { key: '1', pad: 'rb', text: 'Primera habilidad' },
   two: { key: '2', pad: 'rt', text: 'Segunda habilidad' },
   ult: { key: '3', pad: 'lb', text: 'Definitiva' },
+  arms: { key: 'R', pad: 'down', text: 'Cambiar de arma' },
   form: { key: 'F', pad: 'left', text: 'Transformarse' },
   potion: { key: 'H', pad: 'up', text: 'Beber poción' },
   mount: { key: 'G', pad: 'right', text: 'Montura' },

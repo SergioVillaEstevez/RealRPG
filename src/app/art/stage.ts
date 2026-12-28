@@ -526,7 +526,8 @@ export class Stage {
     o.removeFromParent();
     o.traverse((c) => {
       const m = c as Mesh;
-      if (!(c instanceof Sprite)) m.geometry?.dispose();
+      // What is on loan still has an owner.
+      if (!(c instanceof Sprite) && !o.userData['lent']) m.geometry?.dispose();
       (m.material as MeshBasicMaterial | undefined)?.dispose?.();
     });
   }

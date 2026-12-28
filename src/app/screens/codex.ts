@@ -131,7 +131,8 @@ const STAR = [0, 1, 2].map((k) => {
               <span class="rank" [style.--rc]="rankColors[o.item.rank]">{{
                 ranks[o.item.rank]
               }}</span>
-              {{ gives[o.item.slot] }}{{ o.item.cls ? ', para ' + classes[o.item.cls].name : '' }}
+              {{ gives[o.item.slot]
+              }}{{ o.item.cls ? ', de ' + classes[o.item.cls].name.toLowerCase() : '' }}
             </p>
             <p class="tale">{{ o.form }}</p>
             <p class="tale">{{ o.saga }}</p>
@@ -143,11 +144,7 @@ const STAR = [0, 1, 2].map((k) => {
               }}
             </p>
             @if (game.save()?.dev) {
-              @if (game.canUse(o.item)) {
-                <button class="btn try" (click)="wear(o.item)">Equipar para probar</button>
-              } @else {
-                <p class="found">Solo la puede llevar otra clase.</p>
-              }
+              <button class="btn try" (click)="wear(o.item)">Equipar para probar</button>
             }
           </article>
         </div>

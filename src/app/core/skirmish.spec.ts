@@ -5,6 +5,7 @@ import { heightAt, propsNear, roamerFight, TOWNS, WATER } from './realm';
 import { derive, starterGear } from './rules';
 import { CLASSES } from './data';
 import { kitOf } from './skills';
+import { STYLES } from './styles';
 import { Event, Rival, Skirmish, within } from './skirmish';
 
 /** Open ground, away from towns, trees and water. */
@@ -87,8 +88,14 @@ function finish({ f, foes, body }: ReturnType<typeof begin>, care: number, seed:
       !wait &&
       danger.t < (rush ? 0.1 : 0.22) &&
       (rush || within(danger, body.at, 0.8))
-    )
-      body.dive(face + 1.6);
+    ) {
+      // With each weapon, in its own way.
+      if (f.dodge === 'rueda') body.dive(face + 1.6);
+      else if (f.dodge === 'sombra' || f.dodge === 'clon') {
+        if (body.dive(face + (f.dodge === 'clon' ? Math.PI : 0), f.dodge)) f.evade();
+      } else if (f.dodge === 'destello' && f.dodgeCd > 0) body.dive(face + 1.6);
+      else if (f.dodgeCd <= 0 && body.brace(9)) f.evade();
+    }
     const far = to ? Math.hypot(to.x - body.at.x, to.z - body.at.z) - to.r : 0;
     const go = far > (f.melee ? 1.8 : 7);
     body.step(dt, {
@@ -261,7 +268,7 @@ describe('Combate en el mundo', () => {
           row.push(`${cls} ${won}/8 ${left.toFixed(2)} ${time.toFixed(0)}s`);
           expect(won, `${cls} ${level} ${boss}`).toBeGreaterThanOrEqual(4);
           sum += won;
-          expect(time).toBeLessThan(90);
+          expect(time, `${cls} ${level} ${boss}`).toBeLessThan(90);
         }
         // Of forty-eight, only with the gear one starts with, and lords have three phases.
         expect(sum).toBeGreaterThanOrEqual(40);
@@ -301,5 +308,86 @@ describe('Combate en el mundo', () => {
     expect(body.gliding).toBe(false);
     expect(top).toBeLessThan(1.6);
     expect(body.aloft).toBe(false);
+  });
+
+  /** Lets the first foe get ready to strike, close by. */
+  const threatened = (cls: ClassId) => {
+    const b = begin(cls, 10);
+    const [foe] = b.foes;
+    foe.foe = { ...foe.foe, hp: 1e6 };
+    foe.hp = 1e6;
+    [foe.x, foe.z] = [field.x, field.z + 1.7];
+    b.f.wake('g');
+    const log: Event[] = [];
+    const tick = (ok: () => boolean, at = still) => {
+      for (let t = 0; t < 20 && !ok(); t += 1 / 60) log.push(...b.f.tick(1 / 60, at));
+    };
+    tick(() => foe.state === 'carga');
+    return { ...b, foe, tick, log };
+  };
+
+  it('each weapon has a chain of its own', () => {
+    const chains = (Object.keys(CLASSES) as ClassId[]).map((c) => {
+      const { f } = begin(c, 10);
+      f.wake('g');
+      const seen: number[] = [];
+      for (let t = 0; t < 4; t += 1 / 60) {
+        const a = f.attack();
+        if (a) seen.push(a.step);
+        f.tick(1 / 60, still);
+      }
+      return Math.max(...seen) + 1;
+    });
+    expect(chains).toEqual((Object.keys(CLASSES) as ClassId[]).map((c) => STYLES[c].steps.length));
+  });
+  it('the shield gives the blow back at the right time, and covers the rest of it', () => {
+    const { f, foe, tick, log } = threatened('tanque');
+    tick(() => foe.t < 0.1);
+    expect(f.evade()).toBe(true);
+    tick(() => foe.stun > 0);
+    expect(log.some((e) => e.t === 'parry')).toBe(true);
+    expect(f.hp).toBe(f.me.hp);
+    const lost = [false, true].map((guard) => {
+      const o = threatened('tanque');
+      o.tick(() => o.f.hp < o.f.me.hp, { ...still, guard } as typeof still);
+      return o.f.me.hp - o.f.hp;
+    });
+    expect(lost[1]).toBeLessThan(lost[0] * 0.6);
+  });
+  it('the shadow cuts whoever it goes through', () => {
+    const { f, foe, log } = threatened('asesino');
+    f.evade();
+    for (let i = 0; i < 12; i++)
+      log.push(...f.tick(1 / 60, { ...still, z: field.z + i * 0.33, rolled: i / 60 }));
+    expect(foe.hp).toBeLessThan(1e6);
+    expect(f.hp).toBe(f.me.hp);
+  });
+  it('the double fights, draws the blows, and rests', () => {
+    const { f, foe, tick, log } = threatened('mago');
+    f.evade();
+    expect(f.decoy).toBeTruthy();
+    f.attack();
+    tick(() => !f.decoy, { ...still, z: field.z - 5 });
+    expect(foe.hp).toBeLessThan(1e6);
+    expect(f.hp).toBe(f.me.hp);
+    expect(log.some((e) => e.t === 'damage')).toBe(true);
+  });
+  it('the flash of light stops everything around', () => {
+    const { f, foe, log } = threatened('sanador');
+    f.evade();
+    log.push(...f.tick(1 / 60, still));
+    expect(foe.stun).toBeGreaterThan(0.5);
+    expect(foe.state).not.toBe('golpe');
+    expect(log.some((e) => e.t === 'dazed')).toBe(true);
+    expect(f.evade()).toBe(false);
+  });
+  it('changing weapon changes the way of fighting and nothing else', () => {
+    const { f } = begin('guerrero', 10);
+    f.hp *= 0.5;
+    const { me, kit } = hunter('mago', 10);
+    f.renew(me, 10, 0.5, kit, 'mago');
+    expect(f.melee).toBe(false);
+    expect(f.dodge).toBe('clon');
+    expect(f.hp / f.me.hp).toBeCloseTo(0.5, 1);
   });
 });

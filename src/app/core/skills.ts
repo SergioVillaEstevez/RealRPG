@@ -72,6 +72,7 @@ export const describe = (fx: Partial<Bonus>, rank = 1): string[] =>
 
 export interface TreeNode {
   id: string;
+  cls: ClassId;
   branch: number;
   tier: number;
   /** -1 left, 0 centre, 1 right. */
@@ -601,6 +602,7 @@ function branch(cls: ClassId, b: number, d: BranchDef): Branch {
     kind: TreeNode['kind'] = 'pasiva',
   ): TreeNode => ({
     id: id(n),
+    cls,
     branch: b,
     tier,
     side,
@@ -620,6 +622,7 @@ function branch(cls: ClassId, b: number, d: BranchDef): Branch {
       p('c', 1, 1, 3, d.second[1]),
       {
         id: id('s'),
+        cls,
         branch: b,
         tier: 2,
         side: 0,
@@ -638,44 +641,64 @@ function branch(cls: ClassId, b: number, d: BranchDef): Branch {
 export const TREES = Object.fromEntries(
   (Object.keys(DEFS) as ClassId[]).map((c) => [c, DEFS[c].map((d, i) => branch(c, i, d))]),
 ) as Record<ClassId, Branch[]>;
+/** All of them grow from the same root, and anyone can climb any. */
+const NODES = Object.values(TREES).flatMap((t) => t.flatMap((b) => b.nodes));
+export const nodeOf = (id: string) => NODES.find((n) => n.id === id);
 
 export type Learned = Record<string, number>;
 
 /** Drops anything unknown, so an edited or older save can never break a fight. */
-export function cleanLearned(cls: ClassId, learned: Learned | undefined): Learned {
+export function cleanLearned(learned: Learned | undefined): Learned {
   const out: Learned = {};
-  for (const b of TREES[cls])
-    for (const n of b.nodes) {
-      const r = Math.floor(Number(learned?.[n.id]) || 0);
-      if (r > 0) out[n.id] = Math.min(n.max, r);
-    }
+  for (const n of NODES) {
+    const r = Math.floor(Number(learned?.[n.id]) || 0);
+    if (r > 0) out[n.id] = Math.min(n.max, r);
+  }
   return out;
 }
 /** One point per level, the first one included. */
 export const spent = (learned: Learned) => Object.values(learned).reduce((a, n) => a + n, 0);
-export const freePoints = (cls: ClassId, level: number, learned?: Learned) =>
-  Math.max(0, level - spent(cleanLearned(cls, learned)));
+export const freePoints = (level: number, learned?: Learned) =>
+  Math.max(0, level - spent(cleanLearned(learned)));
 
 /** Points still missing in lower tiers before the node opens. */
-export function missing(cls: ClassId, node: TreeNode, learned: Learned): number {
-  const below = TREES[cls][node.branch].nodes
+export function missing(node: TreeNode, learned: Learned): number {
+  const below = TREES[node.cls][node.branch].nodes
     .filter((n) => n.tier < node.tier)
     .reduce((a, n) => a + (learned[n.id] ?? 0), 0);
   return Math.max(0, TIER_NEED[node.tier] - below);
 }
-export const canLearn = (cls: ClassId, level: number, node: TreeNode, learned: Learned) =>
-  freePoints(cls, level, learned) > 0 &&
+export const canLearn = (level: number, node: TreeNode, learned: Learned) =>
+  freePoints(level, learned) > 0 &&
   (learned[node.id] ?? 0) < node.max &&
-  missing(cls, node, learned) === 0;
+  missing(node, learned) === 0;
 
-export function bonusOf(cls: ClassId, learned?: Learned, spec?: string): Bonus {
+/** Nobody gets past these, however many roads are mixed. */
+const LIMIT: Partial<Bonus> = {
+  taken: 0.45,
+  cdr: 0.45,
+  leech: 0.09,
+  revive: 0.6,
+  opener: 1,
+  echo: 0.5,
+  barrier: 0.45,
+  fury: 1,
+  execute: 1,
+  haste: 0.6,
+  thorns: 1.2,
+  combo: 0.08,
+};
+type Trained = { hero: { cls: ClassId }; skills?: Learned; specs?: Save['specs'] };
+/** What is learnt counts with any weapon; the speciality, only with that of its role. */
+export function bonusOf({ hero, skills, specs }: Trained): Bonus {
   const total = noBonus();
-  const l = cleanLearned(cls, learned);
-  for (const b of TREES[cls])
-    for (const n of b.nodes)
-      for (const [k, v] of Object.entries(n.fx ?? {}))
-        total[k as keyof Bonus] += v * (l[n.id] ?? 0);
-  for (const [k, v] of Object.entries(specOf(cls, spec)?.fx ?? {})) total[k as keyof Bonus] += v;
+  const l = cleanLearned(skills);
+  for (const n of NODES)
+    for (const [k, v] of Object.entries(n.fx ?? {})) total[k as keyof Bonus] += v * (l[n.id] ?? 0);
+  for (const [k, v] of Object.entries(specOf(hero.cls, specs)?.fx ?? {}))
+    total[k as keyof Bonus] += v;
+  for (const [k, v] of Object.entries(LIMIT))
+    total[k as keyof Bonus] = Math.min(v, total[k as keyof Bonus]);
   return total;
 }
 
@@ -685,7 +708,7 @@ export interface KnownSkill {
   skill: Skill;
 }
 export function knownSkills(cls: ClassId, learned?: Learned): KnownSkill[] {
-  const l = cleanLearned(cls, learned);
+  const l = cleanLearned(learned);
   return [
     ...CLASSES[cls].skills.map((skill, i) => ({
       id: `base-${i}`,
@@ -726,15 +749,16 @@ export function kitOf(s: {
   hero: { cls: ClassId };
   equip: Partial<Record<Slot, Item>>;
   skills?: Learned;
-  loadout?: string[];
-  spec?: string;
+  loadouts?: Save['loadouts'];
+  specs?: Save['specs'];
   shadows?: Save['shadows'];
   squad?: string[];
   brews?: Save['brews'];
 }): Kit {
-  const spec = specOf(s.hero.cls, s.spec);
-  const [a, b] = equippedSkills(s.hero.cls, s.skills, s.loadout);
-  const bonus = { ...bonusOf(s.hero.cls, s.skills, s.spec) };
+  const { cls } = s.hero;
+  const spec = specOf(cls, s.specs);
+  const [a, b] = equippedSkills(cls, s.skills, s.loadouts?.[cls]);
+  const bonus = bonusOf(s);
   if ((s.brews?.ward ?? 0) > Date.now()) bonus.barrier += 0.2;
   return {
     bonus,

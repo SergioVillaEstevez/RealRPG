@@ -3,6 +3,7 @@ import { DomSanitizer } from '@angular/platform-browser';
 
 /** 24x24 line icons drawn for the game. */
 export const ICONS: Record<string, string> = {
+  bow: 'M6 3c9 1 14 6 15 15M6 3l15 15M3 21L15 9M15 9h-4M15 9v4M3 21v-4M3 21h4',
   sword: 'M20 3l-1 5-9 9-3-3 9-9zM5 12l7 7M8 16l-4 4M3 19l2 2',
   swords: 'M4 3l1 4 11 11M20 3l-1 4L8 18M15 21l6-6M9 21l-6-6M18 18l3 3M6 18l-3 3',
   hunter:

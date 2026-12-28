@@ -5,11 +5,11 @@ export const WALK = 2.9;
 export const RUN = 6.4;
 export const SPRINT = 9.4;
 const GLIDE = 8.2;
-const ROLL = 10.5;
+/** Metres per second and seconds of each way of getting out of the way. */
+export const DASHES = { rueda: [10.5, 0.46], sombra: [20, 0.24], clon: [22, 0.17] } as const;
+export type Dash = keyof typeof DASHES;
 const GRAVITY = 21;
 export const JUMP = 7.6;
-/** Seconds that a roll lasts. */
-export const ROLLING = 0.46;
 /** Above this, trees and walls are left below. */
 const CLEAR = 6;
 /** What each effort takes from a hundred, per second or at once. */
@@ -25,7 +25,7 @@ export interface Wish {
   /** Times the speed on foot, in the shape of something else. */
   pace?: number;
 }
-export type Feat = 'salta' | 'aterriza' | 'golpe' | 'rueda' | 'planea' | 'frena';
+export type Feat = 'salta' | 'aterriza' | 'golpe' | Dash | 'planea' | 'frena';
 
 /** The body of the hunter: runs, jumps, rolls and glides. Knows nothing of screens. */
 export class Body {
@@ -37,8 +37,9 @@ export class Body {
   /** Out of breath until it recovers a little. */
   spent = false;
   gliding = false;
-  /** Seconds left of the roll. */
+  /** Seconds left of the roll, or of whatever is done instead of it. */
   roll = 0;
+  dash: Dash = 'rueda';
   aloft = false;
   sprinting = false;
   /** How much of its last step it could take: against a wall or the shore, nothing. */
@@ -97,17 +98,24 @@ export class Body {
     this.feats.push('salta');
     return true;
   }
+  /** An effort without leaving the spot. False when there is no breath left for it. */
+  brace(n = COST.roll): boolean {
+    if (this.aloft || this.roll > 0 || this.spent || this.wish.mount) return false;
+    this.pay(n);
+    return true;
+  }
   /** Rolls where it is going, or where it faces. */
-  dive(face: number): boolean {
+  dive(face: number, dash: Dash = 'rueda'): boolean {
     if (this.aloft || this.roll > 0 || this.spent || this.wish.mount) return false;
     const { x, z } = this.wish;
     const l = Math.hypot(x, z);
     const [dx, dz] = l > 0.15 ? [x / l, z / l] : [Math.sin(face), Math.cos(face)];
-    [this.vx, this.vz] = [dx * ROLL, dz * ROLL];
-    this.roll = ROLLING;
+    const [speed, time] = DASHES[(this.dash = dash)];
+    [this.vx, this.vz] = [dx * speed, dz * speed];
+    this.roll = time;
     this.rolled = 0;
     this.pay(COST.roll);
-    this.feats.push('rueda');
+    this.feats.push(dash);
     return true;
   }
   /** A push that dies out by itself: stepping into a blow, or being thrown back by one. */
@@ -132,8 +140,9 @@ export class Body {
     const was = this.speed;
     if (this.roll > 0) {
       this.roll -= dt;
-      const k = Math.max(0, this.roll) / ROLLING;
-      const v = go ? Math.max(top, ROLL * (0.45 + k * 0.6)) : ROLL * k;
+      const [speed, time] = DASHES[this.dash];
+      const k = Math.max(0, this.roll) / time;
+      const v = go ? Math.max(top, speed * (0.45 + k * 0.6)) : speed * k;
       const n = v / (was || 1);
       [this.vx, this.vz] = [this.vx * n, this.vz * n];
     } else {

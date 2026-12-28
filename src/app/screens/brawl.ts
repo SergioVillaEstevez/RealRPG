@@ -1,15 +1,18 @@
 import { signal } from '@angular/core';
 import { BufferAttribute, BufferGeometry, Mesh, Vector3 } from 'three';
 import { Actor } from '../art/actor';
-import { castSpell, debris, POSE, spellOf } from '../art/spells';
+import { COVERED } from '../art/combos';
+import { arrow, double, echo, veil } from '../art/doubles';
+import { castSpell, debris, hurl, POSE, spellOf } from '../art/spells';
 import { Stage } from '../art/stage';
-import { claws, elemental, finisher } from '../art/strike';
+import { claws, elemental, finisher, geyser } from '../art/strike';
 import { Telegraph } from '../art/telegraph';
-import { CLASSES, Skill } from '../core/data';
+import { Skill } from '../core/data';
 import { AFFINITY, ElementId, ELEMENTS } from '../core/elements';
 import { Body } from '../core/motion';
 import { FORMS } from '../core/forms';
-import { aimed, Event, Rival, Skirmish, waveAt } from '../core/skirmish';
+import { ClassId } from '../core/models';
+import { aimed, Event, NOVA, Rival, Skirmish, waveAt } from '../core/skirmish';
 
 /** What the fight needs from the world it happens in. */
 export interface Ring {
@@ -21,7 +24,7 @@ export interface Ring {
   view(r: Rival): Actor | undefined;
   /** Colour of the blows of the hunter, and of those of the creatures that follow. */
   hue(): string;
-  petHue: string;
+  petHue: () => string;
   /** Shakes what is in the hands. */
   buzz(ms: number | number[]): void;
   say(text: string, color: string, more?: string): void;
@@ -45,7 +48,43 @@ export interface Hud {
   cd: number[];
   shield: number;
   potionCd: number;
+  dodgeCd: number;
 }
+
+const TWIN = '#a99bff';
+const SHADE = '#7a35e8';
+const NOVA_HUE = '#ffe07a';
+/** Of each blade and each step: when, tilt, size, whether it comes back, and height. */
+type Arc = [ms: number, roll: number, size: number, back?: boolean, up?: number];
+const ARCS: Partial<Record<ClassId, Arc[][]>> = {
+  guerrero: [
+    [[185, 0.14, 1.3]],
+    [[165, -0.62, 1.32, true]],
+    [
+      [60, 0.05, 1],
+      [150, -0.12, 1.08],
+      [315, Math.PI / 2 - 0.12, 1.5, false, 0.6],
+    ],
+  ],
+  asesino: [
+    [[75, 0.55, 0.78]],
+    [[75, -0.55, 0.78, true]],
+    [
+      [85, 0.72, 0.9],
+      [100, -0.72, 0.9, true],
+    ],
+    [
+      [40, 0.08, 0.82],
+      [150, -0.14, 0.88],
+      [260, 0.1, 0.82],
+    ],
+    [
+      [225, Math.PI / 2 - 0.35, 1.05],
+      [245, Math.PI / 2 + 0.35, 1.05, true],
+    ],
+  ],
+  tanque: [[], [[105, 0.2, 1]], [], [[215, Math.PI / 2 - 0.15, 1.22, false, 0.6]]],
+};
 
 /** Shows a fight in the open and passes on what the player does. */
 export class Brawl {
@@ -55,6 +94,10 @@ export class Brawl {
   readonly danger = signal(false);
   readonly pain = signal(false);
   holding = false;
+  /** The button of the shield is held, and the feet are still. */
+  covering = false;
+  /** When the last great blow was drawn. */
+  private grand = -9;
   /** Seconds left of the swing, in which the hunter hardly walks. */
   swing = 0;
   /** Seconds in which time runs slowly. */
@@ -139,60 +182,169 @@ export class Brawl {
     if (body.gliding || body.high > 2.5) return;
     const hit = fight.attack();
     if (!hit) return;
-    const basic = CLASSES[fight.cls].basic;
     const hero = ring.hero();
+    const { step, last, to } = hit;
+    const beast = !!fight.shape;
     // A monster throws what it has with a roar.
-    hero.play(
-      fight.shape ? (fight.melee ? 'attack' : 'roar') : basic === 'slash' ? 'attack' : basic,
-    );
-    this.swing = hit.last ? 0.42 : 0.32;
-    if (hit.to) this.face = this.way(hit.to);
-    this.last3 = hit.last;
-    if (fight.melee && !fight.shape) this.arc(hit.last);
+    hero.play(!beast || fight.melee ? 'attack' : 'roar', beast ? undefined : step);
+    this.swing = Math.min(0.5, fight.steps[step].cd * 0.72);
+    if (to) this.face = this.way(to);
     if (fight.melee) {
+      if (!beast) this.blade(step);
       // Each blow takes a step towards the foe, but never through it.
-      const gap = hit.to ? this.far(hit.to) - hit.to.r - 1 : 0.35;
+      const gap = to ? this.far(to) - to.r - 1 : 0.35;
       const a = this.face ?? hero.root.rotation.y;
-      const v = Math.max(0, Math.min(hit.to ? 2.4 : 0.5, gap)) * 9;
-      if (hit.to && this.far(hit.to) > 6) return;
+      const v = Math.max(0, Math.min(to ? 2.4 : 0.5, gap)) * 9;
+      if (to && this.far(to) > 6) return;
       body.shove(Math.sin(a) * v, Math.cos(a) * v);
-    } else if (hit.to) {
-      const to = hit.to;
-      ring.later(90, () => {
-        const a = ring.view(to);
-        const far = this.far(to);
-        if (a)
-          ring.stage.bolt(
-            this.at(hero, 0.66),
-            this.at(a),
-            ring.hue(),
-            hit.last ? 1.6 : 1.1,
-            0.05 + far * 0.02,
-          );
-      });
+    } else if (to) {
+      if (last && !beast && fight.cls === 'arquero') {
+        const a = this.way(to);
+        body.shove(-Math.sin(a) * 9, -Math.cos(a) * 9);
+      }
+      this.launch(hero, to, step, beast ? null : fight.cls);
+      if (this.twin && fight.decoy) {
+        this.twin.play('attack', step);
+        const { x, z } = fight.decoy;
+        this.twin.root.rotation.y = Math.atan2(to.x - x, to.z - z);
+        this.launch(this.twin, to, step, fight.cls, 100);
+      }
     }
   }
-  /** Whether the blow being given is the last of its chain, and which hand comes next. */
-  private last3 = false;
-  private hand = 0;
+  /** What leaves the hands towards the foe: an orb, an arrow or a light. */
+  private launch(from: Actor, to: Rival, step: number, cls: ClassId | null, late = 0) {
+    const { ring, fight } = this;
+    const s = ring.stage;
+    const chain = fight.steps[step];
+    const color = from === this.twin ? TWIN : ring.hue();
+    const wait = (chain.at ?? 0.15) * 1000 + late;
+    const last = step === fight.steps.length - 1;
+    const time = 0.02 + this.far(to) * 0.02;
+    const n = chain.hits ?? 1;
+    for (let i = 0; i < n; i++)
+      ring.later(wait - 30 + i * 90, () => {
+        const a = ring.view(to);
+        if (!a) return;
+        const f = from.root.rotation.y;
+        const out = (n > 1 ? i - 1 : 0) * 0.75;
+        const hand = this.at(from, last ? 0.95 : 0.68).add(
+          new Vector3(
+            Math.sin(f) * 0.6 + Math.cos(f) * out,
+            0,
+            Math.cos(f) * 0.6 - Math.sin(f) * out,
+          ),
+        );
+        const goal = this.at(a);
+        if (cls === 'arquero') {
+          s.loop(hand, goal, color, 0.4, 0.2);
+          arrow(s, hand, goal, color, last ? 1.25 : 1, time);
+        } else if (cls === 'sanador' && last) {
+          s.pillar(a.root.position, color, 1.1);
+          s.loop(goal.clone().add(new Vector3(0, 2.4, 0)), goal, color, 1.5, 0.4);
+        } else if (cls) {
+          s.impact(hand, color, 0.6, 0.2);
+          hurl(s, hand, goal, color, last ? 0.2 : 0.24, time + 0.04, () => {
+            if (last || step) s.puff(goal, color, last ? 0.5 : 0.35, 0.4, 1);
+          });
+        } else s.bolt(hand, goal, color, last ? 1.6 : 1.1, time);
+      });
+  }
   /** The way of the blade around the hunter, whether it finds someone or not. */
-  private arc(last: boolean) {
-    const { ring } = this;
+  private blade(step: number) {
+    const { ring, fight } = this;
+    const s = ring.stage;
     const hero = ring.hero();
-    const step = last ? 2 : this.hand++ % 2;
-    if (last) this.hand = 0;
-    ring.later(last ? 120 : 75, () => {
-      const face = this.face ?? hero.root.rotation.y;
-      const size = hero.tall * (last ? 1.12 : 0.92);
-      ring.stage.sweep(
-        this.at(hero, 0.55),
-        face,
-        ring.hue(),
-        size,
-        [0.38, -0.42, Math.PI / 2 - 0.15][step],
-        step === 1,
-      );
+    for (const [ms, roll, size, back, up = 0.55] of ARCS[fight.cls]?.[step] ?? [])
+      ring.later(ms, () => {
+        const face = this.face ?? hero.root.rotation.y;
+        s.sweep(this.at(hero, up), face, ring.hue(), hero.tall * size, roll, back);
+      });
+    const { cls } = fight;
+    if (cls === 'guerrero' && step === 2)
+      ring.later(345, () => {
+        const at = this.front(hero, 1.6);
+        at.y = s.floor(at.x, at.z);
+        s.shockwave(at, ring.hue(), 0.9);
+        s.dust(at, '#cbb796', 0.8, 5);
+        debris(s, at, '#a89a80', 9, 0.9, 0.08);
+        s.shake = Math.max(s.shake, 0.45);
+      });
+    if (cls === 'tanque' && step === 0)
+      ring.later(125, () => {
+        s.bolt(this.front(hero, 0.5), this.front(hero, 2.9), ring.hue(), 2.4, 0.1);
+        s.loop(this.front(hero, 1.5), this.front(hero, 4), ring.hue(), 0.5, 0.22);
+      });
+    if (cls === 'tanque' && step === 2)
+      ring.later(150, () => {
+        const at = this.front(hero, 1.1);
+        s.loop(at, this.front(hero, 4), '#dfeaff', 1, 0.3);
+        s.puff(at, '#dfe6f5', 0.45, 0.35);
+      });
+  }
+  /** Gets out of the way as the weapon in hand does it. */
+  evade(face: number) {
+    const { ring, fight } = this;
+    const { body, stage: s } = ring;
+    const kind = fight.dodge;
+    const hero = ring.hero();
+    if (kind === 'rueda') return void body.dive(face);
+    const here = hero.root.position.clone();
+    if (kind === 'sombra' || kind === 'clon') {
+      // With nowhere to go, the mage steps back from the foe.
+      const to = fight.lock ? this.way(fight.lock) : face;
+      if (!body.dive(kind === 'clon' ? to + Math.PI : face, kind)) return;
+      fight.evade();
+      if (kind === 'sombra') {
+        hero.play('shade');
+        veil(hero, SHADE);
+        ring.later(270, () => veil(hero, null));
+        for (let i = 0; i < 6; i++)
+          ring.later(i * 42, () => echo(s, hero, i % 2 ? '#3b1a78' : SHADE, 0.36));
+        s.puff(here.add(new Vector3(0, 0.7, 0)), SHADE, 0.5, 0.4);
+        s.gather(this.at(hero), SHADE, 14, 0.9);
+        return;
+      }
+      hero.play('blink');
+      echo(s, hero, TWIN, 0.3);
+      s.puff(this.at(hero), '#8f7dff', 0.55, 0.4);
+      if (fight.decoy && !this.twin) this.split(hero, here);
+      return;
+    }
+    if (fight.dodgeCd > 0 || !body.brace(kind === 'parada' ? 9 : 20)) return;
+    fight.evade();
+    if (kind === 'parada') {
+      hero.play('parry');
+      s.loop(this.front(hero, 0.6), this.front(hero, 4), '#cfe4ff', 0.75, 0.24, true);
+      return;
+    }
+    hero.play('nova');
+    s.gather(this.at(hero), NOVA_HUE, 24, 1.3);
+    ring.later(110, () => {
+      const at = this.at(hero);
+      s.flash(at, NOVA_HUE, 4);
+      s.shockwave(here, NOVA_HUE, NOVA * 0.42);
+      s.shockwave(here, '#ffffff', NOVA * 0.3);
+      s.impact(at, NOVA_HUE, 2.6);
+      s.pillar(here, NOVA_HUE, 1);
+      s.dust(here, '#fff3c4', 1.1, 7);
+      s.punch(at, NOVA_HUE, { smear: 0.4, lines: 0.6 });
+      s.shake = Math.max(s.shake, 0.4);
+      ring.buzz(30);
     });
+  }
+  /** The double of the mage, while it lasts. */
+  private twin: Actor | null = null;
+  private split(hero: Actor, at: Vector3) {
+    const t = (this.twin = double(hero, TWIN));
+    t.root.position.copy(at);
+    this.ring.stage.scene.add(t.root);
+    t.snap();
+    t.play('swap');
+    this.ring.stage.loop(this.at(t), this.ring.stage.camera.position, TWIN, 1.3, 0.35);
+  }
+  merge() {
+    this.twin?.dispose();
+    this.twin = null;
   }
   cast(slot: 0 | 1 | 'ult') {
     const { ring, fight } = this;
@@ -256,7 +408,13 @@ export class Brawl {
       face: this.face ?? face,
       high: body.high,
       rolled: body.rolled,
+      guard: this.covering,
     });
+    ring.hero().brace = this.covering ? COVERED : null;
+    if (this.twin) {
+      if (!fight.decoy) this.merge();
+      this.twin?.update(dt);
+    }
     for (const e of events) this.show(e);
     this.calm = fight.active || this.swing ? 0 : this.calm + dt;
     if (this.locked() !== !!fight.lock) this.locked.set(!!fight.lock);
@@ -352,6 +510,7 @@ export class Brawl {
       cd: fight.skillCd,
       shield: Math.round(fight.shield),
       potionCd: fight.potionCd,
+      dodgeCd: fight.dodgeCd,
     });
   }
   ready(s: Skill, i: number, h: Hud) {
@@ -376,21 +535,37 @@ export class Brawl {
         const own = !e.pet && !e.proc;
         if (own && !e.color && fight.melee) {
           const size = Math.min(1.7, a.tall / 1.9);
-          if (this.last3) finisher(s, at, a.root.position, ring.hue(), size);
-          else {
-            s.slash(at, ring.hue(), (e.crit ? 1.5 : 1.15) * size);
-            s.impact(at, ring.hue(), (e.crit ? 2.2 : 1.25) * size);
+          const now = fight.time;
+          if (e.last && now - this.grand > 0.3) {
+            this.grand = now;
+            finisher(s, at, a.root.position, ring.hue(), size);
+            this.slow = Math.max(this.slow, 0.13);
+          } else {
+            const light = fight.cls === 'asesino' && !fight.shape ? 0.8 : 1;
+            s.slash(at, ring.hue(), (e.crit ? 1.5 : 1.15) * size * light);
+            if (fight.cls === 'guerrero' && !fight.shape)
+              s.gash(at, ring.hue(), 2.6 * size, e.step ? 0.7 : 0.1, 0.3);
+            s.impact(at, ring.hue(), (e.crit ? 2.2 : 1.25) * size * light);
+            this.slow = Math.max(this.slow, e.crit ? 0.09 : light < 1 ? 0.02 : 0.05);
           }
-          // The blade bites: time holds its breath for an instant.
-          this.slow = Math.max(this.slow, this.last3 ? 0.13 : e.crit ? 0.09 : 0.04);
         }
         s.burst(
           at,
-          e.color ?? (e.crit ? '#ffd257' : e.pet ? ring.petHue : ring.hue()),
+          e.color ?? (e.crit ? '#ffd257' : e.pet ? ring.petHue() : ring.hue()),
           e.crit ? 16 : 7,
           e.crit ? 1.5 : 1,
         );
-        if (own && !e.color && !fight.melee) s.impact(at, ring.hue(), e.crit ? 1.9 : 1.1);
+        if (own && !e.color && !fight.melee) {
+          s.impact(at, ring.hue(), e.crit ? 1.9 : 1.1);
+          if (fight.cls === 'arquero' && !fight.shape) s.gash(at, ring.hue(), 1.6, 0.05, 0.22);
+          if (e.last && fight.time - this.grand > 0.3) {
+            this.grand = fight.time;
+            const base = a.root.position;
+            s.shockwave(base, ring.hue(), 1.1);
+            s.punch(at, ring.hue(), { smear: 0.4, lines: 0.5 });
+            if (fight.cls === 'sanador') geyser(s, base, ring.hue(), 0.6, 5, 0.6);
+          }
+        }
         if (e.crit && own) {
           s.shake = Math.max(s.shake, 0.4);
           s.punch(at, '#ffd257', { smear: 0.5, lines: 0.45 });
@@ -398,7 +573,7 @@ export class Brawl {
         this.number(
           at,
           String(e.amount) + (e.match === 1 && !e.proc ? '!' : ''),
-          e.pet ? ring.petHue : e.proc ? e.color! : e.crit ? '#ffd257' : '#ffffff',
+          e.pet ? ring.petHue() : e.proc ? e.color! : e.crit ? '#ffd257' : '#ffffff',
           e.crit && !e.pet,
         );
         break;
@@ -469,9 +644,15 @@ export class Brawl {
       }
       case 'hurt': {
         if (!e.absorbed) hero.hit();
-        if (ring.body.roll <= 0) hero.play('hurt');
+        if (ring.body.roll <= 0 && !e.held) hero.play('hurt');
+        if (e.held) {
+          // The shield takes it, and the arm that holds it gets tired.
+          ring.body.brace(e.heavy ? 26 : 14);
+          s.impact(this.front(hero, 0.7), '#cfe4ff', 1.3);
+          s.loop(this.front(hero, 0.7), this.front(hero, 4), '#cfe4ff', 0.8, 0.26);
+        }
         const a = Math.atan2(ring.body.at.x - e.by.x, ring.body.at.z - e.by.z);
-        const v = e.absorbed ? 3 : e.heavy ? 13 : 7;
+        const v = e.absorbed || e.held ? 3 : e.heavy ? 13 : 7;
         ring.body.shove(Math.sin(a) * v, Math.cos(a) * v);
         s.slash(this.at(hero), e.absorbed ? '#7fd4ff' : '#ff4f6d', 0.8);
         this.number(
@@ -485,6 +666,38 @@ export class Brawl {
         this.pain.set(true);
         ring.later(90, () => this.pain.set(false));
         this.ring.buzz(e.heavy ? 70 : 40);
+        break;
+      }
+      case 'parry': {
+        const at = this.front(hero, 0.8);
+        hero.play('deflect');
+        this.slow = 0.5;
+        ring.say('¡Parry!', '#cfe4ff');
+        s.flash(at, '#cfe4ff', 4);
+        s.impact(at, '#cfe4ff', 2.8, 0.45);
+        s.loop(at, this.front(hero, 4), '#ffffff', 1.5, 0.4);
+        s.burst(at, '#ffe7a0', 34, 2);
+        s.punch(at, '#cfe4ff', { smear: 0.6, lines: 0.8 });
+        s.shake = Math.max(s.shake, 0.6);
+        this.ring.buzz([20, 20, 45]);
+        break;
+      }
+      case 'dazed': {
+        const a = ring.view(e.to);
+        if (!a) break;
+        a.free();
+        a.play('hurt');
+        s.loop(this.at(a, 1.05), this.at(a, 3), '#ffe07a', 0.55, 0.7);
+        this.number(this.at(a, 1.05), 'Aturdido', '#ffe07a', false);
+        break;
+      }
+      case 'pop': {
+        const at = new Vector3(e.at.x, s.floor(e.at.x, e.at.z) + 1, e.at.z);
+        s.puff(at, TWIN, 1.1, 0.6, 1);
+        s.impact(at, TWIN, 2.2);
+        s.shockwave(at, TWIN, 1.3);
+        debris(s, at, '#d9d0ff', 12, 1.1, 0.06, true);
+        this.merge();
         break;
       }
       case 'dodge':
@@ -619,6 +832,7 @@ export class Brawl {
     return Math.atan2(r.x - x, r.z - z);
   }
   dispose() {
+    this.merge();
     [...this.signs.values(), ...this.pool].forEach((t) => t.dispose());
   }
 }

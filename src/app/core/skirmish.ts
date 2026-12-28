@@ -5,6 +5,7 @@ import { ClassId, Derived, Encounter, Foe, MonsterId } from './models';
 import { At, Ground, LAND, UNIQUES } from './realm';
 import { Rng } from './rng';
 import { Kit } from './skills';
+import { BEAST, Evasion, EVASIONS, STYLES } from './styles';
 
 export type Blow =
   | 'zarpazo'
@@ -118,6 +119,8 @@ interface Mind {
   dot: number;
   /** Until when a blow cannot break its attack again. */
   firm: number;
+  /** Until when it cannot be dazed again. */
+  clear: number;
   struck: boolean;
 }
 
@@ -128,6 +131,13 @@ export interface Stance extends At {
   high: number;
   /** Seconds since the last roll began. */
   rolled: number;
+  /** Covered behind the shield. */
+  guard?: boolean;
+}
+/** The double of a mage: the monsters believe it. */
+export interface Decoy extends At {
+  /** Seconds left. */
+  t: number;
 }
 export type Event =
   | {
@@ -139,6 +149,9 @@ export type Event =
       proc: boolean;
       color?: string;
       match: number;
+      /** Which blow of the chain it was, when it is one of the hand. */
+      step?: number;
+      last?: boolean;
     }
   | { t: 'element'; to: Rival; element: ElementId }
   | { t: 'surprise'; to: Rival }
@@ -146,8 +159,11 @@ export type Event =
   | { t: 'spit'; by: Rival }
   | { t: 'strike'; by: Rival }
   | { t: 'broken'; to: Rival }
-  | { t: 'hurt'; by: Rival; amount: number; absorbed: boolean; heavy: boolean }
+  | { t: 'hurt'; by: Rival; amount: number; absorbed: boolean; heavy: boolean; held: boolean }
   | { t: 'dodge' }
+  | { t: 'parry'; by: Rival }
+  | { t: 'dazed'; to: Rival }
+  | { t: 'pop'; at: At }
   | { t: 'heal'; amount: number }
   | { t: 'echo' }
   | { t: 'revive' }
@@ -159,6 +175,10 @@ export type Event =
 /** Metres a weapon reaches, and half the angle it sweeps. */
 export const REACH = 2.5;
 const SWEEP = 1.15;
+/** Seconds in which the shield gives a blow back. */
+const PARRY = 0.34;
+/** Metres of the flash of light. */
+export const NOVA = 3.8;
 export const RANGE = 13;
 const BODY = 0.35;
 /** Rolling, nothing touches the hunter for this long. */
@@ -207,9 +227,26 @@ export class Skirmish {
     to?: Rival;
     color: string;
     sure?: boolean;
+    /** Of the hand: which one, how far and how wide. */
+    step?: number;
+    last?: boolean;
+    reach?: number;
+    half?: number;
+    stun?: number;
+    /** Of the double. */
+    twin?: boolean;
   }[] = [];
   private step = 0;
   private last = -9;
+  /** Seconds until one can get out of the way again. */
+  dodgeCd = 0;
+  decoy: Decoy | null = null;
+  private parry = 0;
+  /** Seconds left of being a shadow, and whom it has already cut. */
+  private slip = 0;
+  private cut = new Set<Rival>();
+  /** Skills still resting with the other weapons. */
+  private readonly racks: Partial<Record<ClassId, { cd: number[]; at: number }>> = {};
   private counter = false;
   private revived = false;
   private mercy = 0;
@@ -219,7 +256,7 @@ export class Skirmish {
   private readonly rng: Rng;
 
   constructor(
-    readonly cls: ClassId,
+    public cls: ClassId,
     public me: Derived,
     public level: number,
     hp: number,
@@ -231,7 +268,17 @@ export class Skirmish {
     this.hp = Math.max(1, me.hp * hp);
   }
   /** After a change of gear, of level or of powers. */
-  renew(me: Derived, level: number, hp: number, kit: Kit) {
+  renew(me: Derived, level: number, hp: number, kit: Kit, cls = this.cls) {
+    if (cls !== this.cls) {
+      this.racks[this.cls] = { cd: this.skillCd, at: this.time };
+      const old = this.racks[cls];
+      this.skillCd = old ? old.cd.map((c) => Math.max(0, c - this.time + old.at)) : [0, 0];
+      this.cls = cls;
+      this.step = this.parry = this.slip = 0;
+      this.last = -9;
+      this.dodgeCd = Math.min(this.dodgeCd, 1);
+      this.queue = this.queue.filter((q) => q.from !== 'basic');
+    }
     [this.me, this.level, this.kit] = [me, level, kit];
     this.hp = Math.max(1, me.hp * hp);
   }
@@ -239,6 +286,13 @@ export class Skirmish {
   shape: { melee: boolean; reach: number; taken: number } | null = null;
   get melee() {
     return this.shape?.melee ?? CLASSES[this.cls].basic === 'slash';
+  }
+  get steps() {
+    return this.shape ? BEAST : STYLES[this.cls].steps;
+  }
+  /** How it gets out of the way now. */
+  get dodge(): Evasion {
+    return this.shape ? 'rueda' : STYLES[this.cls].dodge;
   }
   get active() {
     return this.rivals.some((r) => r.awake);
@@ -288,6 +342,7 @@ export class Skirmish {
         poisonTime: 0,
         dot: 0,
         firm: 0,
+        clear: 0,
         struck: false,
       });
       return r;
@@ -331,25 +386,80 @@ export class Skirmish {
       .filter((r) => r.hp > 0 && gap(h, r) - r.r < reach && this.sees(r))
       .sort((a, b) => worth(a) - worth(b))[0];
   }
-  attack(): { to?: Rival; last: boolean } | null {
+  attack(): { to?: Rival; last: boolean; step: number } | null {
     if (this.down || this.attackCd > 0 || this.hero.rolled < 0.32) return null;
-    this.step = this.time - this.last < 1.1 ? (this.step + 1) % 3 : 0;
+    const chain = this.steps;
+    this.step = this.time - this.last < 1.15 ? (this.step + 1) % chain.length : 0;
     this.last = this.time;
-    const last = this.step === 2;
-    this.attackCd = (last ? 0.72 : 0.5) / this.me.haste;
-    this.mana = Math.min(100, this.mana + 4);
+    const s = chain[this.step];
+    const last = this.step === chain.length - 1;
+    this.attackCd = s.cd / this.me.haste;
+    this.mana = Math.min(100, this.mana + 8 * s.cd);
     const to = this.aim();
-    const mult = last ? 1.35 : 0.92;
-    if (this.melee) this.queue.push({ at: this.time + 0.15, mult, from: 'basic', color: '' });
-    else if (to)
-      this.queue.push({
-        at: this.time + 0.14 + gap(this.hero, to) * 0.02,
-        mult,
-        from: 'basic',
-        to,
-        color: '',
-      });
-    return { to, last };
+    for (let i = 0; i < (s.hits ?? 1); i++) {
+      const blow = { mult: s.mult, from: 'basic' as const, color: '', step: this.step, last };
+      const at = this.time + (s.at ?? 0.15) + i * 0.09;
+      if (this.melee) this.queue.push({ ...blow, at, reach: s.reach, half: s.half, stun: s.stun });
+      else if (to) {
+        this.queue.push({ ...blow, at: at + gap(this.hero, to) * 0.02, to });
+        if (this.decoy)
+          this.queue.push({
+            at: at + 0.1 + gap(this.decoy, to) * 0.02,
+            mult: s.mult * 0.45,
+            from: 'basic',
+            to,
+            color: '',
+            twin: true,
+          });
+      }
+    }
+    return { to, last, step: this.step };
+  }
+  /** Gets ready to be out of the way, each in its own fashion. False while it rests. */
+  evade(): boolean {
+    const kind = this.dodge;
+    // The mage can always step aside; what rests is the double.
+    if (this.down || (this.dodgeCd > 0 && kind !== 'clon')) return false;
+    if (kind === 'parada') this.parry = PARRY;
+    if (kind === 'sombra') {
+      this.slip = 0.3;
+      this.cut.clear();
+    }
+    if (kind === 'clon' && this.dodgeCd <= 0) this.decoy = { ...this.at, t: 3.6 };
+    else if (kind === 'clon') return true;
+    if (kind === 'destello') {
+      this.mercy = Math.max(this.mercy, 0.4);
+      if (this.active) this.heal(0.03 * (1 + this.kit.bonus.heal));
+      for (const r of this.rivals)
+        if (r.hp > 0 && gap(this.hero, r) - r.r < NOVA && this.sees(r)) {
+          if (!r.awake) this.wake(r.group);
+          this.daze(r, 1.3);
+          this.hit(r, 0.5, '#fff0a8', 'skill');
+        }
+    }
+    this.dodgeCd = EVASIONS[kind].rest;
+    return true;
+  }
+  private get at(): At {
+    return { x: this.hero.x, z: this.hero.z };
+  }
+  /** Leaves it out for a while; it cannot be kept like that for ever. */
+  private daze(r: Rival, time: number) {
+    const m = this.minds.get(r)!;
+    if (r.state === 'carga' || r.state === 'golpe') this.breakOff(r);
+    if (this.time < m.clear) return;
+    r.stun = Math.max(r.stun, time * (1 + this.kit.bonus.stun) * (r.foe.boss ? 0.55 : 1));
+    m.clear = this.time + r.stun + 1.2;
+    this.events.push({ t: 'dazed', to: r });
+  }
+  /** The double bursts, by itself or because it was hit. */
+  private burst() {
+    const d = this.decoy;
+    if (!d) return;
+    this.decoy = null;
+    this.events.push({ t: 'pop', at: { x: d.x, z: d.z } });
+    for (const r of [...this.rivals])
+      if (r.hp > 0 && r.awake && gap(d, r) - r.r < 2.6) this.hit(r, 0.9, '#b9a8ff', 'skill');
   }
   cast(slot: 0 | 1 | 'ult'): { skill: Skill; to?: Rival; ultimate: boolean } | 'lejos' | null {
     const s = slot === 'ult' ? this.ultimate : this.kit.skills[slot];
@@ -410,6 +520,16 @@ export class Skirmish {
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.potionCd = Math.max(0, this.potionCd - dt);
     this.skillCd = this.skillCd.map((c) => Math.max(0, c - dt));
+    this.dodgeCd = Math.max(0, this.dodgeCd - dt);
+    this.parry -= dt;
+    this.slip -= dt;
+    if (this.decoy && (this.decoy.t -= dt) <= 0) this.burst();
+    if (this.slip > 0)
+      for (const r of [...this.rivals])
+        if (r.hp > 0 && !this.cut.has(r) && gap(hero, r) < r.r + 1.1) {
+          this.cut.add(r);
+          this.hit(r, 0.6, '', 'basic');
+        }
     this.mercy -= dt;
     this.turn -= dt;
     const due = this.queue.filter((q) => q.at <= this.time);
@@ -430,7 +550,10 @@ export class Skirmish {
   private land(q: (typeof this.queue)[number]) {
     const h = this.hero;
     if (q.to) {
-      if (q.to.hp > 0) this.hit(q.to, q.mult, q.color, q.from, q.sure);
+      if (q.to.hp > 0) this.hit(q.to, q.mult, q.color, q.from, q.sure, q.twin, q);
+      // The light of the healer comes back.
+      if (q.last && this.cls === 'sanador' && !this.shape)
+        this.hp = Math.min(this.me.hp, this.hp + this.me.hp * 0.012 * (1 + this.kit.bonus.heal));
       if (q.from !== 'basic')
         for (const r of this.around(q.to))
           if (r !== q.to) this.hit(r, q.mult * 0.5, q.color, q.from);
@@ -438,17 +561,26 @@ export class Skirmish {
     }
     // A roll cuts the swing short.
     if (h.rolled < 0.2) return;
-    const reach = REACH + (this.shape?.reach ?? 0);
+    const reach = (q.reach ?? REACH) + (this.shape?.reach ?? 0);
     const main = this.aim(reach);
     for (const r of [...this.rivals]) {
       const d = gap(h, r) - r.r;
       if (r.hp <= 0 || d > reach || h.high > 2.2 || !this.sees(r)) continue;
-      if (d < 0.25 || apart(way(h, r), h.face) < SWEEP)
-        this.hit(r, q.mult * (r === main ? 1 : 0.6), '', 'basic');
+      if (d > 0.25 && apart(way(h, r), h.face) > (q.half ?? SWEEP)) continue;
+      this.hit(r, q.mult * (r === main ? 1 : 0.6), '', 'basic', false, false, q);
+      if (q.stun && r.hp > 0) this.daze(r, q.stun);
     }
   }
 
-  private hit(r: Rival, mult: number, color: string, from: Source, sure = false, pet = false) {
+  private hit(
+    r: Rival,
+    mult: number,
+    color: string,
+    from: Source,
+    sure = false,
+    pet = false,
+    blow?: { step?: number; last?: boolean },
+  ) {
     if (r.hp <= 0) return;
     const m = this.minds.get(r)!;
     const b = this.kit.bonus;
@@ -472,7 +604,9 @@ export class Skirmish {
       });
       if (!proc) {
         this.combo++;
-        this.ult = Math.min(100, this.ult + (from === 'basic' ? 3.2 : 1.2) * (1 + b.ultGain));
+        // Quick hands charge it no faster than slow ones.
+        const gain = from === 'basic' ? Math.min(6, 0.4 + 3.1 * mult) : 1.2;
+        this.ult = Math.min(100, this.ult + gain * (1 + b.ultGain));
       }
     }
     const amount = Math.max(1, Math.round(this.me.atk * k)) + (surprise ? r.foe.hp * 0.1 : 0);
@@ -487,11 +621,13 @@ export class Skirmish {
       proc,
       color: color || undefined,
       match,
+      step: blow?.step,
+      last: blow?.last,
     });
     if (!pet && b.leech) this.hp = Math.min(this.me.hp, this.hp + amount * b.leech);
     if (r.hp <= 0) return this.fell(r);
     if (!proc) {
-      const last = from !== 'basic' || mult > 1;
+      const last = from !== 'basic' || !!blow?.last;
       const v = (last ? 5 : 2) * (r.foe.boss ? 0.2 : 1) * (pet ? 0.3 : 1);
       const a = way(this.hero, r);
       [m.vx, m.vz] = [Math.sin(a) * v, Math.cos(a) * v];
@@ -588,7 +724,8 @@ export class Skirmish {
   /* ---------- the monsters ---------- */
   private foeTurn(r: Rival, dt: number) {
     const m = this.minds.get(r)!;
-    const h = this.hero;
+    // Before a double, they go for the double.
+    const h: At = this.decoy ?? this.hero;
     r.moved = 0;
     if (Math.hypot(m.vx, m.vz) > 0.1) {
       this.go(r, m.vx * dt, m.vz * dt);
@@ -694,7 +831,8 @@ export class Skirmish {
   private wind(r: Rival, m: Mind, time: number) {
     r.state = 'carga';
     r.t = r.total = time;
-    r.spot = { x: this.hero.x, z: this.hero.z };
+    const { x, z } = this.decoy ?? this.hero;
+    r.spot = { x, z };
     m.struck = false;
     this.turn = time + 0.25;
     this.events.push({ t: 'windup', by: r });
@@ -716,6 +854,24 @@ export class Skirmish {
   private reach(r: Rival, m: Mind) {
     const h = this.hero;
     if (m.struck) return;
+    if (this.decoy && within(r, this.decoy, BODY)) this.burst();
+    if (this.parry > 0 && within(r, h, 0.5)) {
+      m.struck = true;
+      this.counter = true;
+      this.parry = 0;
+      this.dodgeCd = 0.1;
+      this.mercy = 0.5;
+      this.mana = Math.min(100, this.mana + 18);
+      this.ult = Math.min(100, this.ult + 14);
+      this.events.push({ t: 'parry', by: r });
+      // What comes from afar only bounces off.
+      if (!aimed(r.blow) && r.blow !== 'onda') {
+        m.clear = 0;
+        this.daze(r, 1.7);
+        this.hit(r, 0.7, '#cfe4ff', 'skill');
+      }
+      return;
+    }
     if (h.rolled < SAFE) {
       if (h.rolled > PERFECT || !within(r, h, 1.6)) return;
       m.struck = true;
@@ -740,12 +896,21 @@ export class Skirmish {
       (this.shape?.taken ?? CLASSES[this.cls].taken) *
       (1 - b.taken) *
       this.rng.range(0.9, 1.1);
+    const held = !!this.hero.guard;
+    if (held) dmg *= 0.38;
     const take = Math.min(this.shield, dmg);
     this.shield -= take;
     dmg = Math.round(dmg - take);
     this.hp = Math.max(0, this.hp - dmg);
     this.mercy = 0.45;
-    this.events.push({ t: 'hurt', by: r, amount: dmg, absorbed: dmg <= 0, heavy: heavy(r.blow) });
+    this.events.push({
+      t: 'hurt',
+      by: r,
+      amount: dmg,
+      absorbed: dmg <= 0,
+      heavy: heavy(r.blow),
+      held,
+    });
     if (dmg > 0) this.combo = 0;
     if (b.thorns) this.hit(r, b.thorns, '#ff7a5c', 'proc');
     if (this.hp > 0) return;

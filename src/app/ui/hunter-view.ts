@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { Actor, Anim } from '../art/actor';
 import { buildHunter } from '../art/hunter';
+import { STYLES } from '../core/styles';
 import { Stage } from '../art/stage';
 import { Hero, Item, Slot } from '../core/models';
 
@@ -79,6 +80,17 @@ export class HunterView implements AfterViewInit, OnDestroy {
   play(a: Anim) {
     this.actor?.play(a);
   }
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /** All the blows it knows with what it has in hand, one after another. */
+  show() {
+    this.timers.forEach(clearTimeout);
+    this.timers.clear();
+    let at = 0;
+    STYLES[this.hero().cls].steps.forEach((s, i) => {
+      this.timers.add(setTimeout(() => this.actor?.play('attack', i), at));
+      at += s.cd * 1000;
+    });
+  }
   private rebuild(hero: Hero, equip: Partial<Record<Slot, Item>>) {
     if (!this.stage) return;
     this.actor?.dispose();
@@ -100,15 +112,11 @@ export class HunterView implements AfterViewInit, OnDestroy {
     this.turn = next;
   }
   protected up() {
-    if (this.drag && !this.drag.moved) {
-      const basic = { arquero: 'shoot', mago: 'cast', sanador: 'cast' } as Partial<
-        Record<string, Anim>
-      >;
-      this.play(basic[this.hero().cls] ?? 'attack');
-    }
+    if (this.drag && !this.drag.moved) this.show();
     this.drag = null;
   }
   ngOnDestroy() {
+    this.timers.forEach(clearTimeout);
     this.actor?.dispose();
     this.stage?.dispose();
   }

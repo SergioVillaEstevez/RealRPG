@@ -21,10 +21,10 @@ export const SLOTS: { id: Slot; label: string }[] = [
 ];
 
 export const STATS: { id: StatId; label: string; hint: string }[] = [
-  { id: 'fuerza', label: 'Fuerza', hint: 'Ataque de guerrero y tanque' },
-  { id: 'agilidad', label: 'Agilidad', hint: 'Velocidad. Ataque de asesino y arquero' },
+  { id: 'fuerza', label: 'Fuerza', hint: 'Ataque con espada, sola o con escudo' },
+  { id: 'agilidad', label: 'Agilidad', hint: 'Velocidad. Ataque con duales y arco' },
   { id: 'vitalidad', label: 'Vitalidad', hint: 'Vida y defensa' },
-  { id: 'inteligencia', label: 'Inteligencia', hint: 'Ataque de mago y sanador' },
+  { id: 'inteligencia', label: 'Inteligencia', hint: 'Ataque con báculo y cetro' },
   { id: 'percepcion', label: 'Percepción', hint: 'Golpes críticos' },
 ];
 
@@ -362,6 +362,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     },
   },
 };
+/** Where everyone starts, whatever they fight with. */
+export const START = stats(12, 12, 11, 12, 8);
 export const CLASS_LIST = Object.values(CLASSES);
 const FEMALE: Partial<Record<ClassId, string>> = {
   guerrero: 'Guerrera',

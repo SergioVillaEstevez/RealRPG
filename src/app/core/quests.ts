@@ -2,7 +2,7 @@ import { itemName, MONSTERS } from './data';
 import { itemKey } from './lore';
 import { Item, MonsterId, Round, Save } from './models';
 import { hash, Rng } from './rng';
-import { derive } from './rules';
+import { arsenal, derive } from './rules';
 import { bonusOf } from './skills';
 
 /** Everything is measured from the start of the game; daily and weekly goals subtract where they began. */
@@ -83,8 +83,7 @@ export function measure(s: Save): Record<Metric, number> {
     codex: s.codex?.items.length ?? 0,
     bestiary: all.filter(([, n]) => n > 0).length,
     level: s.level,
-    power: derive(s.hero.cls, s.level, s.stats, s.equip, bonusOf(s.hero.cls, s.skills, s.spec))
-      .power,
+    power: derive(s.hero.cls, s.level, s.stats, s.equip, bonusOf(s)).power,
     ...(Object.fromEntries(
       FAMILIES.map((m) => [m, (kills[m] ?? 0) + (kills[m + '*'] ?? 0)]),
     ) as Record<MonsterId, number>),
@@ -725,6 +724,23 @@ export function noted(s: Save, items: (Item | undefined)[]): NonNullable<Save['c
   return seen.size === now.items.length ? now : { ...now, items: [...seen] };
 }
 
+/** Before, one was of a single class for ever: its choices are now those of that weapon. */
+function armed(s: Save): Save {
+  const { spec, loadout, ...next } = s as Save & { spec?: string; loadout?: string[] };
+  const { cls } = s.hero;
+  if (spec) next.specs = { [cls]: spec, ...next.specs };
+  if (loadout) next.loadouts = { [cls]: loadout, ...next.loadouts };
+  // The hand rules.
+  const hand = s.equip.arma?.cls;
+  if (hand && hand !== cls) next.hero = { ...s.hero, cls: hand };
+  if (s.arsenal) return next;
+  const all = [s.equip.arma, ...s.bag, ...(s.home?.store ?? []), ...(s.home?.stands ?? [])];
+  const own = all.flatMap((i) => (i?.slot === 'arma' ? [i.cls ?? cls] : []));
+  const rank = Math.max(0, (s.equip.arma?.rank ?? 0) - 1) as Item['rank'];
+  const gift = arsenal(s.level, rank, own);
+  return { ...next, arsenal: true, bag: [...s.bag, ...gift], codex: noted(next, gift) };
+}
+
 /** Fills in what saves made before the codex and the boards did not have. */
 export function modernize(s: Save, now = new Date()): Save {
   const old = s.daily;
@@ -746,7 +762,7 @@ export function modernize(s: Save, now = new Date()): Save {
       legends: owned.filter((i) => i?.rank === 5).length,
       bestPlus: Math.max(0, ...owned.map((i) => i?.plus ?? 0)),
     };
-  next = rolled(next, now);
+  next = rolled(armed(next), now);
   // What was already done today still counts today.
   if (!s.rounds && old?.date === dayId(now)) {
     const { day } = next.rounds!;

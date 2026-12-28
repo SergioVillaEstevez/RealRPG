@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { CLASSES, RANK_COLORS, RANKS, SLOTS } from '../core/data';
+import { EVASIONS, STYLES } from '../core/styles';
+import { className, RANK_COLORS, RANKS, SLOTS } from '../core/data';
 import { ELEMENTS, elementOf } from '../core/elements';
 import { BAG_SIZE, GameService } from '../core/game.service';
 import { SAGAS } from '../core/lore';
@@ -100,8 +101,10 @@ import { wide } from '../ui/wide';
                     {{ i.name }}{{ i.plus ? ' +' + i.plus : '' }}
                   </h2>
                   <p class="dim">Rango {{ ranks[i.rank] }}, nivel {{ i.level }}</p>
-                  @if (i.cls && !game.canUse(i)) {
-                    <p style="color: var(--blood)">Solo para {{ classes[i.cls].name }}</p>
+                  @if (i.cls; as c) {
+                    <p [style.color]="styles[c].color">
+                      Con ella eres {{ role(c, s.hero.look.body) }}
+                    </p>
                   }
                 </div>
               </div>
@@ -111,6 +114,12 @@ import { wide } from '../ui/wide';
                   <span
                     ><b [style.color]="e.color">{{ e.name }}.</b> {{ e.text }}</span
                   >
+                </p>
+              }
+              @if (i.cls; as c) {
+                <p>
+                  {{ styles[c].text }}
+                  <b>{{ evasions[styles[c].dodge].label }}:</b> {{ evasions[styles[c].dodge].text }}
                 </p>
               }
               <p class="lore">{{ lore(i) }}</p>
@@ -138,13 +147,7 @@ import { wide } from '../ui/wide';
                   <button class="btn ghost" (click)="game.dismantle(i); open.set(null)">
                     <app-icon name="gem" [size]="18" /> Desmontar +{{ worth(i) }}
                   </button>
-                  <button
-                    class="btn grow"
-                    [disabled]="!game.canUse(i)"
-                    (click)="game.equip(i); open.set(null)"
-                  >
-                    Equipar
-                  </button>
+                  <button class="btn grow" (click)="game.equip(i); open.set(null)">Equipar</button>
                 </div>
               }
             </div>
@@ -311,7 +314,9 @@ export class Gear {
   protected readonly slots = SLOTS;
   protected readonly ranks = RANKS;
   protected readonly colors = RANK_COLORS;
-  protected readonly classes = CLASSES;
+  protected readonly styles = STYLES;
+  protected readonly evasions = EVASIONS;
+  protected readonly role = className;
   protected readonly size = BAG_SIZE;
   protected readonly worth = dismantleValue;
   protected readonly filter = signal<Slot | null>(null);
@@ -328,7 +333,7 @@ export class Gear {
 
   protected isBetter(i: Item): boolean {
     const w = this.game.save()?.equip[i.slot];
-    return this.game.canUse(i) && (!w || itemPower(i) > itemPower(w));
+    return this.game.suits(i) && (!w || itemPower(i) > itemPower(w));
   }
   protected worn(i: Item) {
     return this.game.save()?.equip[i.slot]?.id === i.id;

@@ -37,7 +37,7 @@ export interface Item {
   level: number;
   plus: number;
   name: string;
-  /** Only weapons are class bound. */
+  /** Weapons only: the role that comes with it. */
   cls?: ClassId;
   /** Picks between silhouettes of the same slot and rank. */
   variant: number;
@@ -47,6 +47,7 @@ export interface Item {
 
 export interface Hero {
   name: string;
+  /** Nobody is only one thing: it is the role of the weapon in hand. */
   cls: ClassId;
   look: Look;
 }
@@ -107,15 +108,17 @@ export interface Save {
   stats: Stats;
   /** Ranks bought in the skill tree, by node. */
   skills?: Record<string, number>;
-  /** Speciality chosen for the class, and the creatures it has bound. */
-  spec?: string;
+  /** Speciality chosen for each role, and the creatures they have bound. */
+  specs?: Partial<Record<ClassId, string>>;
   shadows?: Shadow[];
   squad?: string[];
   /** Spirits of fallen monsters one can turn into, and the one at hand. */
   spirits?: Spirit[];
   form?: string;
-  /** Skills in the two fight buttons. */
-  loadout?: string[];
+  /** Skills in the two fight buttons with each weapon. */
+  loadouts?: Partial<Record<ClassId, string[]>>;
+  /** One weapon of each kind has already been handed out. */
+  arsenal?: boolean;
   gold: number;
   essence: number;
   potions: number;

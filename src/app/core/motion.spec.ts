@@ -1,4 +1,4 @@
-import { Body, ROLLING, RUN, SPRINT, Wish } from './motion';
+import { Body, DASHES, RUN, SPRINT, Wish } from './motion';
 import { EDGE, heightAt, propsNear, TOWNS, WATER } from './realm';
 
 const still: Wish = { x: 0, z: 0, sprint: false, mount: 0 };
@@ -77,7 +77,7 @@ describe('Movimiento', () => {
     const b = new Body(open);
     expect(b.dive(0)).toBe(true);
     expect(b.dive(0)).toBe(false);
-    run(b, ROLLING + 0.4);
+    run(b, DASHES.rueda[1] + 0.4);
     const far = Math.hypot(b.at.x - open.x, b.at.z - open.z);
     expect(far).toBeGreaterThan(1.5);
     expect(far).toBeLessThan(5);

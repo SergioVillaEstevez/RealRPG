@@ -63,6 +63,9 @@ export const itemPower = (item: Item) => {
   return Math.round(s.atk * 4 + s.def * 3 + s.hp * 0.6 + s.crit * 200);
 };
 
+/** What the best attribute is worth with a weapon that asks for another. */
+const OTHER_HAND = 0.85;
+
 export function derive(
   cls: ClassId,
   level: number,
@@ -72,7 +75,12 @@ export function derive(
 ): Derived {
   const def = CLASSES[cls];
   const d = {
-    atk: stats[def.main] * 1.5,
+    // Strength is of some use to a mage too, but not as much as brains.
+    atk:
+      Math.max(
+        stats[def.main],
+        Math.max(stats.fuerza, stats.agilidad, stats.inteligencia) * OTHER_HAND,
+      ) * 1.5,
     def: stats.vitalidad * 0.8,
     hp: 180 + stats.vitalidad * 13 + level * 14,
     crit: 0.04 + stats.percepcion * 0.0045,
@@ -126,6 +134,30 @@ export function rollItem(rng: Rng, level: number, cls: ClassId, minRank = 0, slo
     name: itemName(s, rank, variant, cls),
     ...(s === 'arma' ? { cls } : {}),
   };
+}
+
+/** What is found by chance: armour of any kind, and weapons of any role. */
+export function rollLoot(rng: Rng, level: number, cls: ClassId, minRank = 0, slot?: Slot): Item {
+  const item = rollItem(rng, level, cls, minRank, slot);
+  if (item.slot !== 'arma' || rng.next() < 0.4) return item;
+  const other = rng.pick(Object.keys(CLASSES) as ClassId[]);
+  return { ...item, cls: other, name: itemName('arma', item.rank, item.variant, other) };
+}
+
+/** One weapon of each kind, as good as what someone of that level would have at hand. */
+export function arsenal(level: number, rank: Rank, own: ClassId[]): Item[] {
+  return (Object.keys(CLASSES) as ClassId[])
+    .filter((c) => !own.includes(c))
+    .map((c) => ({
+      id: `arsenal-${c}`,
+      slot: 'arma',
+      rank,
+      level,
+      plus: 0,
+      variant: 0,
+      name: itemName('arma', rank, 0, c),
+      cls: c,
+    }));
 }
 
 export function starterGear(cls: ClassId): Partial<Record<Slot, Item>> {
@@ -335,15 +367,15 @@ export function rewards(
   const top = enc.foes[enc.foes.length - 1].level;
   if (enc.kind === 'incursion') {
     loot.items.push(
-      rollItem(rng, top, cls, Math.min(5, enc.rank + 1)),
-      rollItem(rng, top, cls, enc.rank),
+      rollLoot(rng, top, cls, Math.min(5, enc.rank + 1)),
+      rollLoot(rng, top, cls, enc.rank),
     );
     loot.potions += 1;
   } else if (enc.unique !== undefined) {
-    loot.items.push(rollItem(rng, top, cls, Math.min(5, enc.rank + 1)));
+    loot.items.push(rollLoot(rng, top, cls, Math.min(5, enc.rank + 1)));
   } else if (rng.next() < (enc.kind === 'rival' ? 0.8 : enc.night ? 0.5 : 0.32)) {
     loot.items.push(
-      rollItem(rng, top, cls, enc.night ? 1 : 0, zone === 'armas' ? 'arma' : undefined),
+      rollLoot(rng, top, cls, enc.night ? 1 : 0, zone === 'armas' ? 'arma' : undefined),
     );
   }
   if (rng.next() < 0.18) loot.potions += 1;
@@ -366,7 +398,7 @@ export function chestLoot(
       potions: rng.next() < 0.4 ? 1 : 0,
       items:
         rng.next() < 0.55 + rank * 0.15
-          ? [rollItem(rng, level, cls, rank, zone === 'armas' ? 'arma' : undefined)]
+          ? [rollLoot(rng, level, cls, rank, zone === 'armas' ? 'arma' : undefined)]
           : [],
     },
     zone,

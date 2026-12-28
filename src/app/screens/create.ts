@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   EYE_SHAPES,
@@ -10,12 +10,13 @@ import {
   NOSE_SHAPES,
 } from '../art/face-shapes';
 import { CUTS, FRINGE_CUTS } from '../art/hair';
-import { CLASS_LIST, CLASSES, className, STATS } from '../core/data';
+import { className } from '../core/data';
 import { GameService } from '../core/game.service';
 import { ClassId, Hero, Look } from '../core/models';
 import { AURAS, EYES, HAIR_COLORS, HAIR_FOR, SKINS, starterGear } from '../core/rules';
-import { TREES } from '../core/skills';
+import { EVASIONS, ROLES, STYLES } from '../core/styles';
 import { HunterView } from '../ui/hunter-view';
+import { Icon } from '../ui/icon';
 import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
 
 type RowKey =
@@ -75,7 +76,7 @@ import { wide } from '../ui/wide';
 
 @Component({
   selector: 'app-create',
-  imports: [HunterView, Splash],
+  imports: [HunterView, Icon, Splash],
   template: `
     <div class="screen">
       @if (flat()) {
@@ -119,7 +120,7 @@ import { wide } from '../ui/wide';
       <header>
         @if (step() === 0) {
           <h1>Has despertado</h1>
-          <p>Elige tu rol. Define cómo luchas y tu arma.</p>
+          <p>Dominas las seis armas, y cada una lucha a su manera. Pruébalas.</p>
         } @else if (step() === 1) {
           <h1>Tu aspecto</h1>
           <p>
@@ -147,28 +148,32 @@ import { wide } from '../ui/wide';
               }
             </div>
             <div class="classes">
-              @for (c of classes; track c.id) {
+              @for (c of roles; track c) {
                 <button
-                  class="cut"
-                  [class.on]="cls() === c.id"
-                  (click)="cls.set(c.id)"
-                  [attr.aria-pressed]="cls() === c.id"
+                  class="arm"
+                  [class.on]="cls() === c"
+                  [style.--c]="styles[c].color"
+                  (click)="attempt(c)"
+                  [attr.aria-pressed]="cls() === c"
                 >
-                  {{ label(c.id, look().body) }}
+                  <app-icon [name]="styles[c].icon" [size]="26" />
+                  <span>{{ styles[c].arm }}</span>
                 </button>
               }
             </div>
             <div class="info">
-              <p>{{ def().text }}</p>
-              <p class="dim small">Arma: {{ def().weapon }}. Ramas: {{ branches() }}</p>
-              <div class="stats">
-                @for (s of stats; track s.id) {
-                  <span class="small">{{ s.label }}</span>
-                  <div class="bar">
-                    <i [style.transform]="'scaleX(' + def().base[s.id] / 18 + ')'"></i>
-                  </div>
-                }
-              </div>
+              <p>
+                <b [style.color]="styles[cls()].color"
+                  >{{ styles[cls()].arm }} · {{ label(cls(), look().body) }}.</b
+                >
+                {{ styles[cls()].text }}
+              </p>
+              <p class="small">
+                <b>{{ evasion().label }}.</b> {{ evasion().text }}
+              </p>
+              <p class="dim small">
+                Empiezas con esta en la mano y las otras cinco en la mochila. Cambia cuando quieras.
+              </p>
             </div>
           }
           @case (1) {
@@ -334,18 +339,26 @@ import { wide } from '../ui/wide';
       align-content: start;
       min-height: 252px;
     }
-    .info {
-      min-height: 158px;
-    }
-    .stats {
+    .arm {
       display: grid;
-      grid-template-columns: 92px 1fr;
-      gap: 3px 10px;
-      align-items: center;
-      margin-top: 8px;
+      justify-items: center;
+      align-content: center;
+      gap: 5px;
+      min-height: 62px;
+      font: 600 0.875rem/1.05 var(--head);
+      color: color-mix(in srgb, var(--c) 45%, #fff);
+      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 26%, #10132c), #0d1026);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
     }
-    .stats .bar {
-      height: 6px;
+    .arm.on {
+      color: #0b0d1c;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 60%, #fff), var(--c));
+    }
+    .info {
+      display: grid;
+      align-content: start;
+      gap: 7px;
+      min-height: 158px;
     }
     @media (max-width: 380px) {
       .row .btn,
@@ -369,9 +382,6 @@ import { wide } from '../ui/wide';
       }
       .info {
         min-height: 0;
-      }
-      .info .stats {
-        display: none;
       }
     }
     .pick {
@@ -468,8 +478,14 @@ import { wide } from '../ui/wide';
         margin-right: -16px;
         padding-right: 16px;
       }
-      .info .stats {
-        display: grid;
+      .classes {
+        grid-template-columns: repeat(6, 1fr);
+      }
+      .arm {
+        min-height: 48px;
+      }
+      .arm span {
+        display: none;
       }
       .load {
         min-height: 36px;
@@ -484,8 +500,8 @@ export class Create {
   protected readonly toggle = toggleFlat;
   private readonly game = inject(GameService);
   protected readonly router = inject(Router);
-  protected readonly classes = CLASS_LIST;
-  protected readonly stats = STATS;
+  protected readonly roles = ROLES;
+  protected readonly styles = STYLES;
   protected readonly bodies = ['a', 'b'] as const;
   protected readonly label = className;
   /** Editing the current character instead of making a new one. */
@@ -519,8 +535,13 @@ export class Create {
       mouth: 0,
     },
   );
-  protected readonly def = computed(() => CLASSES[this.cls()]);
-  protected readonly branches = computed(() => TREES[this.cls()].map((b) => b.name).join(', '));
+  protected readonly evasion = computed(() => EVASIONS[STYLES[this.cls()].dodge]);
+  private readonly view = viewChild(HunterView);
+  /** Takes it in the hand and shows how it strikes. */
+  protected attempt(c: ClassId) {
+    this.cls.set(c);
+    setTimeout(() => this.view()?.show(), 60);
+  }
   protected readonly gear = computed(() => {
     const worn = this.edit ? this.game.save()?.equip : undefined;
     // Whatever could cover the face while it is being edited.

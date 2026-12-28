@@ -49,7 +49,7 @@ function train(cls: ClassId, level: number, first = 0): Learned {
   for (;;) {
     const node = [0, 1, 2]
       .flatMap((i) => TREES[cls][(i + first) % 3].nodes)
-      .find((n) => canLearn(cls, level, n, l));
+      .find((n) => canLearn(level, n, l));
     if (!node) return l;
     l[node.id] = (l[node.id] ?? 0) + 1;
   }
@@ -72,7 +72,7 @@ function build(cls: ClassId, level: number, rank: number, learned: Learned = {})
           casco: { ...rollItem(rng, level, cls, 0, 'casco'), rank: rank as 0 },
           botas: { ...rollItem(rng, level, cls, 0, 'botas'), rank: rank as 0 },
         };
-  return { cls, ...derive(cls, level, stats, equip, bonusOf(cls, learned)) };
+  return { cls, ...derive(cls, level, stats, equip, bonusOf({ hero: { cls }, skills: learned })) };
 }
 
 /** Plays like a person: mashes attack, uses skills, dodges with the given reliability. */
@@ -202,13 +202,13 @@ describe('combat balance', () => {
       // Damage per second against something that never falls, with and without it.
       const dps = (spec?: string) => {
         const hero = { cls: p.cls };
-        const s = { hero, equip: {}, skills: learned, spec, shadows };
+        const s = { hero, equip: {}, skills: learned, specs: { [p.cls]: spec }, shadows };
         let sum = 0;
         for (let seed = 1; seed < 7; seed++) {
           const enc = single(25, seed);
           enc.foes[0] = { ...enc.foes[0], hp: 1e7, atk: 0 };
           const { cls, ...stats } = build(p.cls, 25, 2);
-          const k = 1 + bonusOf(p.cls, learned, spec).atk;
+          const k = 1 + bonusOf(s).atk;
           const me = { ...stats, atk: stats.atk * k };
           const c = new Combat(enc, cls, me, 25, 1, [], 0, kitOf(s));
           while (c.time < 60) {
@@ -228,6 +228,40 @@ describe('combat balance', () => {
     }
   });
 
+  it('answers to a dodge with whatever the weapon knows', () => {
+    const until = (c: Combat, ok: () => boolean) => {
+      const out = [];
+      for (let t = 0; t < 30 && !ok(); t += 1 / 60) out.push(...c.tick(1 / 60));
+      return out;
+    };
+    const start = (cls: ClassId) => {
+      const { cls: _, ...me } = build(cls, 10, 1);
+      const enc = single(10, 4);
+      enc.foes[0] = { ...enc.foes[0], hp: 1e6 };
+      const c = new Combat(enc, cls, me, 10, 1);
+      until(c, () => c.windup > 0);
+      return c;
+    };
+    const shield = start('tanque');
+    until(shield, () => shield.windup < 0.2);
+    expect(shield.dodge()).toBe(true);
+    expect(until(shield, () => shield.stun > 0).some((e) => e.t === 'strike')).toBe(true);
+    expect(shield.stun).toBeGreaterThan(0.8);
+
+    const light = start('sanador');
+    light.dodge();
+    expect(light.windup).toBe(0);
+    expect(light.stun).toBeGreaterThan(0.4);
+
+    const mage = start('mago');
+    mage.dodge();
+    const hp = mage.party[0].hp;
+    // After the step aside, the double is still there for the next blow.
+    const seen = until(mage, () => mage.double <= 0);
+    expect(mage.party[0].hp).toBe(hp);
+    expect(seen.length).toBeGreaterThan(0);
+  });
+
   it('a level takes a sensible number of fights', () => {
     for (const l of [1, 5, 15, 30]) {
       const xp = rewards(single(l, 3), 'mago', l, 'calma', 1).xp;
@@ -242,16 +276,33 @@ describe('combat balance', () => {
 describe('skill tree', () => {
   it('gives one point per level and can be finished', () => {
     for (const c of CLASS_LIST) {
-      expect(freePoints(c.id, 1, {})).toBe(1);
+      expect(freePoints(1, {})).toBe(1);
       const full = train(c.id, 60);
-      expect(freePoints(c.id, 60, full)).toBe(15);
+      expect(freePoints(60, full)).toBe(15);
       expect(knownSkills(c.id, full).length).toBe(5);
     }
   });
   it('keeps higher tiers closed and ignores unknown nodes', () => {
     const key = TREES.mago[0].nodes.find((n) => n.kind === 'maestria')!;
-    expect(canLearn('mago', 50, key, {})).toBe(false);
-    expect(bonusOf('mago', { nada: 9, 'mago-0-a': 99 }).atk).toBeCloseTo(0.12);
+    expect(canLearn(50, key, {})).toBe(false);
+    expect(bonusOf({ hero: { cls: 'mago' }, skills: { nada: 9, 'mago-0-a': 99 } }).atk).toBeCloseTo(
+      0.12,
+    );
+  });
+  it('is one for all: any path is open, and what it gives counts with any weapon', () => {
+    const l = train('guerrero', 8);
+    const other = TREES.sanador[1].nodes[0];
+    expect(freePoints(8, l)).toBe(0);
+    expect(canLearn(8, other, l)).toBe(false);
+    expect(canLearn(9, other, l)).toBe(true);
+    const [a, b] = (['guerrero', 'mago'] as const).map((cls) =>
+      bonusOf({ hero: { cls }, skills: l }),
+    );
+    expect(b).toEqual(a);
+    // The skills, though, come out of the weapon in hand.
+    expect(kitOf({ hero: { cls: 'mago' }, equip: {}, skills: l }).skills).toEqual(
+      kitOf({ hero: { cls: 'mago' }, equip: {} }).skills,
+    );
   });
   it('never equips the same skill twice', () => {
     const l = train('tanque', 50);
@@ -402,7 +453,8 @@ describe('codex, missions and achievements', () => {
     const s = modernize(old, monday);
     expect(s.daily).toBeUndefined();
     expect(tasksOf('day', s).find((t) => t.metric === 'walk')!.value).toBe(900);
-    expect(s.codex!.items.length).toBe(3);
+    // Three pieces of its own, and the five weapons it was missing.
+    expect(s.codex!.items.length).toBe(3 + 5);
     expect(modernize(s, monday)).toEqual(s);
   });
 
