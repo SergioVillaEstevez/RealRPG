@@ -538,7 +538,8 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
     .totals b {
       color: var(--ink);
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       header {
         grid-template-columns: auto minmax(0, 1fr);
         align-items: center;

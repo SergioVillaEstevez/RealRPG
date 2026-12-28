@@ -5,6 +5,7 @@ import { GameService } from './core/game.service';
 import { GeoService } from './core/geo.service';
 import { zoneAt } from './core/world';
 import { hunterRank } from './core/rules';
+import { Controls } from './ui/controls';
 import { Icon } from './ui/icon';
 
 @Component({
@@ -338,7 +339,8 @@ import { Icon } from './ui/icon';
         opacity: 0;
       }
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       nav {
         inset: 0 auto 0 0;
         width: var(--rail);
@@ -479,6 +481,8 @@ export class App {
   );
 
   constructor() {
+    // From the first moment: a gamepad also starts the game.
+    inject(Controls);
     effect((done) => {
       const n = this.news();
       if (!n) return;

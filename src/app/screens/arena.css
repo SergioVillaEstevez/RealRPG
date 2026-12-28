@@ -65,7 +65,8 @@
   text-shadow: 0 1px 3px #000;
 }
 /* The phone on its side: the view takes it all, and each thumb has its own corner. */
-@media (max-height: 520px) and (orientation: landscape) {
+@media (max-height: 520px) and (orientation: landscape),
+  (min-width: 900px) and (orientation: landscape) {
   :host {
     position: fixed;
     z-index: 5;

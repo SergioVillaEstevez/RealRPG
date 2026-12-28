@@ -28,6 +28,7 @@ import {
 } from '../core/dungeon';
 import { Loot } from '../core/models';
 import { Body } from '../core/motion';
+import { CueKey } from '../ui/cue';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
 import { DuelBars, DuelPad } from '../ui/duel';
@@ -54,12 +55,12 @@ type Act =
 /** Exploring a dungeon: walking, fighting its monsters, chests, the key and the boss. */
 @Component({
   selector: 'app-delve',
-  imports: [DuelBars, DuelPad, Icon, LootList],
+  imports: [CueKey, DuelBars, DuelPad, Icon, LootList],
   template: `
     <div class="screen">
       <div
         class="scene"
-        (pointerdown)="press($event)"
+        (pointerdown)="press($event, $event.pointerType !== 'mouse')"
         (pointermove)="pressing($event)"
         (pointerup)="lift($event)"
         (pointercancel)="lift($event)"
@@ -93,14 +94,15 @@ type Act =
       </header>
       <div class="tools">
         <button (click)="leaving.set(true)" aria-label="Salir de la mazmorra">
-          <app-icon name="close" />
+          <app-icon name="close" /><app-cue k="menu" />
         </button>
         <button
           (click)="drink()"
           [disabled]="!potions() || hp() >= 1 || (duel()?.potionCd ?? 0) > 0"
           aria-label="Beber poción"
         >
-          <app-icon name="potion" /><b class="num">{{ potions() }}</b>
+          <app-icon name="potion" /><b class="num">{{ potions() }}</b
+          ><app-cue k="potion" />
         </button>
       </div>
 
@@ -127,7 +129,8 @@ type Act =
       </div>
       @if (act(); as a) {
         <button class="act use" (click)="use(a)">
-          <app-icon [name]="look(a).icon" [size]="34" /><span>{{ look(a).label }}</span>
+          <app-icon [name]="look(a).icon" [size]="34" /><span>{{ look(a).label }}</span
+          ><app-cue k="use" />
         </button>
       } @else {
         <button
@@ -139,7 +142,7 @@ type Act =
           (lostpointercapture)="unhold()"
           (keydown.enter)="strike()"
         >
-          <app-icon name="sword" [size]="34" /><span>Atacar</span>
+          <app-icon name="sword" [size]="34" /><span>Atacar</span><app-cue k="hit" />
         </button>
       }
 
@@ -291,6 +294,14 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     this.at = { x, z };
     this.face = face;
     this.place(1);
+  }
+  protected handy() {
+    const a = this.act();
+    if (a) this.use(a);
+    return !!a;
+  }
+  pause() {
+    if (!this.busy()) this.leaving.set(true);
   }
   protected forget() {
     this.act.set(null);

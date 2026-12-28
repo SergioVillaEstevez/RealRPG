@@ -697,7 +697,8 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
     .end h1 {
       font-size: 2.125rem;
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       /* On its side: the enemy up on the left, you below it and every button under the right thumb. */
       header,
       .me {

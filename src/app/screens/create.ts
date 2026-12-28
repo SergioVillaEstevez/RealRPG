@@ -429,7 +429,8 @@ import { wide } from '../ui/wide';
       background: rgba(5, 6, 18, 0.7);
       font: 700 1.25rem var(--head);
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       app-hunter-view {
         left: -52%;
       }

@@ -532,7 +532,8 @@ button:disabled {
     transition-duration: 0.01ms !important;
   }
 }
-@media (max-height: 520px) and (orientation: landscape) {
+@media (max-height: 520px) and (orientation: landscape),
+  (min-width: 900px) and (orientation: landscape) {
   /* The phone on its side: the menu is a column on the left and screens take all the width. */
   :root {
     --nav: 0px;
@@ -569,4 +570,43 @@ button:disabled {
       opacity: 0;
     }
   }
+}
+
+/* With keys or a gamepad there is no thumb on the screen. */
+:root:not([data-by='touch']) .stick {
+  display: none;
+}
+/* What the gamepad has chosen. */
+.chosen {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 99;
+  pointer-events: none;
+  border: 3px solid #ffd257;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px #05060f,
+    0 0 16px 2px rgba(255, 210, 87, 0.7);
+}
+:root[data-by='pad'] {
+  cursor: none;
+}
+:root[data-by='pad'] :focus-visible {
+  outline: none;
+}
+/* Computers: the same screens as the phone on its side, but seen from further away. */
+@media (min-width: 900px) and (min-height: 760px) and (orientation: landscape) {
+  app-root {
+    zoom: 1.2;
+  }
+}
+@media (min-width: 1500px) and (min-height: 940px) and (orientation: landscape) {
+  app-root {
+    zoom: 1.45;
+  }
+}
+/* The street map measures the screen by itself. */
+app-root:has(app-map) {
+  zoom: 1;
 }

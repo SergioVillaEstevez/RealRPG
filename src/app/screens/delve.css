@@ -215,3 +215,14 @@ header > .grow {
     height: 98px;
   }
 }
+
+/* Room for the key of each button; hidden on phones. */
+:host-context(:root:not([data-by='touch'])) .tools button {
+  height: 64px;
+  padding-bottom: 18px;
+  --cue: 41px;
+}
+:host-context(:root:not([data-by='touch'])) .tools b {
+  top: 4px;
+  bottom: auto;
+}

@@ -118,7 +118,8 @@ import { Icon } from '../ui/icon';
     .deep b {
       font-size: 1.25rem;
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       .list {
         grid-template: auto minmax(0, 1fr) auto / 1.15fr 1.15fr 1fr;
         padding: 18px var(--right) calc(12px + env(safe-area-inset-bottom)) var(--left);

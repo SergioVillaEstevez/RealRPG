@@ -6,12 +6,14 @@ import { choose, LEVELS, wanted } from '../art/quality';
 import { GameService } from '../core/game.service';
 import { HunterView } from '../ui/hunter-view';
 import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
+import { Controls, Cue, CUES } from '../ui/controls';
 import { Icon } from '../ui/icon';
 
-type Panel = 'atributos' | 'opciones' | 'codigo' | 'borrar' | null;
+type Panel = 'atributos' | 'opciones' | 'controles' | 'codigo' | 'borrar' | null;
 const PANELS = {
   atributos: 'Atributos',
   opciones: 'Opciones',
+  controles: 'Teclado y mando',
   codigo: 'Código',
   borrar: 'Eliminar personaje',
 };
@@ -153,6 +155,41 @@ import { wide } from '../ui/wide';
                     >
                   </div>
                 }
+                @case ('controles') {
+                  <p class="dim small">
+                    Conecta un mando por cable o Bluetooth y pulsa un botón. También sirve en el
+                    móvil y para moverte por los menús.
+                  </p>
+                  <table>
+                    <tr>
+                      <th></th>
+                      <th>Teclado</th>
+                      <th>Mando</th>
+                    </tr>
+                    <tr>
+                      <td>Andar</td>
+                      <td>WASD</td>
+                      <td>Palanca izq.</td>
+                    </tr>
+                    <tr>
+                      <td>Mover la vista</td>
+                      <td>Ratón</td>
+                      <td>Palanca der.</td>
+                    </tr>
+                    @for (c of cues; track c.id) {
+                      <tr>
+                        <td>{{ c.text }}</td>
+                        <td>{{ c.key }}</td>
+                        <td>{{ controls.padName(c.id) }}</td>
+                      </tr>
+                    }
+                    <tr>
+                      <td>Soltar el ratón, volver</td>
+                      <td>Esc</td>
+                      <td>{{ controls.padName('dodge') }}</td>
+                    </tr>
+                  </table>
+                }
                 @case ('opciones') {
                   <a class="opt" routerLink="/aspecto">
                     <app-icon name="hunter" [size]="28" />
@@ -162,6 +199,16 @@ import { wide } from '../ui/wide';
                     </span>
                     <app-icon name="next" />
                   </a>
+                  <button class="opt" (click)="panel.set('controles')">
+                    <app-icon name="pad" [size]="28" />
+                    <span class="grow">
+                      <b>Teclado y mando</b>
+                      <span>{{
+                        controls.plugged() ? 'Mando conectado' : 'Qué hace cada botón'
+                      }}</span>
+                    </span>
+                    <app-icon name="next" />
+                  </button>
                   <button class="opt" (click)="cycle()">
                     <app-icon name="eye" [size]="28" />
                     <span class="grow">
@@ -261,6 +308,21 @@ import { wide } from '../ui/wide';
     }
   `,
   styles: `
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9375rem;
+    }
+    th {
+      text-align: left;
+      font: 700 0.875rem/1 var(--head);
+      color: var(--system);
+    }
+    th,
+    td {
+      padding: 7px 8px 7px 0;
+      border-bottom: 1px solid var(--line);
+    }
     /* Between the header and the life bar, from the crown to the boots. */
     app-splash {
       --top: calc(136px + env(safe-area-inset-top));
@@ -473,7 +535,8 @@ import { wide } from '../ui/wide';
     .derived b {
       color: var(--ink);
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       /* The hunter on the left, everything to touch on the right. */
       app-hunter-view {
         left: -44%;
@@ -504,6 +567,8 @@ import { wide } from '../ui/wide';
   `,
 })
 export class Home {
+  protected readonly controls = inject(Controls);
+  protected readonly cues = (Object.keys(CUES) as Cue[]).map((id) => ({ id, ...CUES[id] }));
   protected readonly wide = wide;
   protected readonly flat = flat;
   protected readonly hasFlat = HAS_FLAT;

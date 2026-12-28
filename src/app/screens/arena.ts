@@ -2,6 +2,7 @@ import { computed, Directive, ElementRef, inject, signal, viewChild } from '@ang
 import { Router } from '@angular/router';
 import { Color, IcosahedronGeometry, Mesh, MeshBasicMaterial, Sprite, Vector3 } from 'three';
 import { Actor, strideOf, turn } from '../art/actor';
+import { Controls, Cue, CUES, PadState, Playable } from '../ui/controls';
 import { bound } from '../art/bound';
 import { alarm, glow, shadow } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
@@ -66,8 +67,9 @@ const PUFF = new IcosahedronGeometry(1, 1);
 
 /** A place where one walks and fights without leaving it: the open world and the dungeons. */
 @Directive()
-export abstract class Arena {
+export abstract class Arena implements Playable {
   readonly game = inject(GameService);
+  protected readonly controls = inject(Controls);
   protected readonly router = inject(Router);
   protected readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('c');
   private readonly layer = viewChild.required<ElementRef<HTMLElement>>('layer');
@@ -129,6 +131,10 @@ export abstract class Arena {
   protected yaw = 0;
   /** Something is happening that cannot be interrupted. */
   protected caught = false;
+  /** The stick of the gamepad. */
+  private lean = { x: 0, y: 0 };
+  /** The mouse was let go only to answer a window. */
+  private regrab = false;
   protected stick: { x: number; y: number } | null = null;
   protected readonly keys = new Set<string>();
   protected dash = false;
@@ -159,6 +165,13 @@ export abstract class Arena {
   protected abstract respawn(): void;
   /** The button of what is at hand. */
   protected abstract forget(): void;
+  /** Does what the button at hand says. True when there was something. */
+  protected abstract handy(): boolean;
+  /** Turns the view, where it can be turned. */
+  protected turnView?(x: number, y: number): void;
+  /** Keys and buttons that only make sense in one of the places. */
+  protected extra(_c: Cue) {}
+  abstract pause(): void;
   protected dismount() {}
   /** A group has fallen. */
   protected won(_b: Band) {}
@@ -197,6 +210,7 @@ export abstract class Arena {
           return el ? ELEMENTS[el].color : save.hero.look.aura;
         },
         petHue: this.game.spec()?.color ?? '#ffffff',
+        buzz: (ms) => this.controls.buzz(ms),
         say: (t, c, m) => this.say(t, c, m),
         later: (ms, fn) => this.later(ms, fn),
         cleared: (g, r) => this.cleared(g, r),
@@ -204,6 +218,13 @@ export abstract class Arena {
       }),
     );
     addEventListener('keydown', this.key);
+    addEventListener('blur', this.adrift);
+    const v = this.view;
+    v.addEventListener('mousedown', this.mouse);
+    v.addEventListener('mousemove', this.mouse);
+    v.addEventListener('contextmenu', this.mouse);
+    addEventListener('mouseup', this.mouse);
+    this.controls.host = this;
     addEventListener('keyup', this.key);
     addEventListener('pagehide', this.keep);
   }
@@ -237,6 +258,10 @@ export abstract class Arena {
     this.brawl()?.dispose();
     this.timers.forEach(clearTimeout);
     removeEventListener('keydown', this.key);
+    removeEventListener('blur', this.adrift);
+    removeEventListener('mouseup', this.mouse);
+    if (this.controls.host === this) this.controls.host = null;
+    if (document.pointerLockElement) document.exitPointerLock();
     removeEventListener('keyup', this.key);
     removeEventListener('pagehide', this.keep);
     if (!this.caught) this.keep();
@@ -260,6 +285,7 @@ export abstract class Arena {
   protected clash(dt: number, busy: boolean) {
     const brawl = this.brawl()!;
     if (!busy) brawl.update(dt, this.face);
+    this.leash(busy);
     if (brawl.pain()) this.dismount();
     this.wane(busy ? 0 : dt);
     this.haunt(dt);
@@ -292,7 +318,7 @@ export abstract class Arena {
   }
   /** Moves the body as the hand asks. Returns that wish, as seen on the screen. */
   protected steer(dt: number, busy: boolean, mount = 0): { x: number; l: number } {
-    let [x, y] = this.stick ? [this.stick.x, this.stick.y] : [0, 0];
+    let { x, y } = this.stick ?? this.lean;
     const on = (...k: string[]) => (k.some((c) => this.keys.has(c)) ? 1 : 0);
     x += on('d', 'arrowright') - on('a', 'arrowleft');
     y += on('s', 'arrowdown') - on('w', 'arrowup');
@@ -386,7 +412,7 @@ export abstract class Arena {
         ring(hard ? 9 : 4, hard ? 0.75 : 0.35);
         if (hard) {
           this.stage.shake = Math.max(this.stage.shake, 0.4);
-          navigator.vibrate?.(25);
+          this.controls.buzz(25);
         }
       }
     }
@@ -534,7 +560,7 @@ export abstract class Arena {
     const s = alarm(this.spot3(b, a.tall + 0.5));
     this.stage.scene.add(s);
     this.marks.push({ s, t: 0 });
-    navigator.vibrate?.(30);
+    this.controls.buzz(30);
   }
   /** They lose interest and go back. */
   protected tire(key: string, b: Band) {
@@ -652,14 +678,101 @@ export abstract class Arena {
     const r = this.canvas().nativeElement.getBoundingClientRect();
     this.brawl()!.touch(e.clientX - r.left, e.clientY - r.top);
   }
+
+  /* ---------- mouse and gamepad ---------- */
+  private get view() {
+    return this.canvas().nativeElement.parentElement!;
+  }
+  playing() {
+    return !this.busy();
+  }
+  loose() {
+    this.lean = { x: 0, y: 0 };
+    this.dash = false;
+    this.unhold();
+  }
+  private readonly adrift = () => {
+    this.keys.clear();
+    this.loose();
+  };
+  pad(p: PadState, dt: number) {
+    this.lean = p.move;
+    if (p.view.x || p.view.y) this.turnView?.(-p.view.x * dt * 3, p.view.y * dt * 1.7);
+    if (p.hit('x')) {
+      this.strike();
+      this.brawl()!.holding = true;
+    } else if (p.freed('x')) this.unhold();
+    if (p.hit('b')) this.dodge(true);
+    else if (p.freed('b')) this.dodge(false);
+    for (const c of Object.keys(CUES) as Cue[])
+      if (c !== 'hit' && c !== 'dodge' && p.hit(CUES[c].pad)) this.perform(c);
+  }
+  private perform(c: Cue) {
+    if (this.busy()) return;
+    if (c === 'jump') this.jump();
+    else if (c === 'use') this.handy();
+    else if (c === 'lock') this.brawl()!.toggle();
+    else if (c === 'one' || c === 'two') this.cast(c === 'one' ? 0 : 1);
+    else if (c === 'ult') this.cast('ult');
+    else if (c === 'form') this.shift();
+    else if (c === 'potion') this.drink();
+    else if (c === 'menu') this.pause();
+    else this.extra(c);
+  }
+  /** Whether the mouse moves the view, with no arrow on the screen. */
+  private get held() {
+    return document.pointerLockElement === this.view;
+  }
+  /** Holds the mouse, or lets it go while a window asks for it. */
+  protected leash(busy: boolean) {
+    if (busy && this.held) {
+      this.regrab = true;
+      document.exitPointerLock();
+    } else if (!busy && this.regrab) {
+      this.regrab = false;
+      this.grab();
+    }
+  }
+  private grab() {
+    // It may be refused, and then one drags to look around.
+    try {
+      void Promise.resolve(this.view.requestPointerLock()).catch(() => {});
+    } catch {
+      /* The same. */
+    }
+  }
+  private readonly mouse = (e: MouseEvent) => {
+    if (e.type === 'contextmenu') return e.preventDefault();
+    if (this.controls.device() !== 'keys') return;
+    if (e.type === 'mouseup') {
+      if (e.button === 0) this.unhold();
+    } else if (e.type === 'mousemove') {
+      if (this.held && !this.busy()) this.turnView?.(-e.movementX * 0.003, e.movementY * 0.0022);
+    } else if (this.busy()) return;
+    else if (this.turnView && !this.held) this.grab();
+    else if (e.button === 2) this.brawl()!.toggle();
+    else if (e.button === 0) {
+      this.strike();
+      this.brawl()!.holding = true;
+    }
+  };
   private readonly key = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.type === 'keyup') {
       this.keys.delete(k);
       if (k === 'shift') this.dodge(false);
       return;
     }
-    if (this.busy()) return;
+    if (this.busy()) {
+      if (e.repeat) return;
+      if (k === 'e') this.controls.confirm();
+      if (k === 'm' || k === 'tab') {
+        e.preventDefault();
+        this.controls.back();
+      }
+      return;
+    }
     // The space bar would press whatever button had the focus.
     if (k === ' ') {
       e.preventDefault();
@@ -668,10 +781,9 @@ export abstract class Arena {
     }
     if (k === 'shift' && !e.repeat) this.dodge(true);
     if (k === 'j') this.strike();
-    if (k === 'q' && !e.repeat) this.brawl()!.toggle();
-    if (k === '1' || k === '2') this.cast(k === '1' ? 0 : 1);
-    if (k === '3') this.cast('ult');
-    if (k === 'e' && !e.repeat) this.shift();
+    if (k === 'tab') e.preventDefault();
+    const cue = (Object.keys(CUES) as Cue[]).find((c) => CUES[c].key.toLowerCase() === k);
+    if (cue && !e.repeat) this.perform(cue);
     this.keys.add(k);
   };
 
@@ -756,7 +868,7 @@ export abstract class Arena {
     this.stage.pillar(this.spot3(w, 0), GHOST, 1.2);
     w.until = Infinity;
     w.taken = 0.01;
-    navigator.vibrate?.(30);
+    this.controls.buzz(30);
     this.later(640, () => {
       this.caught = false;
       const first = !this.game.save()!.spirits?.length;
@@ -803,7 +915,7 @@ export abstract class Arena {
     this.brawl()!.slow = 0.4;
     a.play('roar');
     this.say(formName(s), f.element ? ELEMENTS[f.element].color : GHOST, `${total} segundos`);
-    navigator.vibrate?.([30, 30, 70]);
+    this.controls.buzz([30, 30, 70]);
   }
   /** The hunter again. */
   protected unshape(quiet = false) {
@@ -849,7 +961,7 @@ export abstract class Arena {
     this.hero.play('cast');
     this.stage.pillar(at, color, 1.5);
     this.stage.shake = 0.7;
-    navigator.vibrate?.(40);
+    this.controls.buzz(40);
     this.later(650, () => {
       this.caught = false;
       o.left--;

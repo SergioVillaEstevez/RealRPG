@@ -459,7 +459,8 @@ const at = (n: TreeNode) => ({ x: 17.5 + n.branch * 32.5 + n.side * 8.2, y: TIER
         animation: none !important;
       }
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       /* The tree on the right from top to bottom; on the left, what the chosen node does. */
       .page {
         display: grid;

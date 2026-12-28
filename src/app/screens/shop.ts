@@ -342,7 +342,8 @@ const REST = 10 * 60_000;
         transform: translateX(6px);
       }
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       .page {
         display: grid;
         grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;

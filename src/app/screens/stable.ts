@@ -86,7 +86,8 @@ import { Icon } from '../ui/icon';
     .speed app-icon {
       vertical-align: -3px;
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       .page {
         grid-template-columns: 1fr 1fr;
         padding: 14px var(--right) 20px var(--left);

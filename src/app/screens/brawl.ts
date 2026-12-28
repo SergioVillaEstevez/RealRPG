@@ -21,6 +21,8 @@ export interface Ring {
   /** Colour of the blows of the hunter, and of those of the creatures that follow. */
   hue(): string;
   petHue: string;
+  /** Shakes what is in the hands. */
+  buzz(ms: number | number[]): void;
   say(text: string, color: string, more?: string): void;
   later(ms: number, fn: () => void): void;
   /** All those that came together have fallen. */
@@ -93,7 +95,7 @@ export class Brawl {
   lock(r: Rival | null) {
     this.fight.lock = r;
     this.locked.set(!!r);
-    if (r) navigator.vibrate?.(15);
+    if (r) this.ring.buzz(15);
   }
   /** Fixes the closest one, or lets go of the one fixed. */
   toggle() {
@@ -456,14 +458,14 @@ export class Brawl {
         s.shake = Math.max(s.shake, e.heavy ? 0.9 : 0.4);
         this.pain.set(true);
         ring.later(90, () => this.pain.set(false));
-        navigator.vibrate?.(e.heavy ? 70 : 40);
+        this.ring.buzz(e.heavy ? 70 : 40);
         break;
       }
       case 'dodge':
         this.slow = 0.45;
         ring.say('Esquiva perfecta', '#9fe0ff');
         s.flash(this.at(hero), '#9fe0ff', 3);
-        navigator.vibrate?.(15);
+        this.ring.buzz(15);
         break;
       case 'heal':
         this.number(this.at(hero, 1), `+${e.amount}`, '#4fe08f', false);
@@ -489,7 +491,7 @@ export class Brawl {
         );
         this.slow = 0.5;
         s.shake = 1.2;
-        navigator.vibrate?.([40, 30, 60]);
+        this.ring.buzz([40, 30, 60]);
         if (!a) break;
         s.pillar(a.root.position, c, angry ? 2.6 : 1.9);
         s.flash(this.at(a), c, 5);

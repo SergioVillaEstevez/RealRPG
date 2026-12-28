@@ -129,7 +129,8 @@ import { Delve } from './delve';
         0 0 0 3px #05060f,
         0 0 0 5px color-mix(in srgb, var(--c) 60%, #1c1a30);
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       .list {
         grid-template-columns: 1fr 1fr;
         padding: 14px var(--right) calc(16px + env(safe-area-inset-bottom)) var(--left);

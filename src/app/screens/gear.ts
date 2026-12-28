@@ -273,7 +273,8 @@ import { wide } from '../ui/wide';
     .cmp > :nth-child(3n) {
       text-align: right;
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       .page {
         grid-template: minmax(0, 1fr) / minmax(300px, 42%) minmax(0, 1fr);
       }

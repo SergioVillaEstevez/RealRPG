@@ -192,7 +192,8 @@ import { Recipes } from '../ui/recipes';
       padding-bottom: 14px;
       line-height: 1.45;
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       /* Two columns, as in a real diary. */
       .page {
         display: block;

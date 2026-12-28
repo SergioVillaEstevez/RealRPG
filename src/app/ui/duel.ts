@@ -1,6 +1,7 @@
 import { Component, input } from '@angular/core';
 import type { Arena } from '../screens/arena';
 import { spellOf } from '../art/spells';
+import { CueKey } from './cue';
 import { Icon } from './icon';
 import { SkillGlyph } from './skill-glyph';
 
@@ -149,12 +150,12 @@ export class DuelBars {
 /** Around the attack button: jumping, rolling, skills and fixing a foe; and what was won. */
 @Component({
   selector: 'app-duel-pad',
-  imports: [Icon, SkillGlyph],
+  imports: [CueKey, Icon, SkillGlyph],
   template: `
     @let a = of();
     <button class="move jump" (pointerdown)="a.jump()" [class.on]="wings() && a.aloft()">
       <app-icon [name]="wings() && a.aloft() ? 'wing' : 'jump'" [size]="26" />
-      <span>{{ wings() && a.aloft() ? 'Planear' : 'Saltar' }}</span>
+      <span>{{ wings() && a.aloft() ? 'Planear' : 'Saltar' }}</span><app-cue k="jump" />
     </button>
     <button
       class="move dash"
@@ -168,7 +169,7 @@ export class DuelBars {
       [attr.aria-label]="a.mounted() ? 'Galopar' : 'Rodar; si lo mantienes, correr más'"
     >
       <app-icon name="dodge" [size]="26" />
-      <span>{{ a.mounted() ? 'Galope' : 'Rodar' }}</span>
+      <span>{{ a.mounted() ? 'Galope' : 'Rodar' }}</span><app-cue k="dodge" />
     </button>
 
     @if (a.duel(); as d) {
@@ -192,6 +193,7 @@ export class DuelBars {
               a.level() < k.level ? 'Nv ' + k.level : k.mana
             }}</b>
           </span>
+          <app-cue [k]="i ? 'two' : 'one'" />
         </button>
       }
       <button
@@ -208,9 +210,11 @@ export class DuelBars {
             <b class="cost num">{{ d.ult }}%</b>
           }
         </span>
+        <app-cue k="ult" />
       </button>
       <button class="fix" [class.on]="a.brawl()!.locked()" (click)="a.brawl()!.toggle()">
-        <i></i><span>{{ a.brawl()!.locked() ? 'Soltar' : 'Fijar' }}</span>
+        <i></i><span>{{ a.brawl()!.locked() ? 'Soltar' : 'Fijar' }}</span
+        ><app-cue k="lock" />
       </button>
     }
     @if (a.spirit(); as s) {
@@ -229,6 +233,7 @@ export class DuelBars {
             <b class="cost num">{{ secs(a.shape() ? t.left : t.rest) }}</b>
           }
         </span>
+        <app-cue k="form" />
       </button>
     }
     @if (a.haul(); as l) {

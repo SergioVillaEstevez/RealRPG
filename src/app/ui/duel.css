@@ -117,7 +117,8 @@
     transform: translateX(-100%);
   }
 }
-@media (max-height: 520px) and (orientation: landscape) {
+@media (max-height: 520px) and (orientation: landscape),
+  (min-width: 900px) and (orientation: landscape) {
   .fix {
     left: calc(170px + env(safe-area-inset-left));
     bottom: calc(22px + env(safe-area-inset-bottom));
@@ -150,4 +151,10 @@
     top: 46%;
     max-width: 44%;
   }
+}
+
+/* The slanted edge would cut it, so it goes inside. */
+.fix {
+  --cue-at: static;
+  --cue-move: none;
 }

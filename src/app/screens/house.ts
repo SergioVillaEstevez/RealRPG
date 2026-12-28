@@ -219,7 +219,8 @@ import { ItemTile } from '../ui/item-tile';
     .veil.on {
       opacity: 1;
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       header {
         padding: 10px var(--left) 20px;
       }

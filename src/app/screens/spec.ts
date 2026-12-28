@@ -234,7 +234,8 @@ import { Icon } from '../ui/icon';
       left: 8px;
       top: 8px;
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       .page {
         grid-template-columns: 1fr 1fr;
         padding: 12px var(--right) 20px var(--left);

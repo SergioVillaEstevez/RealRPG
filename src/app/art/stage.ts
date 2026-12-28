@@ -153,7 +153,7 @@ export class Stage {
       alpha: !!opts.bare,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, opts.bare ? 2 : 1.75));
+    this.renderer.setPixelRatio(Math.min(this.dots, opts.bare ? 2 : 1.75));
     if (!opts.bare) {
       if (!opts.open) {
         this.scene.background = new Color('#07070f');
@@ -174,9 +174,15 @@ export class Stage {
     this.raf = requestAnimationFrame(this.loop);
   }
 
+  /** Pixels in each point; on computers everything is drawn larger. */
+  private get dots() {
+    const p = this.canvas.parentElement;
+    const k = p?.clientWidth ? p.getBoundingClientRect().width / p.clientWidth : 1;
+    return devicePixelRatio * Math.max(1, k);
+  }
   /** Most pixels for each point of the screen. */
   sharpness(k: number) {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, k));
+    this.renderer.setPixelRatio(Math.min(this.dots, k));
     this.fit();
   }
   private fit() {

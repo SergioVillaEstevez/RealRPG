@@ -137,7 +137,8 @@ import { Icon } from '../ui/icon';
       height: 84px;
       filter: brightness(0) opacity(0.55) drop-shadow(0 0 1px #7fe0ff);
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       .page {
         grid-template-columns: 1fr 1fr;
         padding: 14px var(--right) 20px var(--left);

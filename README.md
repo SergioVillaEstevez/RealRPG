@@ -10,6 +10,7 @@ RPG de acción para móvil que se juega caminando por tu propia ciudad. Hecho co
 - **Campamentos**: tres por región, con guardias y un jefe; al vencerlos se abre su cofre. Se rehacen cada tres horas.
 - **Espíritus**: al vencer a un monstruo se captura su espíritu para transformarse en él un rato, con sus habilidades. Cada punto del árbol alarga la transformación (`src/app/core/forms.ts`).
 - **Jefes**: cambian dos veces durante el combate y aprenden golpes nuevos. Doce únicos en el mundo, seis de ellos colosos.
+- **Teclado y mando**: en ordenador el juego ocupa toda la pantalla y se juega con teclado y ratón. Los mandos (PS5, PS4, Xbox) sirven en el ordenador y en el móvil, también para los menús (`src/app/ui/controls.ts`). La lista de botones está en Opciones.
 - **Desde casa**: mazmorras en 3D de rango E a S, con mapa distinto cada vez, llave, puerta sellada, cofres y jefe. Se lucha allí mismo en tiempo real, igual que en el mundo abierto. Se pueden dejar a medias.
 - **Árbol de habilidades**: tres ramas por rol (`src/app/core/skills.ts`), un punto por nivel y una habilidad activa nueva en cada rama.
 - **Elementos**: fuego, hielo, rayo, veneno, luz y sombra (`src/app/core/elements.ts`). Cada monstruo tiene una debilidad y una resistencia; el herrero cambia el elemento de un arma.

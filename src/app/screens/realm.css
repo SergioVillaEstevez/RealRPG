@@ -242,7 +242,8 @@ header .num {
     font-size: 0.8125rem;
   }
 }
-@media (max-height: 520px) and (orientation: landscape) {
+@media (max-height: 520px) and (orientation: landscape),
+  (min-width: 900px) and (orientation: landscape) {
   .menu > :not(nav) {
     position: absolute;
     inset: 0 0 0 var(--rail);

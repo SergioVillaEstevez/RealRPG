@@ -48,6 +48,8 @@ export const ICONS: Record<string, string> = {
   next: 'M9 4l8 8-8 8',
   tent: 'M12 4L2 20h20zM12 4l-2-2M12 4l2-2M12 11l-4 9M12 11l4 9',
   spirit: 'M12 2c-4 0-7 3-7 8v11l3-3 2 3 2-3 2 3 2-3 3 3V10c0-5-3-8-7-8zM9 9v3M15 9v3',
+  full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  pad: 'M7 7h10c3 0 5 4 5 9 0 3-3 3-5 0H7c-2 3-5 3-5 0 0-5 2-9 5-9zM8 9.500v4M6 11.500h4M16 10h.01M18 13h.01',
   camera: 'M3 8h4l2-3h6l2 3h4v12H3zM12 10a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
   rotate:
     'M8 3h8v18H8zM3 9c-1 4 0 8 3 11M3 9L1.5 12M3 9l3 1.500M21 15c1-4 0-8-3-11M21 15l1.500-3M21 15l-3-1.500',

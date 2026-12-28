@@ -917,7 +917,8 @@ const STAR = [0, 1, 2].map((k) => {
       display: grid;
       place-items: center;
     }
-    @media (max-height: 520px) and (orientation: landscape) {
+    @media (max-height: 520px) and (orientation: landscape),
+      (min-width: 900px) and (orientation: landscape) {
       /* The book lies open: ribbons on its right side and pages with two columns. */
       .room {
         grid-template: minmax(0, 1fr) / minmax(0, 1fr) 96px;

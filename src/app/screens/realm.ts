@@ -89,6 +89,8 @@ import {
 } from '../core/realm';
 import { randomSeed, Rng } from '../core/rng';
 import { chestLoot, randomHunter, rollItem } from '../core/rules';
+import { CueKey } from '../ui/cue';
+import { Cue } from '../ui/controls';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
 import { DuelBars, DuelPad } from '../ui/duel';
@@ -152,7 +154,7 @@ const CHART = 1024;
 /** The virtual world: walking from town to town, hunting, and looking for rifts. */
 @Component({
   selector: 'app-realm',
-  imports: [DuelBars, DuelPad, Gear, Icon, Journal, LootList, Skills, Spirits, Stable],
+  imports: [CueKey, DuelBars, DuelPad, Gear, Icon, Journal, LootList, Skills, Spirits, Stable],
   template: `
     <div class="screen">
       <div
@@ -214,7 +216,7 @@ const CHART = 1024;
       </header>
       <div class="tools">
         <button (click)="show('equipo')" aria-label="Menú: equipo, habilidades, monturas y diario">
-          <app-icon name="menu" />
+          <app-icon name="menu" /><app-cue k="menu" />
         </button>
         <button
           class="mount"
@@ -222,14 +224,15 @@ const CHART = 1024;
           (click)="saddle()"
           [attr.aria-label]="mounted() ? 'Bajar de la montura' : 'Llamar a la montura'"
         >
-          <app-icon name="paw" />
+          <app-icon name="paw" /><app-cue k="mount" />
         </button>
         <button
           (click)="drink()"
           [disabled]="!potions() || hp() >= 1 || (duel()?.potionCd ?? 0) > 0"
           aria-label="Beber poción"
         >
-          <app-icon name="potion" /><b class="num">{{ potions() }}</b>
+          <app-icon name="potion" /><b class="num">{{ potions() }}</b
+          ><app-cue k="potion" />
         </button>
         @if (!duel()) {
           <button
@@ -240,10 +243,16 @@ const CHART = 1024;
               posing() ? 'Volver a la vista normal' : 'Ver a tu personaje de cerca'
             "
           >
-            <app-icon name="camera" />
+            <app-icon name="camera" /><app-cue k="camera" />
           </button>
-          <button class="view" (click)="spin()" aria-label="Girar la pantalla">
-            <app-icon name="rotate" />
+          <button
+            class="view"
+            (click)="spin()"
+            [attr.aria-label]="
+              controls.device() === 'touch' ? 'Girar la pantalla' : 'Pantalla completa'
+            "
+          >
+            <app-icon [name]="controls.device() === 'touch' ? 'rotate' : 'full'" />
           </button>
         }
       </div>
@@ -271,7 +280,8 @@ const CHART = 1024;
       </div>
       @if (act(); as a) {
         <button class="act use" (click)="use(a)">
-          <app-icon [name]="look(a).icon" [size]="34" /><span>{{ look(a).label }}</span>
+          <app-icon [name]="look(a).icon" [size]="34" /><span>{{ look(a).label }}</span
+          ><app-cue k="use" />
         </button>
       } @else {
         <button
@@ -283,7 +293,7 @@ const CHART = 1024;
           (lostpointercapture)="unhold()"
           (keydown.enter)="strike()"
         >
-          <app-icon name="sword" [size]="34" /><span>Atacar</span>
+          <app-icon name="sword" [size]="34" /><span>Atacar</span><app-cue k="hit" />
         </button>
       }
 
@@ -620,6 +630,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     s.beforeDraw = () => this.world.shine(this.dt, this.treading(), this.at);
     this.pose(1);
     s.onFrame = (dt) => this.frame(dt);
+    if (this.controls.device() === 'keys')
+      this.later(1800, () =>
+        this.game.notify('Haz clic para mirar con el ratón. Esc lo suelta', '#8fc9ff'),
+      );
     this.canvas().nativeElement.parentElement!.addEventListener('wheel', this.wheel, {
       passive: false,
     });
@@ -634,6 +648,25 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
   protected override shed() {
     this.wings!.root.removeFromParent();
+  }
+  protected handy() {
+    const a = this.act();
+    if (a) this.use(a);
+    return !!a;
+  }
+  pause() {
+    this.show('equipo');
+  }
+  protected override extra(c: Cue) {
+    if (c === 'mount') this.saddle();
+    if (c === 'map') this.atlas.set(true);
+    if (c === 'camera') this.portrait();
+  }
+  protected override turnView(x: number, y: number) {
+    this.yaw += x;
+    this.pitch = Math.max(-0.05, Math.min(1.1, this.pitch + y));
+    this.idle = 0;
+    this.orbit = null;
   }
   protected forget() {
     this.act.set(null);
@@ -888,8 +921,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       if (Math.abs(Math.sin((this.yaw - this.orbit) / 2)) < 0.01) this.orbit = null;
     }
     if (!this.gaze && l > 0.15) {
-      if (!this.fight.lock) this.yaw -= x * dt * (0.7 + Math.min(1, v / RUN) * 0.45);
-      if (this.idle > 2.5) this.pitch += (0.17 - this.pitch) * Math.min(1, dt * 0.5);
+      const hand = this.controls.device() === 'touch';
+      if (!this.fight.lock && hand) this.yaw -= x * dt * (0.7 + Math.min(1, v / RUN) * 0.45);
+      if (hand && this.idle > 2.5) this.pitch += (0.17 - this.pitch) * Math.min(1, dt * 0.5);
     }
     const foe = !busy && !mount && !b.gliding ? this.rival() : undefined;
     const fixed = !!foe && foe === this.fight.lock;
@@ -1633,7 +1667,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         this.stage.burst(at, wood ? '#ffd9a0' : '#ffffff', 10, 0.8);
         if (!wood) this.stage.flash(at, '#fff2c0', 0.9);
         this.stage.shake = Math.max(this.stage.shake, 0.22);
-        navigator.vibrate?.(18);
+        this.controls.buzz(18);
         if (i < blows - 1) return;
         end();
         this.world.fell(p.key, this.face);
@@ -1690,7 +1724,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const f = this.line();
     if (!f) return;
     const hit = Math.abs(f.at - f.zone) < f.wide / 2 + 1.5;
-    navigator.vibrate?.(hit ? 25 : [20, 40, 20]);
+    this.controls.buzz(hit ? 25 : [20, 40, 20]);
     if (hit && f.hits < 2) {
       this.line.set({
         ...f,
@@ -1799,6 +1833,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.unshape(true);
     this.vitals();
     this.keep();
+    this.leash(true);
     this.stage.paused = true;
     TONE.value.set(1, 1, 1);
     this.menu.set(tab);
@@ -1867,6 +1902,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
 
   /* ---------- controls ---------- */
   protected aim(e: PointerEvent, start = false) {
+    // The mouse has its own way when it is held.
+    if (document.pointerLockElement) return;
     const f = this.fingers;
     if (!start && f.size > 1 && f.has(e.pointerId)) {
       const gap = () => {
@@ -1919,6 +1956,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected async spin() {
     const wide = innerWidth > innerHeight;
     const had = !!document.fullscreenElement;
+    if (this.controls.device() !== 'touch') {
+      if (had) return document.exitFullscreen();
+      return document.documentElement.requestFullscreen?.().catch(() => {});
+    }
     try {
       if (!had) await document.documentElement.requestFullscreen();
       const o = screen.orientation as ScreenOrientation & { lock(to: string): Promise<void> };

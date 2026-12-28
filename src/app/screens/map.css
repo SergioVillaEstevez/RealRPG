@@ -316,7 +316,8 @@ header::after {
   height: 124px;
   clip-path: polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
 }
-@media (max-height: 520px) and (orientation: landscape) {
+@media (max-height: 520px) and (orientation: landscape),
+  (min-width: 900px) and (orientation: landscape) {
   .intro,
   .ambush {
     padding: 12px var(--right) 12px var(--left);
