@@ -132,7 +132,7 @@ export const FRINGE_CUTS: Fringe[] = [
   {
     name: 'Revuelto',
     edge: [-0.98, -0.64, -0.34, -0.06, 0.2, 0.5, 0.98],
-    tip: [0.05, 0.088, 0.05, 0.086, 0.094, 0.056],
+    tip: [0.042, 0.076, 0.042, 0.074, 0.082, 0.048],
     part: 0.015,
     sweep: (a) => 0.1 * Math.exp(-((a / 0.8) ** 2)),
     tooth: 0.062,
@@ -140,7 +140,7 @@ export const FRINGE_CUTS: Fringe[] = [
   {
     name: 'Cortina',
     edge: [-0.98, -0.66, -0.33, 0, 0.33, 0.66, 0.98],
-    tip: [0.0, 0.026, 0.058, 0.058, 0.026, 0.0],
+    tip: [0.0, 0.026, 0.05, 0.05, 0.026, 0.0],
     part: 0,
     sweep: (a) => Math.sign(a || 1) * 0.34 * Math.exp(-((a / 0.62) ** 2)),
     tooth: 0.06,
@@ -149,7 +149,7 @@ export const FRINGE_CUTS: Fringe[] = [
   {
     name: 'De lado',
     edge: [-0.98, -0.62, -0.28, 0.06, 0.38, 0.66, 0.98],
-    tip: [0.012, 0.05, 0.074, 0.09, 0.076, 0.02],
+    tip: [0.012, 0.042, 0.066, 0.078, 0.068, 0.02],
     part: 0.045,
     sweep: (a) => (a > 0.38 ? 0.06 : -0.24 * Math.exp(-(((a - 0.1) / 0.62) ** 2))),
     tooth: 0.055,
@@ -158,7 +158,7 @@ export const FRINGE_CUTS: Fringe[] = [
   {
     name: 'Recto',
     edge: [-0.98, -0.7, -0.42, -0.14, 0.14, 0.42, 0.7, 0.98],
-    tip: [0.075, 0.09, 0.086, 0.09, 0.086, 0.09, 0.075],
+    tip: [0.067, 0.078, 0.074, 0.078, 0.074, 0.078, 0.067],
     part: 0,
     sweep: () => 0,
     tooth: 0.018,
@@ -166,7 +166,7 @@ export const FRINGE_CUTS: Fringe[] = [
   {
     name: 'Sobre un ojo',
     edge: [-0.98, -0.66, -0.36, -0.08, 0.2, 0.52, 0.98],
-    tip: [-0.01, 0.026, 0.04, 0.078, 0.1, 0.05],
+    tip: [-0.01, 0.026, 0.032, 0.07, 0.088, 0.042],
     part: 0.05,
     sweep: (a) => (a > 0.52 ? 0.05 : -0.18 * Math.exp(-(((a - 0.1) / 0.7) ** 2))),
     tooth: 0.066,
@@ -175,7 +175,7 @@ export const FRINGE_CUTS: Fringe[] = [
   {
     name: 'Corto',
     edge: [-0.98, -0.66, -0.36, -0.08, 0.2, 0.52, 0.98],
-    tip: [0.088, 0.102, 0.086, 0.106, 0.09, 0.096],
+    tip: [0.076, 0.09, 0.074, 0.094, 0.078, 0.084],
     part: 0.03,
     sweep: (a) => 0.16 * Math.exp(-((a / 0.8) ** 2)),
     tooth: 0.044,
@@ -187,7 +187,7 @@ const R = [0.105, 0.112, 0.118];
 /** Length of hair from the crown to the widest point of the head. */
 const DOME = 0.19;
 /** Lengths between which a parting opens: from the hairline, not from the crown. */
-const PARTING: [number, number] = [0.155, 0.255];
+const PARTING: [number, number] = [0.18, 0.27];
 const ss = (a: number, b: number, v: number) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -304,7 +304,7 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
   const scalp = (u: number) => {
     const a = Math.abs(u);
     // Combed back it shows whole: a peak in the middle and higher at the temples.
-    const front = cut.flow === 'back' ? 0.172 - 0.014 * temple(u) : 0.172;
+    const front = cut.flow === 'back' ? 0.198 - 0.01 * temple(u) : 0.198;
     return (
       front +
       (0.255 - front) * ss(0.62, 1.15, a) -
@@ -329,8 +329,9 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
         }
         const y = C.y - (s - DOME);
         const hug = 1 - (0.15 - y) * 0.75;
+        const x = d.x * (R[0] + 0.004) * hug;
         const z = C.z + d.z * (R[2] + 0.0065) * hug - (0.15 - y) * 0.1;
-        return [d.x * (R[0] + 0.004) * hug, y, z];
+        return [x, y, d.z > 0.3 ? Math.max(z, face(x, y) + 0.002) : z];
       },
       30,
       10,
@@ -470,10 +471,10 @@ export function buildHair(rig: Rig, hero: Hero, face: (x: number, y: number) => 
     );
   } else if (cut.flow === 'back') {
     // Combed over the top: clumps run side by side from the forehead to the nape.
-    const top = 1.47;
+    const top = 1.63;
     const back: Surface = (u, s, off) => {
       const o = off + vol * Math.exp(-(((s - 0.085) / 0.06) ** 2)) * Math.cos(u);
-      const psi = top - 0.12 * temple(u) - s / 0.114;
+      const psi = top - 0.09 * temple(u) - s / 0.114;
       const p = Math.max(psi, -1.45);
       const pt = onHead(
         new Vector3(Math.sin(u), Math.cos(u) * Math.cos(p), Math.cos(u) * Math.sin(p)),
