@@ -235,6 +235,66 @@ header .num {
 .menu nav .shut {
   color: #ffb0bf;
 }
+/* Breath: only there while it is being used. */
+.breath {
+  height: 5px;
+  width: 62%;
+  margin-top: -4px;
+  background: #05060f;
+  outline: 1px solid rgba(255, 224, 150, 0.45);
+  transform: skewX(-24deg);
+  transition: opacity 0.4s;
+}
+.breath i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff9f2e, #ffe07a);
+  transform-origin: left;
+  transition: transform 0.1s linear;
+}
+.breath.full {
+  opacity: 0;
+}
+.breath.spent i {
+  background: #ff4f6d;
+}
+.move {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1px;
+  border-radius: 50%;
+  font: 600 0.75rem/1 var(--head);
+  color: #eaf2ff;
+  background:
+    radial-gradient(60% 34% at 50% 14%, rgba(255, 255, 255, 0.34), transparent),
+    linear-gradient(180deg, #3a4a92, #161c42);
+  box-shadow:
+    0 0 0 3px #05060f,
+    0 0 0 5px rgba(127, 180, 255, 0.55);
+  touch-action: none;
+}
+.move:active {
+  transform: scale(0.92);
+}
+.move:disabled {
+  opacity: 0.55;
+}
+.move.on {
+  color: #251602;
+  background: linear-gradient(180deg, #ffe08a, #e0940f);
+}
+.move.jump {
+  right: 30px;
+  bottom: calc(172px + env(safe-area-inset-bottom));
+}
+.move.dash {
+  right: 134px;
+  bottom: calc(118px + env(safe-area-inset-bottom));
+}
 @media (max-height: 700px) {
   .goal.small {
     font-size: 0.8125rem;

@@ -1,0 +1,193 @@
+import { At, EDGE, heightAt, WATER, wander } from './realm';
+
+/** Metres per second. */
+export const WALK = 2.9;
+export const RUN = 6.4;
+export const SPRINT = 9.4;
+const GLIDE = 8.2;
+const ROLL = 10.5;
+const GRAVITY = 21;
+export const JUMP = 7.6;
+/** Seconds that a roll lasts. */
+export const ROLLING = 0.46;
+/** Above this, trees and walls are left below. */
+const CLEAR = 6;
+/** What each effort takes from a hundred, per second or at once. */
+const COST = { sprint: 13, glide: 5, roll: 16, jump: 5 };
+
+export interface Wish {
+  /** Direction in the world, up to a length of one. */
+  x: number;
+  z: number;
+  sprint: boolean;
+  /** How much faster the mount is; zero on foot. */
+  mount: number;
+}
+export type Feat = 'salta' | 'aterriza' | 'golpe' | 'rueda' | 'planea' | 'frena';
+
+/** The body of the hunter: runs, jumps, rolls and glides. Knows nothing of screens. */
+export class Body {
+  y: number;
+  vx = 0;
+  vz = 0;
+  vy = 0;
+  stamina = 100;
+  /** Out of breath until it recovers a little. */
+  spent = false;
+  gliding = false;
+  /** Seconds left of the roll. */
+  roll = 0;
+  aloft = false;
+  sprinting = false;
+  /** What has just happened, for the screen to show it. */
+  feats: Feat[] = [];
+  private rest = 0;
+  private fast = 0;
+  private wish: Wish = { x: 0, z: 0, sprint: false, mount: 0 };
+
+  constructor(public at: At) {
+    this.y = heightAt(at.x, at.z);
+  }
+  get speed() {
+    return Math.hypot(this.vx, this.vz);
+  }
+  /** Metres between the feet and the ground. */
+  get high() {
+    return this.y - heightAt(this.at.x, this.at.z);
+  }
+  /** Somewhere else, at once. */
+  place(at: At, up = 0) {
+    this.at = { ...at };
+    this.y = heightAt(at.x, at.z) + up;
+    this.vx = this.vz = this.vy = this.roll = 0;
+    this.aloft = up > 0.1;
+    this.gliding = false;
+  }
+  private pay(n: number) {
+    this.stamina = Math.max(0, this.stamina - n);
+    this.rest = 0.7;
+    if (!this.stamina) this.spent = true;
+  }
+  /** Jumps from the ground; in the air, opens or folds the wings. */
+  jump(): boolean {
+    if (this.roll > 0) return false;
+    if (this.aloft) {
+      if (this.wish.mount) return false;
+      if (this.gliding) this.gliding = false;
+      else if (this.high > 0.9 && !this.spent) {
+        this.gliding = true;
+        this.vy = Math.max(this.vy, 0.6);
+        this.feats.push('planea');
+      } else return false;
+      return true;
+    }
+    this.vy = this.wish.mount ? JUMP * 1.15 : JUMP;
+    this.aloft = true;
+    this.pay(COST.jump);
+    this.feats.push('salta');
+    return true;
+  }
+  /** Rolls where it is going, or where it faces. */
+  dive(face: number): boolean {
+    if (this.aloft || this.roll > 0 || this.spent || this.wish.mount) return false;
+    const { x, z } = this.wish;
+    const l = Math.hypot(x, z);
+    const [dx, dz] = l > 0.15 ? [x / l, z / l] : [Math.sin(face), Math.cos(face)];
+    [this.vx, this.vz] = [dx * ROLL, dz * ROLL];
+    this.roll = ROLLING;
+    this.pay(COST.roll);
+    this.feats.push('rueda');
+    return true;
+  }
+  step(dt: number, wish: Wish) {
+    this.wish = wish;
+    const l = Math.min(1, Math.hypot(wish.x, wish.z));
+    const go = l > 0.15;
+    this.sprinting = go && wish.sprint && !this.spent && !this.aloft && this.roll <= 0;
+    if (this.sprinting) this.pay(COST.sprint * dt * (wish.mount ? 0.6 : 1));
+    // The stick halfway is a walk; the rest of its way, a run.
+    let top = this.sprinting ? SPRINT : l < 0.62 ? WALK * (0.55 + l * 0.73) : RUN;
+    if (wish.mount) top = (this.sprinting ? 1.3 : l < 0.62 ? 0.5 : 1) * RUN * wish.mount;
+    if (this.gliding) top = GLIDE;
+    const was = this.speed;
+    if (this.roll > 0) {
+      this.roll -= dt;
+      const k = Math.max(0, this.roll) / ROLLING;
+      const v = go ? Math.max(top, ROLL * (0.45 + k * 0.6)) : ROLL * k;
+      const n = v / (was || 1);
+      [this.vx, this.vz] = [this.vx * n, this.vz * n];
+    } else {
+      const d = Math.hypot(wish.x, wish.z) || 1;
+      const [tx, tz] = go ? [(wish.x / d) * top, (wish.z / d) * top] : [0, 0];
+      // On its feet it answers at once; in the air, it hardly turns.
+      const grip = this.gliding ? 1.8 : this.aloft ? 2.2 : go ? 9 : 11;
+      const k = 1 - Math.exp(-dt * grip);
+      if (!this.gliding || go) {
+        this.vx += (tx - this.vx) * k;
+        this.vz += (tz - this.vz) * k;
+      } else {
+        // With no hand on the stick, the wings keep their way.
+        const n = 1 + (GLIDE * 0.55 - was) * Math.min(1, dt) * 0.2;
+        if (was > 0.1) [this.vx, this.vz] = [this.vx * n, this.vz * n];
+      }
+    }
+    if (this.speed > RUN * 1.15) this.fast = 0.25;
+    else this.fast -= dt;
+    if (!go && this.fast > 0 && !this.aloft && this.roll <= 0 && was > 3) {
+      this.fast = 0;
+      this.feats.push('frena');
+    }
+    const [dx, dz] = [this.vx * dt, this.vz * dt];
+    const up = this.high;
+    const over = heightAt(this.at.x, this.at.z) < WATER - 0.4;
+    if (this.aloft && (up > CLEAR || over)) {
+      const [x, z] = [this.at.x + dx, this.at.z + dz];
+      const far = Math.max(1, Math.hypot(x, z) / EDGE);
+      this.at = { x: x / far, z: z / far };
+    } else if (Math.hypot(dx, dz) > 1e-5 || !this.aloft)
+      this.at = wander(this.at, dx, dz, wish.mount ? 0.45 : 0.32);
+
+    const floor = heightAt(this.at.x, this.at.z);
+    if (this.aloft) {
+      this.vy -= GRAVITY * dt;
+      if (this.gliding) {
+        this.vy = Math.max(this.vy, -1.75);
+        this.pay(COST.glide * dt);
+        if (this.spent) this.gliding = false;
+      }
+      this.y += this.vy * dt;
+      if (floor < WATER - 0.4) {
+        // Never into deep water: it skims the surface until there is land.
+        const low = WATER + 0.7;
+        if (this.y < low) {
+          this.y = low;
+          this.vy = 0;
+          this.gliding = !this.wish.mount;
+          if (this.speed < 3) {
+            const d = this.speed || 1;
+            const [ux, uz] = this.speed > 0.2 ? [this.vx / d, this.vz / d] : this.shore();
+            [this.vx, this.vz] = [ux * 3, uz * 3];
+          }
+        }
+      } else if (this.y <= floor) {
+        this.feats.push(this.vy < -11 ? 'golpe' : 'aterriza');
+        this.y = floor;
+        this.vy = 0;
+        this.aloft = this.gliding = false;
+      }
+    } else this.y = floor;
+
+    this.rest -= dt;
+    if (this.rest <= 0 && !this.aloft) this.stamina = Math.min(100, this.stamina + 28 * dt);
+    if (this.stamina > 25) this.spent = false;
+  }
+  /** Way to the nearest land. */
+  private shore(): [number, number] {
+    for (let d = 2; d < 60; d += 2)
+      for (let i = 0; i < 12; i++) {
+        const [x, z] = [Math.sin(i * 0.5236), Math.cos(i * 0.5236)];
+        if (heightAt(this.at.x + x * d, this.at.z + z * d) > WATER) return [x, z];
+      }
+    return [0, 1];
+  }
+}

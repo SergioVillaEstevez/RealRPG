@@ -9,19 +9,24 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
-import { Mesh, Sprite, Vector3 } from 'three';
+import { Color, IcosahedronGeometry, Mesh, MeshBasicMaterial, Sprite, Vector3 } from 'three';
 import { Actor, turn } from '../art/actor';
 import { alarm, buildChest, shadow } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { Rig } from '../art/kit';
 import { bound, buildMount } from '../art/bound';
 import { TONE } from '../art/kit';
+import { LANDS } from '../art/lands';
+import { FEET } from '../art/meadow';
+import { level, Pulse, QUALITY } from '../art/quality';
+import { casts } from '../art/shade';
 import { buildMonster } from '../art/monsters';
 import { chartOf, label, RealmWorld, SYMBOLS } from '../art/realm-world';
 import { debris } from '../art/spells';
 import { Stage } from '../art/stage';
-import { buildTool, edgeTrail, Tool } from '../art/tools';
+import { buildTool, buildWings, edgeTrail, Tool, Wings } from '../art/tools';
 import { CLASSES, RAID_LEVEL, RANK_COLORS, RANKS } from '../core/data';
+import { Body, RUN, SPRINT, WALK } from '../core/motion';
 import { canEnter, DUNGEONS } from '../core/dungeon';
 import { GameService } from '../core/game.service';
 import { felled, gathered, MATS } from '../core/craft';
@@ -55,6 +60,7 @@ import {
   Prop,
   propsNear,
   regionAt,
+  roadGap,
   REGROW,
   REGIONS,
   Rift,
@@ -73,6 +79,7 @@ import {
   TOWNS,
   townAt,
   UNIQUES,
+  WATER,
   wander,
 } from '../core/realm';
 import { randomSeed, Rng } from '../core/rng';
@@ -84,7 +91,6 @@ import { Journal } from './journal';
 import { Skills } from './skills';
 import { Stable } from './stable';
 
-const SPEED = 6.2;
 /** Metres at which monsters are built, and at which they are forgotten. */
 const NEAR = 40;
 const FAR = 62;
@@ -123,6 +129,14 @@ type Act =
   | { kind: 'hablar'; who: Person }
   | { kind: 'cristal' };
 
+const PUFF = new IcosahedronGeometry(1, 1);
+const ZOOM = 'realrpg.zoom';
+function zoomKept(): number {
+  const z = Number(localStorage.getItem(ZOOM));
+  return z >= 0.6 && z <= 1.8 ? z : 1;
+}
+const keepZoom = (z: number) => localStorage.setItem(ZOOM, z.toFixed(2));
+
 let chart: HTMLCanvasElement | undefined;
 const CHART = 768;
 
@@ -136,8 +150,8 @@ const CHART = 768;
         class="scene"
         (pointerdown)="aim($event, true)"
         (pointermove)="aim($event)"
-        (pointerup)="gaze = null"
-        (pointercancel)="gaze = null"
+        (pointerup)="drop($event)"
+        (pointercancel)="drop($event)"
       >
         <canvas #c></canvas>
       </div>
@@ -151,6 +165,9 @@ const CHART = 768;
           <div class="row life">
             <div class="bar hp grow"><i [style.transform]="'scaleX(' + hp() + ')'"></i></div>
             <span class="num small">{{ life() }}</span>
+          </div>
+          <div class="breath" [class.full]="breath() >= 1" [class.spent]="winded()">
+            <i [style.transform]="'scaleX(' + breath() + ')'"></i>
           </div>
           <p class="goal small">
             <app-icon [name]="sky().icon" [size]="18" /><span>{{ sky().text }}</span>
@@ -231,6 +248,24 @@ const CHART = 768;
           <app-icon name="sword" [size]="34" /><span>Atacar</span>
         </button>
       }
+
+      <button class="move jump" (pointerdown)="jump()" [class.on]="aloft()">
+        <app-icon [name]="aloft() ? 'wing' : 'jump'" [size]="26" />
+        <span>{{ aloft() ? 'Planear' : 'Saltar' }}</span>
+      </button>
+      <button
+        class="move dash"
+        [class.on]="running()"
+        [disabled]="winded()"
+        (pointerdown)="dodge(true)"
+        (pointerup)="dodge(false)"
+        (pointercancel)="dodge(false)"
+        (pointerleave)="dodge(false)"
+        [attr.aria-label]="mounted() ? 'Galopar' : 'Rodar; si lo mantienes, correr más'"
+      >
+        <app-icon name="dodge" [size]="26" />
+        <span>{{ mounted() ? 'Galope' : 'Rodar' }}</span>
+      </button>
 
       @if (talk(); as t) {
         <div class="talk win" role="dialog" [attr.aria-label]="t.who.name" (click)="listen()">
@@ -501,12 +536,36 @@ export class Realm implements AfterViewInit, OnDestroy {
   private fishing = 0;
   private dark = isNight(Date.now());
   private marks: { s: Sprite; t: number }[] = [];
-  protected at: At = { x: this.game.realm().x, z: this.game.realm().z };
+  private readonly body = new Body({ x: this.game.realm().x, z: this.game.realm().z });
+  protected get at(): At {
+    return this.body.at;
+  }
+  protected set at(p: At) {
+    this.body.place(p);
+  }
   private face = this.game.realm().face;
   /** Where the camera looks from. */
   private yaw = this.face + Math.PI;
   private pitch = 0.2;
   protected gaze: { x: number; y: number; id: number } | null = null;
+  /** Fingers on the view: two of them bring the camera near or far. */
+  private readonly fingers = new Map<number, { x: number; y: number }>();
+  private zoom = zoomKept();
+  /** Seconds since the view was last moved by hand. */
+  private idle = 9;
+  private dash = false;
+  /** Smoothed distance and width of the view. */
+  private lens = { far: 6, fov: 48 };
+  private wings?: Wings;
+  private readonly blobs = new WeakMap<Actor, Mesh>();
+  private readonly pulse = new Pulse();
+  private beatAt = 0;
+  private dt = 0.016;
+  private steps = 0;
+  protected readonly breath = signal(1);
+  protected readonly winded = signal(false);
+  protected readonly aloft = signal(false);
+  protected readonly running = signal(false);
   private stick: { x: number; y: number } | null = null;
   private readonly keys = new Set<string>();
   private spot = '';
@@ -524,12 +583,17 @@ export class Realm implements AfterViewInit, OnDestroy {
     s.camera.fov = 48;
     this.world = new RealmWorld(s, this.at);
     this.hero = buildHunter(save.hero, save.equip);
-    this.hero.root.add(shadow(1.5));
+    this.settle(this.hero, 1.5);
     s.scene.add(this.hero.root);
     this.edge();
     chart ??= chartOf(CHART);
+    this.wings = buildWings(save.hero.look.aura);
+    s.beforeDraw = () => this.world.shine(this.dt, this.treading(), this.at);
     this.pose(1);
     s.onFrame = (dt) => this.frame(dt);
+    this.canvas().nativeElement.parentElement!.addEventListener('wheel', this.wheel, {
+      passive: false,
+    });
     addEventListener('keydown', this.key);
     addEventListener('keyup', this.key);
     addEventListener('pagehide', this.keep);
@@ -549,7 +613,33 @@ export class Realm implements AfterViewInit, OnDestroy {
       this.atlas()
     );
   }
+  /** Ties a figure to the ground: a dark spot below and, if the phone can, its own shadow. */
+  private settle(a: Actor, size: number) {
+    const spot = shadow(size);
+    a.root.add(spot);
+    this.blobs.set(a, spot);
+    casts(a.root, a.rig.skin.ink);
+    a.rig.skin.u.uShade.value = Math.max(2.3, a.height * 1.35);
+    if (QUALITY[level()].shadow) (spot.material as MeshBasicMaterial).opacity = 0.5;
+  }
+  /** Whose feet bend the grass: the hunter and those closest. */
+  private treading(): [number, number, number, number][] {
+    const { x, z } = this.at;
+    const near = [
+      ...this.pack.filter((p) => p.a?.root.visible),
+      ...[...this.beasts.values()].filter((b) => b.actors.length && this.gap(b) < 18),
+    ].sort((a, b) => this.gap(a) - this.gap(b));
+    return [
+      [x, z, this.mounted() ? 1.5 : 1, Math.max(0, 1 - this.body.high * 1.4)],
+      ...near.slice(0, FEET - 1).map((p) => [p.x, p.z, 1, 1] as [number, number, number, number]),
+    ];
+  }
   private frame(dt: number) {
+    this.dt = dt;
+    const now = performance.now();
+    // The first seconds, while everything is being built, do not count.
+    if (this.frames > 150 && this.pulse.beat(now - this.beatAt)) this.world.tune();
+    this.beatAt = now;
     if (this.frames++ === 3) this.veil.set(false);
     const busy = this.busy();
     this.walk(dt, busy);
@@ -606,9 +696,14 @@ export class Realm implements AfterViewInit, OnDestroy {
   private pose(k: number) {
     const s = this.stage;
     const { x, z } = this.at;
-    const y = heightAt(x, z);
+    const { y, speed } = this.body;
     this.hero.root.position.set(x, y, z);
     this.hero.root.rotation.y = this.face;
+    // The spot stays on the ground when the feet leave it.
+    const high = this.body.high;
+    const spot = this.blobs.get(this.hero);
+    spot?.position.setY(0.015 - high);
+    spot?.scale.setScalar(1 / (1 + high * 0.25));
     if (this.mount && this.mounted()) {
       const [up, on] = mountOf(this.game.save()!).seat;
       this.mount.a.root.position.set(x, y, z);
@@ -620,11 +715,27 @@ export class Realm implements AfterViewInit, OnDestroy {
       );
     }
     if (this.flight) return this.fly(k);
-    const most = 7.6 + (this.mounted() ? 2 : 0) + Math.max(0, 0.62 - s.camera.aspect) * 6;
+    const { sprinting, gliding } = this.body;
+    const riding = this.mounted();
+    // Close and low when walking; it opens up with speed and in the air.
+    const pace = Math.min(1, Math.max(0, (speed - WALK) / (SPRINT - WALK)));
+    const foe = riding || gliding ? undefined : this.rival();
+    const want =
+      (5.1 + pace * 2 + (riding ? 2.6 : 0) + (gliding ? 2.2 : 0) + (foe ? 0.9 : 0)) * this.zoom +
+      Math.max(0, 0.62 - s.camera.aspect) * 6;
+    const slow = 1 - Math.exp(-this.dt * 2.6);
+    this.lens.far += (want - this.lens.far) * (k === 1 ? 1 : slow);
+    const fov = 47 + pace * 5 + (sprinting ? 4 : 0) + (gliding ? 5 : 0);
+    if (Math.abs(fov - this.lens.fov) > 0.05 || k === 1) {
+      this.lens.fov += (fov - this.lens.fov) * (k === 1 ? 1 : slow);
+      s.camera.fov = this.lens.fov;
+      s.camera.updateProjectionMatrix();
+    }
+    const most = this.lens.far;
     const spotAt = (pitch: number, d: number) =>
       new Vector3(
         x + Math.sin(this.yaw) * Math.cos(pitch) * d,
-        y + 1.6 + Math.sin(pitch) * d,
+        y + 1.45 + Math.sin(pitch) * d,
         z + Math.cos(this.yaw) * Math.cos(pitch) * d,
       );
     // How far back it can go before a house or a wall gets between.
@@ -636,15 +747,25 @@ export class Realm implements AfterViewInit, OnDestroy {
     let pitch = this.pitch;
     let far = room(pitch);
     // With little room it looks from higher up.
-    for (let p = pitch + 0.1; far < 4.8 && p < 1.45; p += 0.1) {
+    for (let p = pitch + 0.1; far < Math.min(4.2, most) && p < 1.45; p += 0.1) {
       const d = room(p);
       if (d > far + 0.3) [far, pitch] = [d, p];
     }
     if (far < 1.5) [far, pitch] = [6, 1];
     const c = spotAt(pitch, far);
-    c.y = Math.max(c.y, heightAt(c.x, c.z) + 0.7);
+    c.y = Math.max(c.y, heightAt(c.x, c.z) + 0.6);
     s.camera.position.lerp(c, k);
-    s.look.lerp(new Vector3(x, y + (this.mounted() ? 2.6 : 1.95), z), Math.min(1, k * 1.3));
+    const look = new Vector3(x, y + (riding ? 2.1 : 1.35), z);
+    // Looks a little ahead of the way, or between the hunter and the foe.
+    if (foe) look.lerp(new Vector3(foe.x, heightAt(foe.x, foe.z) + 1.3, foe.z), 0.3);
+    else look.add(new Vector3(this.body.vx, 0, this.body.vz).multiplyScalar(0.1));
+    s.look.lerp(look, Math.min(1, k * 1.3));
+  }
+  /** The monster at hand that is after us, or that we are facing. */
+  private rival(): Beast | undefined {
+    return [...this.beasts.values()]
+      .filter((b) => b.actors.length && this.gap(b) < (b.state === 'caza' ? 11 : 5.5))
+      .sort((a, b) => this.gap(a) - this.gap(b))[0];
   }
   /** A turn around the land from the top of a tower. */
   private fly(k: number) {
@@ -698,24 +819,144 @@ export class Realm implements AfterViewInit, OnDestroy {
     const on = (...k: string[]) => (k.some((c) => this.keys.has(c)) ? 1 : 0);
     x += on('d', 'arrowright') - on('a', 'arrowleft');
     y += on('s', 'arrowdown') - on('w', 'arrowup');
-    const l = Math.hypot(x, y);
-    const go = !busy && l > 0.15;
-    if (this.flight && (this.flight.t += dt) > 5.5) this.flight = null;
+    const b = this.body;
+    if (this.flight && (this.flight.t += dt) > 5.5) this.leave(this.flight.site);
     const mount = this.mounted() ? this.mount : undefined;
-    if (go) {
-      const pace = mount ? mountOf(this.game.save()!).speed : 1;
-      const v = (Math.min(1, l) * SPEED * pace * dt) / l;
-      const [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)];
-      const [dx, dz] = [(x * c + y * s) * v, (y * c - x * s) * v];
-      this.at = wander(this.at, dx, dz, mount ? 0.45 : 0.32);
-      this.face = turn(this.face, Math.atan2(dx, dz), dt * 12);
-      // The camera drifts behind when walking to a side, so one thumb is enough.
-      if (!this.gaze) this.yaw -= (x / l) * dt * 0.75;
+    const l = busy ? 0 : Math.hypot(x, y);
+    const [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)];
+    const n = Math.max(1, l);
+    const keys = this.keys.size > 0;
+    b.step(dt, {
+      x: l ? (x * c + y * s) / n : 0,
+      z: l ? (y * c - x * s) / n : 0,
+      sprint: this.dash || on('shift') > 0 || (!keys && l > 1.3),
+      mount: mount ? mountOf(this.game.save()!).speed : 0,
+    });
+    const v = b.speed;
+    const before = this.face;
+    if (v > 0.4 && !this.caught)
+      this.face = turn(this.face, Math.atan2(b.vx, b.vz), dt * (b.gliding ? 3 : 11));
+    // The camera drifts behind when walking to a side, so one thumb is enough.
+    this.idle += this.gaze ? -this.idle : dt;
+    if (!this.gaze && l > 0.15) {
+      this.yaw -= (x / n) * dt * (0.7 + Math.min(1, v / RUN) * 0.45);
+      if (this.idle > 2.5) this.pitch += (0.17 - this.pitch) * Math.min(1, dt * 0.5);
     }
-    this.hero.walking += ((go ? 1 : 0) - this.hero.walking) * Math.min(1, dt * 10);
+    const foe = !busy && this.idle > 1.2 && !mount && !b.gliding ? this.rival() : undefined;
+    if (foe?.state === 'caza') {
+      const to = Math.atan2(this.at.x - foe.x, this.at.z - foe.z);
+      this.yaw = turn(this.yaw, to, dt * 1.7);
+    }
+
+    const h = this.hero;
+    const k = Math.min(1, dt * 10);
+    h.walking += (Math.min(1, v / 1.4) - h.walking) * k;
+    const run = Math.max(0, Math.min(1, (v - WALK) / (RUN - WALK)));
+    const fast = Math.max(0, Math.min(1, (v - RUN) / (SPRINT - RUN)));
+    h.gait ??= { phase: 0, run: 0 };
+    h.gait.run += (run + fast - h.gait.run) * k;
+    const old = h.gait.phase;
+    // One turn is two steps; their length grows with speed, so that feet do not skate.
+    h.gait.phase += (v * dt * Math.PI * 2) / (1.45 + run * 1.45 + fast * 0.7);
+    const spin = Math.atan2(Math.sin(this.face - before), Math.cos(this.face - before)) / dt;
+    const lean = Math.max(-0.3, Math.min(0.3, -spin * v * 0.014));
+    h.lean += (lean - h.lean) * Math.min(1, dt * 7);
+    h.air = !b.aloft ? null : b.gliding ? 'planea' : b.vy > 0 ? 'sube' : 'baja';
+    this.trace(dt, Math.floor(old / Math.PI) !== Math.floor(h.gait.phase / Math.PI));
     if (!mount) return;
-    mount.a.walking = this.hero.walking;
+    mount.a.walking = h.walking;
+    mount.a.pace = 0.75 + (v / RUN) * 0.35;
     mount.a.update(dt);
+  }
+  /** Wings, dust and grass that the hunter raises. */
+  private trace(dt: number, step: boolean) {
+    const b = this.body;
+    const w = this.wings!;
+    if (w.root.parent !== this.hero.rig.bones['torso']) this.hero.rig.bones['torso'].add(w.root);
+    w.update(dt, b.gliding);
+    const at = new Vector3(this.at.x, b.y + 0.12, this.at.z);
+    const wet = heightAt(this.at.x, this.at.z) < WATER + 0.05;
+    const dust = wet ? '#d9f4ff' : LANDS[this.region()].path;
+    // In the grass there is no dust to raise.
+    const bare = wet || roadGap(this.at.x, this.at.z) < 2.6;
+    if (step && bare && !b.aloft && b.speed > RUN * 0.8) {
+      this.steps++;
+      if (b.speed > RUN * 1.1 || this.steps % 2) this.puff(at, dust, b.sprinting ? 0.55 : 0.32);
+    }
+    for (const f of b.feats) {
+      const ring = (n: number, size: number) => {
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * 6.28;
+          this.puff(
+            at.clone().add(new Vector3(Math.sin(a) * 0.35, 0, Math.cos(a) * 0.35)),
+            dust,
+            size,
+            a,
+          );
+        }
+      };
+      if (this.mounted() && f !== 'aterriza' && f !== 'golpe') continue;
+      if (f === 'salta') {
+        this.hero.play('leap');
+        ring(4, 0.35);
+      } else if (f === 'rueda') {
+        this.hero.play('roll');
+        ring(5, 0.45);
+      } else if (f === 'frena') {
+        this.hero.play('skid');
+        ring(4, 0.5);
+      } else if (f === 'planea') {
+        this.hero.free();
+        this.stage.burst(at, this.game.save()!.hero.look.aura, 18, 0.9);
+      } else {
+        const hard = f === 'golpe';
+        if (!this.mounted() && (hard || b.speed < RUN * 0.6)) this.hero.play('land');
+        ring(hard ? 9 : 4, hard ? 0.75 : 0.35);
+        if (hard) {
+          this.stage.shake = Math.max(this.stage.shake, 0.4);
+          navigator.vibrate?.(25);
+        }
+      }
+    }
+    b.feats.length = 0;
+  }
+  /** A round cloud of dust that opens and fades. */
+  private puff(at: Vector3, color: string, size: number, way?: number) {
+    const m = new Mesh(
+      PUFF,
+      new MeshBasicMaterial({ color, transparent: true, opacity: 0.34, depthWrite: false }),
+    );
+    m.material.color.lerp(new Color('#ffffff'), 0.45).multiply(TONE.value);
+    m.position.copy(at);
+    const a = way ?? Math.random() * 6.28;
+    const v = way === undefined ? 0.35 : 1.7;
+    const s = size * (0.5 + Math.random() * 0.3);
+    this.stage.spawn(m, 0.5, (k, dt) => {
+      m.position.x += Math.sin(a) * v * dt * (1 - k);
+      m.position.z += Math.cos(a) * v * dt * (1 - k);
+      m.position.y += dt * 0.5;
+      m.scale.setScalar(s * (0.35 + (1 - (1 - k) ** 2) * 0.55));
+      m.material.opacity = 0.34 * (1 - k * k);
+    });
+  }
+  /** From the top of a tower one comes down on the wings. */
+  private leave(s: Site) {
+    this.flight = null;
+    this.face = s.face;
+    this.yaw = s.face + Math.PI;
+    this.body.place({ x: s.x + Math.sin(s.face) * 3.6, z: s.z + Math.cos(s.face) * 3.6 }, 13.5);
+    [this.body.vx, this.body.vz] = [Math.sin(s.face) * 6, Math.cos(s.face) * 6];
+    this.body.jump();
+    this.game.notify('Planeas: dirige con el mando', '#7fd4ff');
+  }
+  protected jump() {
+    if (this.busy()) return;
+    this.body.jump();
+  }
+  /** A tap rolls; holding it, one keeps on sprinting. */
+  protected dodge(down: boolean) {
+    this.dash = down && !this.busy();
+    if (this.dash && !this.mounted()) this.body.dive(this.face);
   }
   /** The group trots behind, each in its place. */
   private follow(dt: number) {
@@ -826,6 +1067,8 @@ export class Realm implements AfterViewInit, OnDestroy {
       const y = heightAt(c.x, c.z);
       rig.root.position.set(c.x, y, c.z);
       rig.root.rotation.y = c.seed % 6;
+      casts(rig.root, rig.skin.ink);
+      rig.skin.u.uShade.value = 0.6;
       const halo = this.world.halo('#ffd98a', 2.6);
       halo.position.set(c.x, y + 0.12, c.z);
       this.stage.scene.add(rig.root, halo);
@@ -903,7 +1146,7 @@ export class Realm implements AfterViewInit, OnDestroy {
     if (pal) {
       const a = (pal.a = bound(pal.s, this.game.spec()!));
       a.root.scale.setScalar(Math.min(1, (pal.s.boss ? 1.5 : 1.25) / a.height));
-      a.root.add(shadow(1.7));
+      this.settle(a, 1.7);
       [pal.x, pal.z, pal.face] = [this.at.x, this.at.z, this.face];
       this.stage.scene.add(a.root);
       return true;
@@ -913,7 +1156,7 @@ export class Realm implements AfterViewInit, OnDestroy {
       const rng = new Rng(who.name.length * 977 + who.name.charCodeAt(0));
       const h = randomHunter(rng, 12 + (who.rank ?? TOWNS[who.town].rank) * 7);
       const a = (who.actor = buildHunter(h.hero, h.equip));
-      a.root.add(shadow(1.5));
+      this.settle(a, 1.5);
       a.root.position.set(who.x, who.town < 0 ? heightAt(who.x, who.z) : 0.04, who.z);
       const tag = (who.tag = label(who.name, '#ffffff', 0.62));
       tag.position.y = 2.25;
@@ -930,7 +1173,7 @@ export class Realm implements AfterViewInit, OnDestroy {
     const old = pool?.pop();
     const a = old ?? buildMonster(need.g.monster, unique);
     if (!old) {
-      a.root.add(shadow(unique ? 3.6 : 1.9));
+      this.settle(a, unique ? 3.6 : 1.9);
       if (unique) a.root.scale.setScalar(1.45);
       this.stage.scene.add(a.root);
     }
@@ -1004,7 +1247,15 @@ export class Realm implements AfterViewInit, OnDestroy {
       a.update(dt);
     });
     b.tag?.position.set(b.x, heightAt(b.x, b.z) + (b.actors[0]?.height ?? 2) * 1.45 + 0.9, b.z);
-    if (!busy && b.actors.length && far < (unique ? 2 : 1.25) && b.daze <= 0) this.engage(b, false);
+    if (
+      !busy &&
+      b.actors.length &&
+      far < (unique ? 2 : 1.25) &&
+      b.daze <= 0 &&
+      this.body.high < 1.5 &&
+      this.body.roll <= 0
+    )
+      this.engage(b, false);
   }
   private shout(b: Beast) {
     const a = b.actors[0];
@@ -1024,9 +1275,14 @@ export class Realm implements AfterViewInit, OnDestroy {
     const by = (p: At, d: number) => this.gap(p) < d;
     const town = townAt(this.at.x, this.at.z);
     let act: Act | null = null;
+    this.breath.set(this.body.stamina / 100);
+    this.winded.set(this.body.spent);
+    this.aloft.set(this.body.aloft && !this.mounted());
+    this.running.set(this.body.sprinting);
     const rift = this.open().find((r) => by(r, 2.6));
     const chest = [...this.chests.values()].find((c) => !this.used(c.c.key) && by(c.c, 1.7));
-    if (rift) act = { kind: 'brecha', rift };
+    if (this.body.aloft) act = null;
+    else if (rift) act = { kind: 'brecha', rift };
     else if (chest) act = { kind: 'cofre', chest: chest.c };
     else if (town < 0) act = this.reach();
     else if (town >= 0) {
@@ -1538,6 +1794,7 @@ export class Realm implements AfterViewInit, OnDestroy {
     });
   }
   private climb(s: Site) {
+    this.dismount();
     this.flight = { t: 0, site: s };
     this.act.set(null);
     const fresh = this.game.found(siteKey(s));
@@ -1560,7 +1817,7 @@ export class Realm implements AfterViewInit, OnDestroy {
     if (this.mount?.id !== m.id) {
       this.mount?.a.dispose();
       const a = buildMount(m);
-      a.root.add(shadow(2));
+      this.settle(a, 2);
       this.stage.scene.add(a.root);
       this.mount = { id: m.id, a };
     }
@@ -1591,7 +1848,9 @@ export class Realm implements AfterViewInit, OnDestroy {
       this.worn = equip;
       const old = this.hero;
       this.hero = buildHunter(hero, equip);
-      this.hero.root.add(shadow(1.5));
+      this.blobs.delete(old);
+      this.wings!.root.removeFromParent();
+      this.settle(this.hero, 1.5);
       this.stage.scene.add(this.hero.root);
       this.edge();
       this.tools = {};
@@ -1660,6 +1919,18 @@ export class Realm implements AfterViewInit, OnDestroy {
 
   /* ---------- controls ---------- */
   protected aim(e: PointerEvent, start = false) {
+    const f = this.fingers;
+    if (!start && f.size > 1 && f.has(e.pointerId)) {
+      const gap = () => {
+        const [a, b] = [...f.values()];
+        return Math.hypot(a.x - b.x, a.y - b.y);
+      };
+      const old = gap();
+      f.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.zoomBy((old + 40) / (gap() + 40));
+      return;
+    }
+    if (start || f.has(e.pointerId)) f.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (start) {
       this.gaze = { x: e.clientX, y: e.clientY, id: e.pointerId };
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -1671,6 +1942,19 @@ export class Realm implements AfterViewInit, OnDestroy {
     this.pitch = Math.max(-0.05, Math.min(1.1, this.pitch + (e.clientY - g.y) * 0.004));
     [g.x, g.y] = [e.clientX, e.clientY];
   }
+  protected drop(e: PointerEvent) {
+    this.fingers.delete(e.pointerId);
+    const [left] = this.fingers;
+    this.gaze = left ? { ...left[1], id: left[0] } : null;
+  }
+  private zoomBy(k: number) {
+    this.zoom = Math.max(0.6, Math.min(1.8, this.zoom * k));
+    keepZoom(this.zoom);
+  }
+  private readonly wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    this.zoomBy(e.deltaY > 0 ? 1.08 : 0.93);
+  };
   protected move(e: PointerEvent, start = false) {
     const el = e.currentTarget as HTMLElement;
     if (start) el.setPointerCapture(e.pointerId);
@@ -1678,9 +1962,11 @@ export class Realm implements AfterViewInit, OnDestroy {
     const r = el.getBoundingClientRect();
     let x = (e.clientX - r.left - r.width / 2) / (r.width / 2);
     let y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
-    const l = Math.max(1, Math.hypot(x, y));
-    x /= l;
-    y /= l;
+    // Pulling well beyond the ring is asking to sprint.
+    const l = Math.hypot(x, y);
+    const m = l > 1.45 ? 1.4 / l : l > 1 ? 1 / l : 1;
+    x *= m;
+    y *= m;
     this.stick = { x, y };
     this.knob.set({ x: x * 38, y: y * 38 });
   }
@@ -1690,8 +1976,20 @@ export class Realm implements AfterViewInit, OnDestroy {
   }
   private readonly key = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
-    if (e.type === 'keyup') this.keys.delete(k);
-    else this.keys.add(k);
+    if (e.type === 'keyup') {
+      this.keys.delete(k);
+      if (k === 'shift') this.dodge(false);
+      return;
+    }
+    if (this.busy()) return;
+    // The space bar would press whatever button had the focus.
+    if (k === ' ') {
+      e.preventDefault();
+      if (!e.repeat) this.jump();
+      return;
+    }
+    if (k === 'shift' && !e.repeat) this.dodge(true);
+    this.keys.add(k);
   };
 
   /* ---------- maps ---------- */
@@ -1792,6 +2090,7 @@ export class Realm implements AfterViewInit, OnDestroy {
       this.mount?.a,
     ].forEach((a) => a?.dispose());
     this.chests.forEach((c) => c.rig.dispose());
+    this.wings?.dispose();
     this.world?.dispose();
     this.stage?.dispose();
   }

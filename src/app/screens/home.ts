@@ -2,6 +2,7 @@ import { Component, computed, inject, linkedSignal, signal } from '@angular/core
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { className, RANK_COLORS, RANKS, STATS } from '../core/data';
+import { choose, LEVELS, wanted } from '../art/quality';
 import { GameService } from '../core/game.service';
 import { HunterView } from '../ui/hunter-view';
 import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
@@ -155,6 +156,14 @@ const PANELS = {
                     </span>
                     <app-icon name="next" />
                   </a>
+                  <button class="opt" (click)="cycle()">
+                    <app-icon name="eye" [size]="28" />
+                    <span class="grow">
+                      <b>Gráficos: {{ quality() }}</b>
+                      <span>En automática se adapta a tu teléfono. Toca para cambiar</span>
+                    </span>
+                    <app-icon name="next" />
+                  </button>
                   <button class="opt" (click)="exportSave()">
                     <app-icon name="scroll" [size]="28" />
                     <span class="grow">
@@ -467,6 +476,13 @@ export class Home {
   protected readonly game = inject(GameService);
   private readonly router = inject(Router);
   private readonly query = toSignal(inject(ActivatedRoute).queryParamMap);
+  protected readonly quality = computed(() =>
+    wanted() === 'auto' ? 'automática' : (wanted() as string),
+  );
+  protected cycle() {
+    const all = ['auto', ...LEVELS] as const;
+    choose(all[(all.indexOf(wanted()) + 1) % all.length]);
+  }
   protected readonly stats = STATS;
   protected readonly panel = linkedSignal<Panel>(() =>
     this.query()?.get('ver') === 'atributos' ? 'atributos' : null,

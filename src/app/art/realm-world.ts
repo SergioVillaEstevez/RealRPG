@@ -61,85 +61,17 @@ import {
 } from '../core/realm';
 import { hash, Rng } from '../core/rng';
 import { surface } from './dungeon-world';
-import { duskAt, nightAt, Weather, weatherAt } from '../core/sky';
+import { duskAt, hourAt, nightAt, Weather, weatherAt } from '../core/sky';
 import { Fall } from './weather';
-import { AIR, facet, loft, Paint, Rig, Skin, TONE, smoothNormals, spike, V3 } from './kit';
+import { ball, bedOf, Garden, rowOf, WIND } from './flora';
+import { AIR, facet, loft, Paint, Rig, Skin, TONE, spike, V3 } from './kit';
+import { LANDS } from './lands';
+import { Meadow } from './meadow';
+import { level, QUALITY } from './quality';
+import { casts, SHADE, SHADE_GLSL, Shade, SUN } from './shade';
 import { dot, paint, sigil, Stage } from './stage';
 
-/* ---------- colours ---------- */
-interface Land {
-  ground: string;
-  shade: string;
-  path: string;
-  /** Top of the sky, and the horizon everything fades into. */
-  sky: string;
-  haze: string;
-  cloud: string;
-  water: string;
-  grass: string;
-}
-export const LANDS: Land[] = [
-  {
-    ground: '#86cf57',
-    shade: '#63b04c',
-    path: '#dcb981',
-    sky: '#2f86ea',
-    haze: '#b5def5',
-    cloud: '#ffffff',
-    water: '#3fa7e6',
-    grass: '#a4e264',
-  },
-  {
-    ground: '#dbe9f6',
-    shade: '#b4cdea',
-    path: '#a9b6cf',
-    sky: '#4f86d6',
-    haze: '#c8def2',
-    cloud: '#f4faff',
-    water: '#7cc6ee',
-    grass: '#c2dcf0',
-  },
-  {
-    ground: '#dd8d55',
-    shade: '#c26c42',
-    path: '#efc08a',
-    sky: '#e8703c',
-    haze: '#f5cb94',
-    cloud: '#fff0d2',
-    water: '#4fa6a0',
-    grass: '#e6b04c',
-  },
-  {
-    ground: '#4f9270',
-    shade: '#36705f',
-    path: '#8d8a62',
-    sky: '#1f6470',
-    haze: '#86cdb4',
-    cloud: '#c6f5de',
-    water: '#2f8f86',
-    grass: '#6cc88c',
-  },
-  {
-    ground: '#75606a',
-    shade: '#574652',
-    path: '#a88a7c',
-    sky: '#48202f',
-    haze: '#de7d4c',
-    cloud: '#f2a56c',
-    water: '#ff6a24',
-    grass: '#94685c',
-  },
-  {
-    ground: '#7565b6',
-    shade: '#57499a',
-    path: '#a89ad8',
-    sky: '#170e42',
-    haze: '#8a62d0',
-    cloud: '#c39cf2',
-    water: '#6a3fd8',
-    grass: '#a98cf0',
-  },
-];
+export { LANDS } from './lands';
 
 /* ---------- sky ---------- */
 /** Painted sky that follows the camera and changes with the land below. */
@@ -266,454 +198,6 @@ const THICK: Partial<Record<Weather, number>> = {
   ceniza: 0.3,
 };
 
-/* ---------- plants and stones ---------- */
-interface Part {
-  g: BufferGeometry;
-  c: string;
-  p?: V3;
-  r?: V3;
-  s?: number | V3;
-  /** Gives light instead of receiving it. */
-  glow?: boolean;
-  /** Rock, though it starts from a ball. */
-  hard?: boolean;
-}
-/** Pieces joined in one. Leaves are shaded as round masses; the rest, face by face. */
-function carve(parts: Part[]): { fill: BufferGeometry; ink: BufferGeometry } {
-  const all = parts.map(({ g, c, p = [0, 0, 0], r = [0, 0, 0], s = 1, glow, hard }) => {
-    let q = g.index ? g.toNonIndexed() : g.clone();
-    q.deleteAttribute('uv');
-    q.applyMatrix4(
-      new Matrix4().compose(
-        new Vector3(...p),
-        new Quaternion().setFromEuler(new Euler(...r)),
-        typeof s === 'number' ? new Vector3(s, s, s) : new Vector3(...s),
-      ),
-    );
-    const soft = !hard && g instanceof IcosahedronGeometry && g.parameters.detail > 0;
-    if (!soft) q = facet(q);
-    const n = q.attributes['position'].count;
-    const base = new Color(c);
-    const tint = new Float32Array(n * 3);
-    const kind = new Float32Array(n * 2);
-    for (let i = 0; i < n; i++) {
-      tint.set([base.r, base.g, base.b], i * 3);
-      kind.set([glow ? 1 : 0, soft ? 1 : 0], i * 2);
-    }
-    q.setAttribute('tint', new BufferAttribute(tint, 3));
-    q.setAttribute('kind', new BufferAttribute(kind, 2));
-    return q;
-  });
-  const fill = mergeGeometries(all);
-  const ink = fill.clone();
-  const hull = smoothNormals(ink);
-  const pos = ink.attributes['position'];
-  for (let i = 0; i < pos.count; i++)
-    pos.setXYZ(
-      i,
-      pos.getX(i) + hull.getX(i) * 0.032,
-      pos.getY(i) + hull.getY(i) * 0.032,
-      pos.getZ(i) + hull.getZ(i) * 0.032,
-    );
-  return { fill, ink };
-}
-/** Flat tones with a leafy edge between light and shadow, and air in the distance. */
-function brush(line: boolean, haze: Color): ShaderMaterial {
-  return new ShaderMaterial({
-    side: line ? BackSide : DoubleSide,
-    uniforms: { fog: { value: haze }, k: AIR, tone: TONE, hero: { value: 0 } },
-    vertexShader: `attribute vec3 tint; attribute vec2 kind; varying vec3 c,n,w,v; varying vec2 q;
-void main(){
-  mat4 m=modelMatrix*instanceMatrix;
-  vec4 p=m*vec4(position,1.);
-  w=p.xyz; c=tint; q=kind; n=normalize(mat3(m)*normal);
-  p=viewMatrix*p; v=p.xyz; gl_Position=projectionMatrix*p;
-}`,
-    fragmentShader: `uniform vec3 fog,tone; uniform float k,hero; varying vec3 c,n,w,v; varying vec2 q;
-float h(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5); }
-float noise(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
-  return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
-  mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
-void main(){
-  float d=-v.z;
-  // Opens a hole when something stands between the camera and the hunter.
-  if(hero>0.&&d<hero-.7&&(length(v.xy)<1.5||d<2.2)&&mod(gl_FragCoord.x+gl_FragCoord.y*2.,5.)>.9) discard;
-  vec3 o=c;
-  ${
-    line
-      ? 'o=c*vec3(.13,.13,.2)*tone;'
-      : `vec3 m=gl_FrontFacing?normalize(n):-normalize(n);
-  float s=dot(m,normalize(vec3(.35,.8,.48)));
-  if(q.y>.5) s+=(noise(w*7.)-.5)*.55+(noise(w*2.6)-.5)*.3;
-  o=c*mix(vec3(.46,.52,.74),vec3(1.),smoothstep(.1,.15,s));
-  o*=1.+.2*smoothstep(.74,.79,s);
-  o=min(o,vec3(.86))*tone;
-  o=mix(o,c*1.15,q.x);`
-  }
-  float f=length(v)*k;
-  gl_FragColor=vec4(mix(o,fog,1.-exp(-f*f)),1.);
-}`,
-  });
-}
-const ball = (d = 1) => new IcosahedronGeometry(1, d);
-const stem = (h: number, a: number, b: number) =>
-  loft(
-    [
-      [0, a * 1.35, a * 1.35],
-      [h * 0.3, a, a],
-      [h, b, b],
-    ],
-    7,
-    1,
-  );
-const boulder = (c: string, cap?: string): Part[] => [
-  { g: ball(), c, hard: true, p: [0, 0.42, 0], s: [1.05, 0.8, 0.9], r: [0.2, 0.4, 0] },
-  { g: ball(0), c, p: [0.75, 0.2, 0.4], s: [0.45, 0.4, 0.42], r: [0.5, 1, 0] },
-  ...(cap ? [{ g: ball(), c: cap, p: [-0.05, 0.86, 0] as V3, s: [0.72, 0.42, 0.62] as V3 }] : []),
-];
-const pine = (h: number, c: string, tip: string): Part[] => [
-  { g: stem(h * 0.35, 0.17, 0.13), c: '#6d5044' },
-  ...[0, 1, 2].flatMap((i): Part[] => {
-    const [y, r] = [h * (0.34 + i * 0.22), 1.25 - i * 0.32];
-    return [
-      { g: new ConeGeometry(r, h * 0.36, 8), c, p: [0, y, 0], r: [0, i, 0] },
-      { g: new ConeGeometry(r * 0.62, h * 0.2, 8), c: tip, p: [0, y + h * 0.09, 0], r: [0, i, 0] },
-    ];
-  }),
-];
-const leafy = (h: number, trunk: string, a: string, b: string): Part[] => [
-  { g: stem(h * 0.62, 0.2, 0.13), c: trunk },
-  { g: ball(), c: a, p: [0, h * 0.78, 0], s: [1.25, 1, 1.15] },
-  { g: ball(), c: a, p: [0.85, h * 0.62, 0.25], s: 0.72 },
-  { g: ball(), c: a, p: [-0.8, h * 0.66, -0.2], s: 0.78 },
-  { g: ball(), c: b, p: [0.12, h * 0.95, 0.25], s: [0.8, 0.6, 0.75] },
-  { g: ball(), c: b, p: [-0.4, h * 0.72, 0.72], s: 0.5 },
-];
-const shroom = (h: number, stalk: string, cap: string, spot: string): Part[] => [
-  { g: stem(h, h * 0.09, h * 0.06), c: stalk },
-  { g: ball(), c: cap, p: [0, h, 0], s: [h * 0.48, h * 0.24, h * 0.48] },
-  ...[0, 1, 2, 3].map((i): Part => ({
-    g: ball(0),
-    c: spot,
-    glow: true,
-    p: [Math.cos(i * 1.7) * h * 0.3, h * 1.16, Math.sin(i * 1.7) * h * 0.3],
-    s: h * 0.055,
-  })),
-];
-const shards = (n: number, h: number, c: string, glow: string): Part[] =>
-  Array.from({ length: n }, (_, i) => {
-    const a = i * 2.4;
-    const k = i ? 0.55 + (i % 3) * 0.14 : 1;
-    return {
-      g: spike(h * k, h * 0.13),
-      c: i % 3 === 1 ? glow : c,
-      glow: i % 3 === 1,
-      p: [i ? Math.cos(a) * h * 0.16 : 0, 0, i ? Math.sin(a) * h * 0.16 : 0],
-      r: i ? [Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45] : [0, 0, 0],
-    };
-  });
-const tuft = (c: string, n: number, h: number, flower?: string): Part[] =>
-  Array.from({ length: n }, (_, i): Part[] => {
-    const a = i * 2.2;
-    const at: V3 = [Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12];
-    const lean: V3 = [Math.sin(a) * 0.4, a, -Math.cos(a) * 0.4];
-    const top: V3 = [Math.cos(a) * (0.12 + h * 0.38), h * 0.95, Math.sin(a) * (0.12 + h * 0.38)];
-    return [
-      { g: new ConeGeometry(0.05, h, 3).translate(0, h / 2, 0), c, p: at, r: lean },
-      ...(flower && i % 2 ? [{ g: ball(0), c: flower, p: top, s: 0.085 }] : []),
-    ];
-  }).flat();
-
-/** What can be gathered, whatever the land, and what is left of a tree and a rock. */
-const FINDS: Record<string, () => Part[]> = {
-  tocon: () => [
-    { g: stem(0.34, 0.24, 0.23), c: '#7a4f38' },
-    {
-      g: facet(new CylinderGeometry(0.22, 0.22, 0.03, 9)),
-      c: '#e8bd84',
-      p: [0, 0.35, 0],
-    },
-    { g: facet(new CylinderGeometry(0.11, 0.11, 0.02, 8)), c: '#c98f58', p: [0, 0.37, 0] },
-  ],
-  cascote: () =>
-    [0, 1, 2, 3, 4].map((i): Part => ({
-      g: ball(0),
-      c: i % 2 ? '#8d93a8' : '#a9aebd',
-      p: [Math.cos(i * 1.3) * 0.45, 0.06, Math.sin(i * 1.3) * 0.4],
-      s: [0.2, 0.13, 0.17],
-      r: [i, i, 0],
-    })),
-  escudo: () => [
-    ...[0, 1, 2, 3, 4, 5].map((i): Part => ({
-      g: ball(),
-      c: i % 2 ? '#2f9fd0' : '#46c4ee',
-      p: [Math.cos(i * 1.05) * 0.26, 0.3 + (i % 2) * 0.12, Math.sin(i * 1.05) * 0.26],
-      s: [0.17, 0.3, 0.05],
-      r: [0.5, 1.57 - i * 1.05, 0],
-    })),
-    { g: spike(0.75, 0.05), c: '#2f8a6a' },
-    { g: new OctahedronGeometry(0.11), c: '#d9f6ff', glow: true, p: [0, 0.82, 0], s: [1, 1.4, 1] },
-  ],
-  diamante: () => [
-    ...boulder('#8f98b8'),
-    ...[0, 1, 2, 3, 4, 5].map((i): Part => ({
-      g: new OctahedronGeometry(0.2 + (i % 3) * 0.07),
-      c: i % 2 ? '#ffffff' : '#bfeeff',
-      glow: true,
-      p: [Math.cos(i * 1.05) * 0.68, 0.45 + (i % 3) * 0.28, Math.sin(i * 1.05) * 0.62],
-      r: [0.4, i, 0.3],
-      s: [0.8, 1.25, 0.8],
-    })),
-    {
-      g: new OctahedronGeometry(0.34),
-      c: '#ffffff',
-      glow: true,
-      p: [0, 1.22, 0],
-      s: [0.8, 1.3, 0.8],
-    },
-  ],
-  planta: () => [
-    ...tuft('#3f9a52', 6, 0.55),
-    ...[0, 1, 2].map((i): Part => ({
-      g: ball(0),
-      c: '#c9ff8a',
-      glow: true,
-      p: [Math.cos(i * 2.1) * 0.24, 0.62 + i * 0.08, Math.sin(i * 2.1) * 0.24],
-      s: 0.1,
-    })),
-  ],
-  flor: () => [
-    ...tuft('#4a7fb0', 5, 0.5),
-    ...[0, 1, 2, 3, 4].map((i): Part => ({
-      g: ball(0),
-      c: '#d9b8ff',
-      glow: true,
-      p: [Math.cos(i * 1.257) * 0.2, 0.78, Math.sin(i * 1.257) * 0.2],
-      s: [0.17, 0.06, 0.17],
-    })),
-    { g: ball(0), c: '#fff2a8', glow: true, p: [0, 0.82, 0], s: 0.1 },
-  ],
-  veta: () => [
-    ...boulder('#6d7183'),
-    ...[0, 1, 2, 3, 4].map((i): Part => ({
-      g: new OctahedronGeometry(0.2),
-      c: '#ffb070',
-      glow: i % 2 === 0,
-      p: [Math.cos(i * 1.4) * 0.72, 0.5 + (i % 3) * 0.25, Math.sin(i * 1.4) * 0.66],
-      r: [i, i, 0],
-    })),
-  ],
-  mana: () => [
-    ...boulder('#5b6080'),
-    ...shards(5, 1.35, '#6fd8ff', '#c8f4ff').map((p) => ({
-      ...p,
-      p: [p.p![0], 0.5, p.p![2]] as V3,
-    })),
-  ],
-  pesca: () => [
-    ...[0.95, 0.6].map((r): Part => ({
-      g: facet(new TorusGeometry(r, 0.035, 4, 22).rotateX(Math.PI / 2)),
-      c: '#f4fdff',
-      glow: true,
-    })),
-    {
-      g: ball(0),
-      c: '#bfe6ff',
-      glow: true,
-      p: [0.1, 0.1, 0],
-      s: [0.3, 0.1, 0.1],
-      r: [0, 0.4, 0.5],
-    },
-    { g: spike(0.24, 0.08), c: '#bfe6ff', glow: true, p: [-0.2, 0.02, 0.08], r: [0, 0, 0.6] },
-  ],
-  pagina: () => [
-    {
-      g: new BoxGeometry(0.42, 0.03, 0.56),
-      c: '#fff4d0',
-      glow: true,
-      p: [0, 0.6, 0],
-      r: [0.9, 0.3, 0.1],
-    },
-    { g: new BoxGeometry(0.3, 0.035, 0.03), c: '#8a5a3c', p: [0, 0.66, 0.06], r: [0.9, 0.3, 0.1] },
-    { g: new BoxGeometry(0.3, 0.035, 0.03), c: '#8a5a3c', p: [0, 0.58, 0.12], r: [0.9, 0.3, 0.1] },
-    {
-      g: new CylinderGeometry(0.42, 0.5, 0.12, 9),
-      c: '#ffd257',
-      glow: true,
-      p: [0, 0.03, 0],
-      s: [1, 0.3, 1],
-    },
-  ],
-};
-
-/** Two trees, a rock and a bush for each land. */
-const FLORA: Record<Prop['kind'], () => Part[]>[] = [
-  {
-    arbol: () => leafy(3.7, '#8a5a3c', '#4fae49', '#8ddb5c'),
-    alto: () => leafy(3.3, '#7a4a44', '#ff8fbf', '#ffc6de'),
-    roca: () => boulder('#a9aebd', '#7cc552'),
-    mata: () => [...tuft('#5fbf4a', 7, 0.5, '#fff3a0'), ...tuft('#5fbf4a', 4, 0.62, '#ff9fc6')],
-  },
-  {
-    arbol: () => pine(4.2, '#4f8ea4', '#f3faff'),
-    alto: () => pine(5.8, '#3f7894', '#f3faff'),
-    roca: () => shards(5, 1.7, '#9bd6f5', '#d6f6ff'),
-    mata: () =>
-      boulder('#c9dcf0', '#ffffff').map((p) => ({
-        ...p,
-        s: scaled(p.s, 0.45),
-        p: scaledAt(p.p, 0.45),
-      })),
-  },
-  {
-    arbol: () => [
-      { g: stem(2.6, 0.17, 0.1), c: '#7a4a38', r: [0, 0, 0.12] },
-      { g: ball(), c: '#d8892f', p: [-0.3, 2.75, 0], s: [1.6, 0.42, 1.3] },
-      { g: ball(), c: '#f2b04a', p: [-0.1, 3.05, 0.1], s: [1.05, 0.32, 0.9] },
-    ],
-    alto: () => [
-      { g: facet(new CylinderGeometry(0.62, 0.85, 1.5, 7)), c: '#b5553a', p: [0, 0.75, 0] },
-      { g: facet(new CylinderGeometry(0.5, 0.56, 1.1, 7)), c: '#e39060', p: [0.05, 2.05, 0] },
-      { g: facet(new CylinderGeometry(0.82, 0.62, 0.8, 7)), c: '#b5553a', p: [0, 3, 0] },
-    ],
-    roca: () => boulder('#c1603f', '#e59a68'),
-    mata: () => tuft('#e8b850', 8, 0.6),
-  },
-  {
-    arbol: () => shroom(3.1, '#cfe6cf', '#2f9c98', '#b8ffe6'),
-    alto: () => leafy(4.3, '#4a4a44', '#2f6e58', '#4f9c74'),
-    roca: () => boulder('#6f8a86', '#4faa6c'),
-    mata: () => [...shroom(0.6, '#cfe6cf', '#5fe0c0', '#e0fff4'), ...tuft('#59b880', 5, 0.5)],
-  },
-  {
-    arbol: () => [
-      { g: stem(2.7, 0.2, 0.07), c: '#3a2a30' },
-      { g: spike(1.3, 0.08), c: '#3a2a30', p: [0, 1.4, 0], r: [0.2, 0, -0.9] },
-      { g: spike(1.1, 0.07), c: '#3a2a30', p: [0, 1.9, 0], r: [-0.3, 0, 0.9] },
-      { g: spike(0.9, 0.06), c: '#3a2a30', p: [0, 2.3, 0], r: [0.8, 0, 0.1] },
-    ],
-    alto: () => shards(5, 3.2, '#4a3a48', '#ff7a30'),
-    roca: () => [
-      ...boulder('#4f414c'),
-      { g: new OctahedronGeometry(0.22), c: '#ff8a34', glow: true, p: [0.35, 0.55, 0.75] },
-      { g: new OctahedronGeometry(0.16), c: '#ffb050', glow: true, p: [-0.5, 0.4, 0.68] },
-    ],
-    mata: () => shards(4, 0.55, '#5c4a52', '#ff8a34'),
-  },
-  {
-    arbol: () => shards(7, 2.7, '#8f78e6', '#d0b4ff'),
-    alto: () =>
-      [0, 1, 2, 3].map((i): Part => ({
-        g: new OctahedronGeometry(0.42 - i * 0.06),
-        c: i % 2 ? '#d0b4ff' : '#6c58c0',
-        glow: i % 2 === 1,
-        p: [Math.sin(i * 2) * 0.3, 0.7 + i * 0.95, Math.cos(i * 2) * 0.3],
-        r: [0.3, i, 0.2],
-        s: [0.8, 1.5, 0.8],
-      })),
-    roca: () => [
-      {
-        g: facet(new CylinderGeometry(0.62, 0.7, 1.3, 8)),
-        c: '#a79bdc',
-        p: [0, 0.62, 0],
-        r: [0.12, 0, 0.1],
-      },
-      { g: new BoxGeometry(1.6, 0.32, 1.6), c: '#8a7cc8', p: [0, 0.12, 0] },
-    ],
-    mata: () => shards(5, 0.6, '#9a84ee', '#e2ccff'),
-  },
-];
-function scaled(s: Part['s'], k: number): Part['s'] {
-  return typeof s === 'number' ? s * k : ((s ?? [1, 1, 1]).map((v) => v * k) as V3);
-}
-function scaledAt(p: V3 | undefined, k: number): V3 {
-  return (p ?? [0, 0, 0]).map((v) => v * k) as V3;
-}
-
-function partsOf(bed: string): () => Part[] {
-  const [rank, kind] = bed.split(':');
-  return rank === 'x'
-    ? FINDS[kind]
-    : kind === 'hierba'
-      ? () => tuft(LANDS[+rank].grass, 5, 0.34)
-      : FLORA[+rank][kind as Prop['kind']];
-}
-const bedOf = (s: Source) =>
-  s.kind === 'planta' && s.rare ? 'flor' : s.kind === 'veta' && s.rare ? 'mana' : s.kind;
-/** Everything that grows near the hunter, drawn in a handful of calls. */
-class Garden {
-  private readonly beds = new Map<string, InstancedMesh[]>();
-  private readonly fill: ShaderMaterial;
-  private readonly ink: ShaderMaterial;
-  private readonly room = 260;
-  constructor(
-    private readonly stage: Stage,
-    haze: Color,
-  ) {
-    this.fill = brush(false, haze);
-    this.ink = brush(true, haze);
-  }
-  /** Distance to the hunter, who must always be in sight. */
-  clear(hero: number) {
-    this.fill.uniforms['hero'].value = this.ink.uniforms['hero'].value = hero;
-  }
-  private bed(key: string, parts: () => Part[], line: boolean): InstancedMesh[] {
-    let b = this.beds.get(key);
-    if (b) return b;
-    const { fill, ink } = carve(parts());
-    b = [new InstancedMesh(fill, this.fill, this.room)];
-    if (line) b.push(new InstancedMesh(ink, this.ink, this.room));
-    else ink.dispose();
-    for (const m of b) {
-      m.frustumCulled = false;
-      m.count = 0;
-      this.stage.scene.add(m);
-    }
-    this.beds.set(key, b);
-    return b;
-  }
-  /** One of them on its own, to be shaken or thrown down. */
-  single(bed: string): Group {
-    const o = new Group();
-    for (const m of this.bed(bed, partsOf(bed), true)) {
-      const one = new InstancedMesh(m.geometry, m.material, 1);
-      one.setMatrixAt(0, new Matrix4());
-      one.frustumCulled = false;
-      o.add(one);
-    }
-    return o;
-  }
-  plant(list: { x: number; y: number; z: number; size: number; turn: number; bed: string }[]) {
-    const m = new Matrix4();
-    const groups = new Map<string, typeof list>();
-    for (const p of list) {
-      const g = groups.get(p.bed);
-      if (g) g.push(p);
-      else groups.set(p.bed, [p]);
-    }
-    for (const [bed, all] of groups) {
-      const kind = bed.split(':')[1];
-      const parts = partsOf(bed);
-      for (const mesh of this.bed(bed, parts, kind !== 'hierba' && kind !== 'pesca')) {
-        mesh.count = Math.min(all.length, this.room);
-        for (let i = 0; i < mesh.count; i++) {
-          const p = all[i];
-          m.makeRotationY(p.turn)
-            .scale(new Vector3(p.size, p.size, p.size))
-            .setPosition(p.x, p.y, p.z);
-          mesh.setMatrixAt(i, m);
-        }
-        mesh.instanceMatrix.needsUpdate = true;
-      }
-    }
-    for (const [bed, meshes] of this.beds)
-      if (!groups.has(bed)) meshes.forEach((x) => (x.count = 0));
-  }
-  dispose() {
-    this.beds.forEach((b) => b.forEach((m) => m.dispose()));
-  }
-}
-
 /** Brush strokes that the colours of the land multiply. */
 function strokes(): CanvasTexture {
   const rng = new Rng(9);
@@ -773,7 +257,7 @@ export class Clearing {
           z: -Math.cos(a) * d - 1,
           size: rng.range(0.8, 1.3),
           turn: rng.range(0, 6),
-          bed: `${rank}:${kind}`,
+          bed: `${rank}:${kind}:${rng.int(0, 2)}${d > 24 ? '~' : ''}`,
         };
       }),
       ...Array.from({ length: 150 }, () => ({
@@ -1019,6 +503,33 @@ function buildTown(t: Town, style: (typeof STYLES)[number], haze: Color): Rig {
 }
 
 /* ---------- the world ---------- */
+/** How much grass grows in each region. */
+const LUSH = [1, 0.3, 0.55, 1, 0.34, 0.72];
+/** Extra wind of each weather, and how much sun it takes away. */
+const GALE: Partial<Record<Weather, number>> = { lluvia: 0.6, nieve: 0.4, arena: 1.4, ceniza: 0.3 };
+const GREY: Partial<Record<Weather, number>> = {
+  lluvia: 0.7,
+  nieve: 0.6,
+  arena: 0.6,
+  niebla: 0.8,
+  ceniza: 0.4,
+  esquirlas: 0.2,
+};
+/** The ground: colours of the land, strokes, and the shadows that fall on it. */
+const soilOf = (map: CanvasTexture, haze: Color, times = 1) =>
+  new ShaderMaterial({
+    uniforms: { ...SHADE, map: { value: map }, fog: { value: haze }, k: AIR, tone: TONE },
+    vertexShader: `attribute vec3 color; varying vec3 c,w; varying vec2 u; varying float d;
+void main(){ c=color; u=uv*${times.toFixed(2)}; w=(modelMatrix*vec4(position,1.)).xyz; vec4 v=viewMatrix*vec4(w,1.); d=length(v.xyz); gl_Position=projectionMatrix*v; }`,
+    fragmentShader: `uniform sampler2D map; uniform vec3 fog,tone; uniform float k; varying vec3 c,w; varying vec2 u; varying float d;
+${SHADE_GLSL}
+void main(){
+  vec3 o=c*texture2D(map,u).rgb;
+  o*=mix(vec3(1.),vec3(.5,.56,.8),shade(w,.05))*tone;
+  float f=d*k; gl_FragColor=vec4(mix(o,fog,1.-exp(-f*f)),1.);
+}`,
+  });
+
 /** Land, sky, towns and rifts. Creatures and people belong to the screen. */
 export class RealmWorld {
   private readonly sky: Sky;
@@ -1031,8 +542,14 @@ export class RealmWorld {
   private readonly swirl: ShaderMaterial[] = [];
   private readonly water: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private planted: At = { x: 1e9, z: 0 };
-  private soil!: MeshBasicMaterial;
-  private squares: { m: MeshBasicMaterial; c: Color }[] = [];
+  /** Where the camera looked when the last ones were planted. */
+  private way = 0;
+  private readonly sight = new Vector3();
+  private soil!: ShaderMaterial;
+  /** Colour of the ground and how much grows, point by point. */
+  private readonly turf = new Uint8Array(SIDE * SIDE * 4);
+  private meadow?: Meadow;
+  private shade?: Shade;
   private readonly spots = sites().map((s) => ({ s, rig: undefined as Rig | undefined }));
   /** Crystals over the stones of the ruins, by ruin and stone. */
   private readonly gems = new Map<string, Mesh<OctahedronGeometry, MeshBasicMaterial>>();
@@ -1072,13 +589,59 @@ export class RealmWorld {
     this.water.rotation.x = -Math.PI / 2;
     this.water.position.y = WATER;
     stage.scene.add(this.water);
+    this.tune();
   }
+  /** Shadows and grass for what the phone can take. */
+  tune() {
+    const q = QUALITY[level()];
+    this.shade?.dispose();
+    this.shade = q.shadow ? new Shade(q.shadow, q.every, 30) : undefined;
+    this.meadow?.dispose();
+    this.meadow = new Meadow(this.stage, this.sky.haze, this.turf, q.grass, q.reach);
+    this.stage.sharpness(q.pixels);
+    this.replant();
+  }
+  /** Everything is in its place: light it. `feet` tread on the grass. */
+  shine(dt: number, feet: [number, number, number, number][], at: At) {
+    const now = Date.now();
+    const night = nightAt(now);
+    const { kind, k } = weatherAt(regionAt(at.x, at.z), now);
+    const gale = 1 + (GALE[kind] ?? 0) * k;
+    WIND.value.x += dt * (0.8 + gale * 0.4);
+    WIND.value.y = gale;
+    // The sun crosses the sky; low enough to draw long shadows at both ends.
+    const day = ((hourAt(now) - 12) / 7) * 1;
+    const side = Math.max(-1, Math.min(1, night > 0.5 ? 0.35 : day));
+    this.aim.set(0.35 - side * 0.75, 0.85 - Math.abs(side) * 0.35, 0.5).normalize();
+    SUN.value.lerp(this.aim, this.sunny ? 1 - Math.exp(-dt * 0.6) : 1).normalize();
+    this.sunny = true;
+    const cam = this.stage.camera.position;
+    const y = heightAt(at.x, at.z);
+    // What is behind the camera does not need grass nor shadows.
+    const ahead = new Vector3(at.x - cam.x, 0, at.z - cam.z).normalize();
+    const reach = QUALITY[level()].reach;
+    this.meadow!.update(
+      dt,
+      new Vector3(at.x, y, at.z).addScaledVector(ahead, reach * 0.5),
+      feet,
+      gale,
+    );
+    const dim = GREY[kind] ? 1 - k * GREY[kind]! : 1;
+    this.shade?.draw(
+      this.stage.renderer,
+      this.stage.scene,
+      new Vector3(at.x, y, at.z).addScaledVector(ahead, 14),
+      (1 - night * 0.35) * dim,
+    );
+  }
+  private readonly aim = new Vector3();
+  private sunny = false;
 
   private ground() {
     const h = heights();
     const half = SPAN / 2;
     const map = strokes();
-    const mat = (this.soil = new MeshBasicMaterial({ vertexColors: true, map }));
+    const mat = (this.soil = soilOf(map, this.sky.haze));
     const tones = LANDS.map((l) => [new Color(l.ground), new Color(l.shade), new Color(l.path)]);
     const at = (i: number, j: number) =>
       h[Math.max(0, Math.min(SIDE - 1, j)) * SIDE + Math.max(0, Math.min(SIDE - 1, i))];
@@ -1115,6 +678,17 @@ export class RealmWorld {
         }
         const wet = h[j * SIDE + i] < WATER + 0.3 ? 0.72 : 1;
         col.set([c.r * wet, c.g * wet, c.b * wet], (j * SIDE + i) * 3);
+        const rank = zone[j * SIDE + i];
+        const bare =
+          road > 0.35 ||
+          h[j * SIDE + i] < WATER + 0.35 ||
+          townAt(x, z, 2.5) >= 0 ||
+          sites().some((s) => Math.hypot(s.x - x, s.z - z) < 6.5);
+        const full = bare ? 0 : LUSH[rank] * (1 - road);
+        this.turf.set(
+          [c.r * 255, c.g * 255, c.b * 255, rank * 32 + full * 28.8 + 0.5],
+          (j * SIDE + i) * 4,
+        );
       }
     const N = 17;
     for (let a = 0; a < SIDE - 1; a += N)
@@ -1173,7 +747,7 @@ export class RealmWorld {
   /** Takes a tree, a rock or a vein out of the rows, to work on it. */
   lift(p: Prop | Source) {
     const tree = 'size' in p;
-    const bed = tree ? `${p.region}:${p.kind}` : 'x:' + bedOf(p);
+    const bed = tree ? rowOf(p) : 'x:' + bedOf(p);
     const o = this.garden.single(bed);
     o.position.set(p.x, heightAt(p.x, p.z) - (tree ? 0.06 : 0), p.z);
     o.rotation.order = 'YXZ';
@@ -1436,8 +1010,6 @@ void main(){
     this.water.material.map!.offset.set(this.time * 0.012, this.time * 0.02);
     this.pool.lerp(new Color(LANDS[rank].water), 1 - Math.exp(-dt * 1.5));
     this.water.material.color.copy(this.pool).multiply(TONE.value);
-    this.soil.color.copy(TONE.value);
-    this.squares.forEach(({ m, c }) => m.color.copy(c).multiply(TONE.value));
     this.swirl.forEach((m) => (m.uniforms['t'].value = this.time));
     const cam = this.stage.camera.position;
     const eye = Math.hypot(cam.x - at.x, cam.y - heightAt(at.x, at.z) - 1, cam.z - at.z);
@@ -1459,21 +1031,34 @@ void main(){
       g.getObjectByName('seal')!.rotation.z = this.time * 0.4;
     }
     for (const l of this.land) l.m.visible = Math.hypot(l.x - at.x, l.z - at.z) < 175;
-    if (Math.hypot(at.x - this.planted.x, at.z - this.planted.z) > 3) {
+    // Only what is in view is planted, with room to spare on both sides, and what is at hand.
+    const lens = this.stage.camera;
+    const dir = lens.getWorldDirection(this.sight);
+    const way = Math.atan2(dir.x, dir.z);
+    const apart = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    const wide = Math.atan(Math.tan((lens.fov * Math.PI) / 360) * lens.aspect) + 0.62;
+    const seen = (p: At) =>
+      Math.hypot(p.x - at.x, p.z - at.z) < 13 ||
+      Math.hypot(p.x - cam.x, p.z - cam.z) < 9 ||
+      apart(Math.atan2(p.x - cam.x, p.z - cam.z), way) < wide;
+    if (
+      Math.hypot(at.x - this.planted.x, at.z - this.planted.z) > 3 ||
+      apart(way, this.way) > 0.3
+    ) {
       this.planted = { ...at };
+      this.way = way;
       this.garden.plant([
         ...propsNear(at, 62)
-          .filter((p) => GONE.has(p.key) || !this.held.some((h) => h.key === p.key))
+          .filter((p) => seen(p) && (GONE.has(p.key) || !this.held.some((h) => h.key === p.key)))
           .map((p) => ({
             ...p,
             y: heightAt(p.x, p.z) - 0.06,
             bed: !GONE.has(p.key)
-              ? `${p.region}:${p.kind}`
+              ? rowOf(p, Math.hypot(p.x - at.x, p.z - at.z) > QUALITY[level()].detail)
               : stuffOf(p) === 'madera'
                 ? 'x:tocon'
                 : 'x:cascote',
           })),
-        ...this.blades(at),
         ...this.litter
           .filter((l) => !this.held.some((h) => h.key === l.key))
           .map((l) => ({
@@ -1488,6 +1073,8 @@ void main(){
       const far = Math.hypot(p.s.x - at.x, p.s.z - at.z);
       if (!p.rig && build && far < 110) {
         p.rig = this.erect(p.s);
+        casts(p.rig.root, p.rig.skin.ink);
+        p.rig.skin.u.uShade.value = 0.5;
         build = false;
       }
       if (!p.rig) continue;
@@ -1509,42 +1096,27 @@ void main(){
       s.signs.forEach((x) => (x.visible = far < 45));
     });
   }
-  /** Grass around the feet; it has no substance. */
-  private blades(at: At) {
-    const out: Parameters<Garden['plant']>[0] = [];
-    const [S, R] = [1.7, 14];
-    for (let i = Math.floor((at.x - R) / S); i <= (at.x + R) / S; i++)
-      for (let j = Math.floor((at.z - R) / S); j <= (at.z + R) / S; j++) {
-        const k = hash(i + ':' + j);
-        const x = (i + (k % 97) / 97) * S;
-        const z = (j + (k % 89) / 89) * S;
-        if (k % 5 === 0 || roadGap(x, z) < 2.4 || townAt(x, z, 1) >= 0) continue;
-        const y = heightAt(x, z);
-        if (y < WATER + 0.2) continue;
-        out.push({
-          x,
-          y: y - 0.03,
-          z,
-          size: 0.7 + (k % 7) / 10,
-          turn: k % 6,
-          bed: `${regionAt(x, z)}:hierba`,
-        });
-      }
-    return out;
-  }
   private raise(i: number) {
     const t = TOWNS[i];
     const style = STYLES[i];
     const s = this.towns[i];
     s.rig = buildTown(t, style, this.sky.haze);
+    casts(s.rig.root, s.rig.skin.ink);
+    s.rig.skin.u.uShade.value = 0.5;
     s.rig.root.position.set(t.x, 0, t.z);
     this.stage.scene.add(s.rig.root);
     const map = surface(false, 60 + i);
-    map.repeat.set(t.r / 2, t.r / 2);
-    const square = new Mesh(
-      new CircleGeometry(t.r, 48),
-      new MeshBasicMaterial({ map, color: style.stone }),
+    const disc = new CircleGeometry(t.r, 48);
+    const c = new Color(style.stone);
+    const n = disc.attributes['position'].count;
+    disc.setAttribute(
+      'color',
+      new BufferAttribute(
+        new Float32Array(n * 3).map((_, k) => [c.r, c.g, c.b][k % 3]),
+        3,
+      ),
     );
+    const square = new Mesh(disc, soilOf(map, this.sky.haze, t.r / 2));
     square.rotation.x = -Math.PI / 2;
     square.position.set(t.x, 0.04, t.z);
     s.seal = new Mesh(
@@ -1559,7 +1131,6 @@ void main(){
     );
     s.seal.rotation.x = -Math.PI / 2;
     s.seal.position.set(t.x, 0.07, t.z);
-    this.squares.push({ m: square.material, c: new Color(style.stone) });
     this.stage.scene.add(square, s.seal);
     for (const h of t.houses) {
       const sign = SIGNS[h.kind];
@@ -1590,6 +1161,8 @@ void main(){
     return m;
   }
   dispose() {
+    this.shade?.dispose();
+    this.meadow?.dispose();
     this.sky.dispose();
     this.garden.dispose();
     this.spots.forEach((p) => p.rig?.dispose());

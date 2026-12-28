@@ -121,6 +121,8 @@ export class Stage {
   readonly look = new Vector3(0, 1, 0);
   readonly renderer: WebGLRenderer;
   onFrame: ((dt: number) => void) | null = null;
+  /** Last moment before drawing, with the camera already in place. */
+  beforeDraw: (() => void) | null = null;
   shake = 0;
   /** Something covers it all: nothing moves and nothing is drawn. */
   paused = false;
@@ -168,6 +170,11 @@ export class Stage {
     this.raf = requestAnimationFrame(this.loop);
   }
 
+  /** Most pixels for each point of the screen. */
+  sharpness(k: number) {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, k));
+    this.fit();
+  }
   private fit() {
     const p = this.canvas.parentElement;
     const w = p?.clientWidth || 1,
@@ -209,6 +216,7 @@ export class Stage {
       this.camera.rotation.z += Math.sin(this.time * 70) * 0.012 * this.shake;
       this.camera.rotation.x += Math.cos(this.time * 83) * 0.012 * this.shake;
     }
+    this.beforeDraw?.();
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
   };

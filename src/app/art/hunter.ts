@@ -938,6 +938,98 @@ const open: Clip = {
     ],
   ],
 };
+/** Tucked into a ball, once over. */
+const ball: Pose = {
+  torso: [0.75, 0, 0],
+  head: [0.6, 0, 0],
+  armR: [-1.1, 0, -0.35],
+  armL: [-1.1, 0, 0.35],
+  foreR: [-1.5, 0, 0],
+  foreL: [-1.5, 0, 0],
+  thighL: [-1.9, 0, 0.08],
+  thighR: [-1.75, 0, -0.08],
+  shinL: [2.1, 0, 0],
+  shinR: [2, 0, 0],
+};
+const roll: Clip = {
+  keys: [
+    [0.1, { ...ball, body: [1.3, 0, 0], at: [0, -0.42, 0.05] }, 24],
+    [0.13, { ...ball, body: [3.6, 0, 0], at: [0, -0.5, 0.1] }, 24],
+    [0.13, { ...ball, body: [6.28, 0, 0], at: [0, -0.46, 0] }, 24],
+    [
+      0.12,
+      {
+        body: [6.28, 0, 0],
+        torso: [0.5, 0, 0],
+        thighL: [-1, 0, 0.05],
+        shinL: [1.2, 0, 0],
+        thighR: [0.2, 0, -0.05],
+        shinR: [1, 0, 0],
+        at: [0, -0.26, 0],
+      },
+      18,
+    ],
+  ],
+};
+const land: Clip = {
+  keys: [
+    [
+      0.13,
+      {
+        torso: [0.62, 0, 0],
+        head: [-0.3, 0, 0],
+        armR: [0.4, 0, -0.75],
+        armL: [-0.5, 0, 0.5],
+        thighL: [-1.25, 0, 0.16],
+        shinL: [1.75, 0, 0],
+        thighR: [-0.75, 0, -0.2],
+        shinR: [1.7, 0, 0],
+        at: [0, -0.4, 0],
+      },
+      26,
+    ],
+    [0.14, { torso: [0.25, 0, 0], at: [0, -0.1, 0] }, 14],
+  ],
+};
+/** Heels in the ground after a sprint. */
+const skid: Clip = {
+  keys: [
+    [
+      0.26,
+      {
+        torso: [-0.3, 0.25, 0],
+        head: [0.2, -0.2, 0],
+        armR: [0.5, 0, -0.7],
+        armL: [-0.7, 0, 0.6],
+        foreL: [-0.6, 0, 0],
+        thighL: [-0.95, 0, 0.06],
+        shinL: [0.3, 0, 0],
+        thighR: [-0.25, 0, -0.14],
+        shinR: [0.95, 0, 0],
+        at: [0, -0.2, -0.08],
+      },
+      20,
+    ],
+  ],
+};
+const leap: Clip = {
+  keys: [
+    [
+      0.1,
+      {
+        torso: [0.4, 0, 0],
+        armR: [0.7, 0, -0.4],
+        armL: [0.7, 0, 0.4],
+        thighL: [-0.8, 0, 0],
+        shinL: [1.2, 0, 0],
+        thighR: [-0.5, 0, 0],
+        shinR: [1.1, 0, 0],
+        at: [0, -0.16, 0],
+      },
+      30,
+    ],
+  ],
+};
 export const HUMAN_CLIPS: Clips = {
   attack: combo,
   slam,
@@ -948,6 +1040,10 @@ export const HUMAN_CLIPS: Clips = {
   mine,
   pick,
   open,
+  roll,
+  land,
+  skid,
+  leap,
   strike: swing,
   cast,
   shoot,
@@ -1029,6 +1125,72 @@ export function humanMotion(a: Actor, t: number, pose: Pose) {
     pose['armR'] = [-0.1, 0, -0.35];
     pose['foreR'] = [-0.5, 0, 0];
     pose['at'] = [0, b * 0.03, 0];
+  } else if (a.air) {
+    const f = Math.sin(t * 5) * 0.05;
+    if (a.air === 'planea') {
+      // Hanging from the wings, legs trailing behind.
+      pose['body'] = [0.62, 0, a.lean * 1.5];
+      pose['torso'] = [0.12, 0, 0];
+      pose['head'] = [-0.55, a.lean * 0.4, 0];
+      pose['armR'] = [-0.35, 0, -1.55 + f];
+      pose['armL'] = [-0.35, 0, 1.55 - f];
+      pose['foreR'] = [-0.35, 0, 0];
+      pose['foreL'] = [-0.35, 0, 0];
+      pose['thighL'] = [0.35 + f, 0, 0.06];
+      pose['thighR'] = [0.15 - f, 0, -0.06];
+      pose['shinL'] = [0.35, 0, 0];
+      pose['shinR'] = [0.75, 0, 0];
+    } else if (a.air === 'sube') {
+      pose['torso'] = [0.05, 0, 0];
+      pose['head'] = [-0.15, 0, 0];
+      pose['armR'] = [-0.5, 0, -0.7];
+      pose['armL'] = [-1.2, 0, 0.5];
+      pose['foreL'] = [-0.9, 0, 0];
+      pose['thighL'] = [-1.15, 0, 0.05];
+      pose['shinL'] = [1.35, 0, 0];
+      pose['thighR'] = [0.3, 0, -0.05];
+      pose['shinR'] = [0.7, 0, 0];
+    } else {
+      pose['torso'] = [0.18, 0, 0];
+      pose['head'] = [0.1, 0, 0];
+      pose['armR'] = [-0.3, 0, -1.15 + f];
+      pose['armL'] = [-0.3, 0, 1.15 - f];
+      pose['foreR'] = [-0.4, 0, 0];
+      pose['foreL'] = [-0.4, 0, 0];
+      pose['thighL'] = [-0.75, 0, 0.08];
+      pose['shinL'] = [0.85, 0, 0];
+      pose['thighR'] = [-0.2, 0, -0.08];
+      pose['shinR'] = [0.65, 0, 0];
+    }
+  } else if (a.gait && a.walking > 0.05) {
+    const { phase, run } = a.gait;
+    const [s, c] = [Math.sin(phase), Math.cos(phase)];
+    const r = Math.min(1, run);
+    const fast = Math.max(0, run - 1);
+    const k = Math.min(1, a.walking);
+    const mix = (x: number, y: number, z = y) => (x + (y - x) * r + (z - y) * fast) * k;
+    // The leg that comes forward folds; the one that pushes stays long.
+    const stride = mix(0.46, 0.86, 1.08);
+    const fold = mix(0.75, 1.55, 1.85);
+    const up = mix(0.04, 0.24, 0.3);
+    pose['thighL'] = [-s * stride - up, 0, 0.02];
+    pose['thighR'] = [s * stride - up, 0, -0.02];
+    pose['shinL'] = [Math.max(0, c) * fold + mix(0.08, 0.2) + Math.max(0, -s) * mix(0, 0.25), 0, 0];
+    pose['shinR'] = [Math.max(0, -c) * fold + mix(0.08, 0.2) + Math.max(0, s) * mix(0, 0.25), 0, 0];
+    // Arms against the legs, elbows closed when running.
+    pose['armL'] = [s * mix(0.4, 0.95, 1.1) + mix(0, 0.15), 0, 0.14];
+    pose['foreL'] = [mix(-0.25, -1.25, -1.45) - s * 0.2 * r, 0, 0];
+    add('armR', -s * mix(0.22, 0.5, 0.3) + mix(0, 0.15, 0.75), 0, mix(0, -0.12, -0.2));
+    pose['torso'] = [mix(0.07, 0.24, 0.42), s * mix(0.08, 0.2), c * mix(0.025, 0.02)];
+    pose['head'] = [mix(-0.03, -0.14, -0.28), -s * mix(0.05, 0.14), 0];
+    pose['hips'] = [0, -s * mix(0.05, 0.12), 0];
+    // Two bounces for each stride; running, both feet leave the ground.
+    pose['at'] = [
+      -c * mix(0.018, 0.008),
+      Math.abs(c) * mix(0.03, 0.1, 0.12) - mix(0.02, 0.1, 0.14),
+      0,
+    ];
+    pose['body'] = [0, 0, a.lean];
   } else if (a.walking > 0.05) {
     const s = Math.sin(t * 7.5),
       c = Math.cos(t * 7.5);

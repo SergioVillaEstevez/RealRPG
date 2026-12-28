@@ -1,3 +1,4 @@
+import { SHADE, SHADE_GLSL } from './shade';
 import {
   BackSide,
   BufferAttribute,
@@ -375,9 +376,10 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FRAG = /* glsl */ `
+${SHADE_GLSL}
 uniform vec3 uKey, uRimA, uRimB, uFlashColor;
 uniform vec3 uFog;
-uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge;
+uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge, uShade;
 uniform vec3 uHue, uTone;
 uniform sampler2D uMap;
 uniform vec2 uMapSize;
@@ -416,6 +418,8 @@ void main() {
   if (inside) n = -n;
   vec3 key = normalize(uKey);
   float d = dot(n, key);
+  // Under a tree or a roof; the figure itself does not count, or faces would be all stains.
+  float under = uShade > 0. ? shade(vW, uShade) : 0.;
   float nv = max(dot(n, v), 0.);
   float metal = max(vFx.y, 0.);
   bool hair = vFx.y < -1.5, skin = !hair && vFx.y < -.5;
@@ -469,6 +473,7 @@ void main() {
   vec3 rc = mix(uRimA, uRimB, smoothstep(-.3, .3, side));
   vec3 glint = hair ? base * .7 + rc * .16 : skin ? rc * .1 + base * .2 : rc * .5 + base * .35 + .04;
   c += rim * smoothstep(.1, .45, abs(side)) * glint * (hair ? .55 * smoothstep(-.2, .2, n.y) : .8);
+  c *= mix(vec3(1.), vec3(.56, .6, .82), under);
   c *= uTone * uDim * min(1., .87 / max(c.r, max(c.g, c.b)));
   // Pure colours in the painting are light.
   float hot = painted ? smoothstep(.8, .88, max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b))) : 0.;
@@ -514,6 +519,9 @@ export class Skin {
     uHole: { value: 0 },
     uGhost: { value: 0 },
     uTinge: { value: 0 },
+    /** Metres of itself that throw no shadow on it; zero indoors, where there are none. */
+    uShade: { value: 0 },
+    ...SHADE,
     uHue: { value: new Color('#8f6bff') },
     uFlashColor: { value: new Color('#ffffff') },
     uTone: TONE,

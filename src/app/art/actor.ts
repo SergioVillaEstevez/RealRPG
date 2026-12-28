@@ -17,7 +17,11 @@ export type Anim =
   | 'chop'
   | 'mine'
   | 'pick'
-  | 'open';
+  | 'open'
+  | 'roll'
+  | 'land'
+  | 'skid'
+  | 'leap';
 /** Bone rotations; `at` moves the whole body. Bones not named go back to rest. */
 export type Pose = Record<string, V3>;
 export interface Clip {
@@ -39,6 +43,12 @@ export class Actor {
   walking = 0;
   /** Speed of its steps. */
   pace = 1;
+  /** Steps that match the ground covered: phase, and from walk (0) through run (1) to sprint (2). */
+  gait: { phase: number; run: number } | null = null;
+  /** Off the ground: going up, coming down or on its wings. */
+  air: 'sube' | 'baja' | 'planea' | null = null;
+  /** Leans into a turn. */
+  lean = 0;
   /** Sitting on a mount. */
   riding = false;
   dead = false;
@@ -83,6 +93,11 @@ export class Actor {
     this.t = 0;
     this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
   }
+  /** Drops the pose it was holding. */
+  free() {
+    this.clip = null;
+    this.swinging = false;
+  }
   hit() {
     // Fast combos would otherwise keep the target solid white.
     if (this.flash < 0.05) this.flash = 0.45;
@@ -120,7 +135,10 @@ export class Actor {
         this.swinging = false;
         // A full turn ends where it began, instead of unwinding.
         const r = this.rig.bones['body']?.rotation;
-        if (r) r.y = Math.atan2(Math.sin(r.y), Math.cos(r.y));
+        if (r) {
+          r.y = Math.atan2(Math.sin(r.y), Math.cos(r.y));
+          r.x = Math.atan2(Math.sin(r.x), Math.cos(r.x));
+        }
       }
     }
     if (!this.clip && !this.dead) this.motion(this, this.time, pose);
