@@ -10,8 +10,8 @@ interface Arm {
   fore: number;
   /** Shorter when the limb points at the viewer. */
   long?: [number, number];
-  /** Closed around a grip, open with the fingers spread, resting on the hip, or at ease. */
-  hand: 'fist' | 'open' | 'hip' | 'ease';
+  /** Closed around a grip, resting on the hip, or at ease. */
+  hand: 'fist' | 'hip' | 'ease';
   /** Turn of the hand when it does not follow the forearm. */
   turn?: number;
   /** Swaps the side of the thumb. */
@@ -48,357 +48,152 @@ export interface Pose {
   box: [x: number, y: number, w: number, h: number];
 }
 
-export const POSES: Record<ClassId, Pose> = {
-  // Greatsword against the shoulder, fist on the hip.
-  guerrero: {
-    lean: 0.07,
-    tilt: -0.05,
-    arms: [
-      { upper: -38, fore: -158, long: [112, 96], hand: 'fist', hold: -24, turn: -112 },
-      { upper: 46, fore: -40, long: [118, 100], hand: 'hip' },
-    ],
-    legs: [
-      { thigh: -13, shin: -5, shoe: 'front', foot: 10 },
-      { thigh: 17, shin: 11, shoe: 'side', foot: 4, flip: true },
-    ],
-    near: 0,
+/** The coat hanging, moved by the wind the more the lower it gets. */
+function coat(wind: number, open = 1): Pick<Pose, 'tails' | 'back'> {
+  const blow = (l: P[]) =>
+    l.map(([x, y]): P => {
+      const k = Math.max(0, (y - 420) / 460) ** 1.6;
+      return [x + ((x - 326) * (open - 1) + wind * 100) * k, y - Math.abs(wind) * 26 * k];
+    });
+  return {
     tails: [
       {
-        in: [
-          [257, 420],
-          [232, 520],
-          [196, 620],
-          [150, 700],
-          [92, 756],
-        ],
-        out: [
-          [238, 410],
-          [194, 490],
-          [140, 580],
-          [92, 670],
-          [92, 756],
-        ],
-      },
-      {
-        in: [
-          [392, 400],
-          [424, 520],
-          [474, 620],
-          [530, 700],
-          [604, 744],
-        ],
-        out: [
-          [446, 420],
-          [504, 500],
-          [570, 580],
-          [606, 660],
-          [604, 744],
-        ],
-      },
-    ],
-    back: [
-      [214, 540],
-      [168, 690],
-      [250, 730],
-      [340, 700],
-      [430, 736],
-      [512, 690],
-      [474, 540],
-    ],
-    cape: { wind: 0.12, long: 0.98 },
-    box: [330, -140, 700, 1136],
-  },
-  // Low lunge, one dagger before the chest and the other behind.
-  asesino: {
-    lean: -0.24,
-    tilt: 0.16,
-    arms: [
-      { upper: -76, fore: 152, long: [100, 96], hand: 'fist', hold: -62, turn: -170 },
-      { upper: 62, fore: 82, long: [118, 104], hand: 'fist', hold: 118, flip: true },
-    ],
-    legs: [
-      { thigh: -66, shin: 6, long: [184, 196], shoe: 'side', foot: 0 },
-      { thigh: 44, shin: 60, long: [190, 196], shoe: 'side', foot: -26, flip: true },
-    ],
-    near: 0,
-    tails: [
-      {
-        in: [
-          [257, 420],
-          [262, 500],
-          [250, 580],
-          [262, 660],
-          [312, 724],
-        ],
-        out: [
-          [238, 410],
-          [206, 490],
-          [190, 580],
-          [218, 676],
-          [312, 724],
-        ],
-      },
-      {
-        in: [
-          [392, 400],
-          [470, 474],
-          [570, 500],
-          [676, 470],
-          [770, 372],
-        ],
-        out: [
-          [446, 420],
-          [520, 410],
-          [606, 396],
-          [690, 350],
-          [770, 372],
-        ],
-      },
-    ],
-    back: [
-      [250, 540],
-      [286, 660],
-      [400, 700],
-      [540, 650],
-      [650, 560],
-      [540, 450],
-    ],
-    cape: { wind: 0.34, long: 0.72 },
-    box: [396, 0, 800, 860],
-  },
-  // Floating, a spell in the raised hand.
-  mago: {
-    lean: 0.05,
-    tilt: -0.1,
-    arms: [
-      { upper: -46, fore: -74, long: [116, 96], hand: 'fist', hold: -9 },
-      { upper: 66, fore: 152, long: [112, 100], hand: 'open', turn: 168 },
-    ],
-    legs: [
-      { thigh: -4, shin: 5, shoe: 'front', foot: 6 },
-      { thigh: 26, shin: -30, long: [172, 168], shoe: 'side', foot: 48, flip: true },
-    ],
-    near: 1,
-    tails: [
-      {
-        in: [
-          [257, 420],
-          [236, 540],
-          [196, 650],
-          [140, 740],
-          [58, 790],
-        ],
-        out: [
-          [238, 410],
-          [180, 510],
-          [112, 610],
-          [58, 700],
-          [58, 790],
-        ],
-      },
-      {
-        in: [
-          [392, 400],
-          [416, 520],
-          [470, 640],
-          [540, 730],
-          [634, 770],
-        ],
-        out: [
-          [446, 420],
-          [520, 510],
-          [600, 600],
-          [640, 690],
-          [634, 770],
-        ],
-      },
-    ],
-    back: [
-      [196, 580],
-      [160, 730],
-      [250, 800],
-      [330, 750],
-      [420, 820],
-      [520, 740],
-      [480, 560],
-    ],
-    cape: { wind: -0.1, long: 0.98 },
-    box: [336, -40, 720, 1040],
-  },
-  // Weight on one leg, light on the open palm.
-  sanador: {
-    lean: -0.05,
-    tilt: 0.1,
-    arms: [
-      { upper: -24, fore: -64, long: [122, 88], hand: 'fist', hold: 5 },
-      { upper: 22, fore: 98, long: [118, 100], hand: 'open', turn: 112 },
-    ],
-    legs: [
-      { thigh: 3, shin: 0, shoe: 'front', foot: 4 },
-      { thigh: 13, shin: -9, shoe: 'side', foot: 16, flip: true },
-    ],
-    near: 0,
-    tails: [
-      {
-        in: [
+        in: blow([
           [257, 420],
           [246, 540],
-          [226, 670],
-          [206, 790],
-          [150, 880],
-        ],
-        out: [
+          [228, 670],
+          [212, 790],
+          [172, 876],
+        ]),
+        out: blow([
           [238, 410],
-          [198, 520],
-          [158, 660],
-          [132, 780],
-          [150, 880],
-        ],
+          [208, 520],
+          [176, 660],
+          [152, 780],
+          [172, 876],
+        ]),
       },
       {
-        in: [
+        in: blow([
           [392, 400],
-          [410, 540],
-          [446, 660],
-          [500, 760],
-          [590, 830],
-        ],
-        out: [
+          [406, 540],
+          [432, 660],
+          [470, 770],
+          [534, 850],
+        ]),
+        out: blow([
           [446, 420],
-          [492, 520],
-          [546, 620],
-          [590, 720],
-          [590, 830],
-        ],
+          [478, 520],
+          [514, 630],
+          [540, 740],
+          [534, 850],
+        ]),
       },
     ],
-    back: [
-      [222, 560],
-      [190, 770],
-      [280, 850],
-      [370, 810],
-      [470, 830],
-      [462, 560],
-    ],
-    cape: { wind: 0.06, long: 1 },
-    box: [340, -10, 700, 1040],
-  },
-  // Behind the shield, sword ready over the shoulder.
-  tanque: {
-    lean: 0.06,
+    back: blow([
+      [226, 560],
+      [204, 770],
+      [286, 836],
+      [370, 806],
+      [462, 822],
+      [456, 560],
+    ]),
+  };
+}
+const STAND: Pose['legs'] = [
+  { thigh: -7, shin: -2, shoe: 'front', foot: 3 },
+  { thigh: 9, shin: 4, long: [198, 196], shoe: 'front', foot: -4, flip: true },
+];
+/** One foot ahead of the other, as if walking up to you. */
+const WALK: Pose['legs'] = [
+  { thigh: -3, shin: 3, shoe: 'front', foot: 2 },
+  { thigh: 8, shin: 1, long: [190, 168], shoe: 'front', foot: -3, flip: true },
+];
+const BOX: Pose['box'] = [330, -56, 660, 1046];
+/** Arm at rest beside the body. */
+const REST: Arm = { upper: 14, fore: 5, long: [130, 104], hand: 'ease' };
+
+export const POSES: Record<ClassId, Pose> = {
+  // Greatsword low at the side.
+  guerrero: {
+    lean: 0.03,
     tilt: -0.02,
-    arms: [
-      { upper: -78, fore: -166, long: [118, 100], hand: 'fist', hold: 32, turn: -118 },
-      { upper: 28, fore: -14, long: [104, 78], hand: 'fist' },
-    ],
-    legs: [
-      { thigh: -31, shin: -4, long: [196, 198], shoe: 'side', foot: 0 },
-      { thigh: 30, shin: 6, long: [196, 198], shoe: 'side', foot: 0, flip: true },
-    ],
+    arms: [{ upper: -20, fore: -34, hand: 'fist', hold: 196, turn: -66 }, REST],
+    legs: STAND,
     near: 0,
-    tails: [
-      {
-        in: [
-          [257, 420],
-          [226, 510],
-          [170, 600],
-          [110, 670],
-          [40, 700],
-        ],
-        out: [
-          [238, 410],
-          [176, 480],
-          [108, 550],
-          [52, 620],
-          [40, 700],
-        ],
-      },
-      {
-        in: [
-          [392, 400],
-          [434, 510],
-          [494, 610],
-          [560, 680],
-          [634, 706],
-        ],
-        out: [
-          [446, 420],
-          [520, 490],
-          [590, 560],
-          [632, 630],
-          [634, 706],
-        ],
-      },
-    ],
-    back: [
-      [210, 540],
-      [180, 690],
-      [270, 730],
-      [350, 700],
-      [440, 730],
-      [510, 680],
-      [470, 540],
-    ],
-    cape: { wind: 0, long: 0.92 },
-    box: [330, -60, 780, 1000],
+    ...coat(0.35),
+    cape: { wind: 0.08, long: 0.98 },
+    box: BOX,
   },
-  // Full draw towards the left.
-  arquero: {
-    lean: 0.1,
-    tilt: -0.12,
+  // A dagger in each hand, walking.
+  asesino: {
+    lean: -0.03,
+    tilt: 0.03,
     arms: [
-      { upper: -76, fore: -84, long: [104, 98], hand: 'fist', hold: 4 },
-      { upper: 104, fore: -80, long: [112, 104], hand: 'fist', flip: false },
+      { upper: -22, fore: -30, long: [128, 102], hand: 'fist', hold: 168, turn: -66 },
+      { upper: 20, fore: 26, long: [128, 102], hand: 'fist', hold: 190, turn: 66 },
+    ],
+    legs: WALK,
+    near: 0,
+    ...coat(0.6),
+    cape: { wind: 0.12, long: 0.96 },
+    box: BOX,
+  },
+  // Staff on the ground, the other hand on the hip.
+  mago: {
+    lean: 0.03,
+    tilt: -0.04,
+    arms: [
+      { upper: -24, fore: -66, long: [122, 92], hand: 'fist', hold: 0 },
+      { upper: 42, fore: -38, long: [116, 98], hand: 'hip' },
+    ],
+    legs: STAND,
+    near: 0,
+    ...coat(0.3, 1.1),
+    cape: { wind: 0.06, long: 1 },
+    box: BOX,
+  },
+  // Staff on the ground, at ease.
+  sanador: {
+    lean: -0.02,
+    tilt: 0.05,
+    arms: [{ upper: -22, fore: -60, long: [122, 90], hand: 'fist', hold: 0 }, REST],
+    legs: WALK,
+    near: 0,
+    ...coat(0.2),
+    cape: { wind: 0.05, long: 1 },
+    box: BOX,
+  },
+  // Feet planted, shield on the arm and sword low.
+  tanque: {
+    lean: 0,
+    tilt: 0,
+    arms: [
+      { upper: -22, fore: -34, hand: 'fist', hold: 196, turn: -66 },
+      { upper: 24, fore: -8, long: [116, 84], hand: 'fist' },
     ],
     legs: [
-      { thigh: -19, shin: -11, shoe: 'side', foot: -4 },
-      { thigh: 22, shin: 13, shoe: 'side', foot: 4, flip: true },
+      { thigh: -12, shin: -4, shoe: 'front', foot: 4 },
+      { thigh: 13, shin: 4, shoe: 'front', foot: -4, flip: true },
     ],
     near: 0,
-    tails: [
-      {
-        in: [
-          [257, 420],
-          [244, 520],
-          [236, 630],
-          [256, 720],
-          [318, 780],
-        ],
-        out: [
-          [238, 410],
-          [202, 510],
-          [180, 630],
-          [214, 740],
-          [318, 780],
-        ],
-      },
-      {
-        in: [
-          [392, 400],
-          [438, 510],
-          [522, 590],
-          [620, 620],
-          [716, 578],
-        ],
-        out: [
-          [446, 420],
-          [520, 466],
-          [604, 500],
-          [676, 516],
-          [716, 578],
-        ],
-      },
+    ...coat(0.1, 1.12),
+    cape: { wind: 0, long: 0.98 },
+    box: BOX,
+  },
+  // Bow in hand, the other on the hip.
+  arquero: {
+    lean: 0.03,
+    tilt: -0.05,
+    arms: [
+      { upper: -24, fore: -50, long: [124, 98], hand: 'fist', hold: 6 },
+      { upper: 42, fore: -38, long: [116, 98], hand: 'hip' },
     ],
-    back: [
-      [220, 540],
-      [226, 700],
-      [330, 760],
-      [450, 730],
-      [570, 660],
-      [500, 500],
-    ],
-    cape: { wind: 0.16, long: 0.92 },
-    box: [330, -30, 800, 1030],
+    legs: WALK,
+    near: 0,
+    ...coat(0.6),
+    cape: { wind: 0.1, long: 0.96 },
+    box: BOX,
   },
 };
 

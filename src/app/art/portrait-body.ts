@@ -655,7 +655,7 @@ export function hand(s: Sheet, skin: string, [, b, c]: P[], a: Hold, gloves?: It
     [148, 358],
     () => {
       if (a.hand === 'fist' || a.hand === 'hip') fist(s, color, !!gloves);
-      else fingers(s, color, !!gloves, a.hand === 'open' ? 1 : 0.25);
+      else fingers(s, color, !!gloves, 0.25);
     },
     q.sx * k,
     k,

@@ -340,8 +340,7 @@ export function shield(g: G, item: Item) {
   if (r >= 2 || e) gem(g, 0, -40, 34, 60, lamp, 40);
   else cel(g, 'M0 -96 L32 -40 L0 16 L-32 -40Z', steel(g, -30, -90, 30, 10, c.trim));
 }
-/** `pull` is how far the string is drawn, with an arrow on it. */
-export function bow(g: G, item: Item, pull = 0) {
+export function bow(g: G, item: Item) {
   const e = elementOf(item);
   const c = paletteOf(item);
   const r = item.rank;
@@ -350,7 +349,7 @@ export function bow(g: G, item: Item, pull = 0) {
   const wood = r >= 4 ? c.plate : r ? c.trim : '#6b4a2e';
   g.strokeStyle = r >= 2 || e ? mix(fire, '#ffffff', 0.4) : '#dfe6ee';
   g.lineWidth = 5;
-  g.stroke(new Path2D(`M92 ${-L} L${92 + pull} 0 L92 ${L}`));
+  g.stroke(new Path2D(`M92 ${-L} L92 ${L}`));
   for (const s of [-1, 1]) {
     if (r >= 3)
       for (let i = 0; i < 2; i++)
@@ -383,21 +382,9 @@ export function bow(g: G, item: Item, pull = 0) {
   cel(g, 'M-24 -62 L20 -62 L24 0 L20 62 L-24 62 L-18 0Z', mix(c.dark, '#1b1822', 0.4), () => {
     for (let y = -60; y < 60; y += 24) pen(g, [-26, y + 10], [0, y + 4], [26, y - 6], 6, c.trim, 1);
   });
-  if (!pull) return;
-  cel(g, `M${92 + pull} -5 L-190 -5 L-190 5 L${92 + pull} 5Z`, '#d9c7a2', undefined, 3);
-  glow(g, fire, r >= 2 || e ? 40 : 0, () =>
-    cel(g, 'M-280 0 L-180 -26 L-200 0 L-180 26Z', r >= 2 || e ? fire : '#c9d2e0'),
-  );
-  for (const s of [-1, 1])
-    cel(
-      g,
-      `M${60 + pull} 0 L${84 + pull} ${s * 26} L${-6 + pull} ${s * 26} L${-36 + pull} 0Z`,
-      s > 0 ? dusk(fire, 0.3) : fire,
-      undefined,
-      3,
-    );
 }
-export function staff(g: G, cls: ClassId, item: Item) {
+/** `foot` is where the shaft ends, below the grip. */
+export function staff(g: G, cls: ClassId, item: Item, foot = 700) {
   const e = elementOf(item);
   const c = paletteOf(item);
   const r = item.rank;
@@ -405,14 +392,18 @@ export function staff(g: G, cls: ClassId, item: Item) {
   const y = cls === 'mago' ? -820 : -700;
   cel(
     g,
-    `M-13 700 L-15 ${y + 90} L15 ${y + 90} L13 700Z`,
+    `M-13 ${foot} L-15 ${y + 90} L15 ${y + 90} L13 ${foot}Z`,
     steel(g, -15, 0, 15, 0, r >= 2 ? c.dark : '#6b4a34'),
     () => {
       for (let q = -60; q < 60; q += 26)
         pen(g, [-16, q + 12], [0, q + 8], [16, q - 4], 7, c.trim, 1);
     },
   );
-  cel(g, 'M0 660 L22 700 L0 800 L-22 700Z', steel(g, -20, 660, 20, 780, c.trim));
+  cel(
+    g,
+    `M0 ${foot - 40} L22 ${foot} L0 ${foot + 100} L-22 ${foot}Z`,
+    steel(g, -20, foot - 40, 20, foot + 80, c.trim),
+  );
   const wood = r ? c.trim : '#6b4a34';
   if (cls === 'mago') {
     for (const s of [-1, 1]) {
@@ -452,47 +443,4 @@ export function staff(g: G, cls: ClassId, item: Item) {
     element(g, e, 0, 300, 90);
     g.restore();
   }
-}
-
-/** Light gathering over an open hand. */
-export function spell(g: G, x: number, y: number, color: string, soft: boolean) {
-  g.save();
-  g.translate(x, y);
-  const l = g.createRadialGradient(0, 0, 6, 0, 0, 230);
-  l.addColorStop(0, alpha(mix(color, '#ffffff', 0.7), 0.95));
-  l.addColorStop(0.2, alpha(color, 0.6));
-  l.addColorStop(1, alpha(color, 0));
-  g.fillStyle = l;
-  g.fillRect(-230, -230, 460, 460);
-  glow(g, color, 40, () => {
-    g.strokeStyle = mix(color, '#ffffff', 0.55);
-    for (const [r, w, a, b] of [
-      [96, 6, 0.3, 5],
-      [122, 3, 2, 7.2],
-      [150, 5, 3.4, 5.2],
-    ]) {
-      g.lineWidth = w;
-      g.beginPath();
-      g.ellipse(0, 0, r, soft ? r * 0.42 : r, soft ? 0 : -0.4, a, b);
-      g.stroke();
-    }
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.arc(0, 0, 30, 0, 7);
-    g.fill();
-  });
-  for (let i = 0; i < 9; i++) {
-    const a = i * 2.4;
-    const d = 110 + rnd(i + 5) * 110;
-    gem(
-      g,
-      Math.cos(a) * d,
-      Math.sin(a) * d - (soft ? 60 : 0),
-      5 + rnd(i) * 6,
-      11 + rnd(i) * 12,
-      color,
-      14,
-    );
-  }
-  g.restore();
 }

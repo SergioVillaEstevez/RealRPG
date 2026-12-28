@@ -22,9 +22,10 @@ export interface Mood {
 /** The sheet for the whole body. */
 export const FULL = { x: -480, y: 10, w: 1960, h: 3010 };
 
-function weapon(g: G, cls: ClassId, item: Item, pull: number) {
-  if (cls === 'arquero') draw.bow(g, item, pull);
-  else if (cls === 'mago' || cls === 'sanador') draw.staff(g, cls, item);
+/** `foot`: how far below the hand the ground is. */
+function weapon(g: G, cls: ClassId, item: Item, foot: number) {
+  if (cls === 'arquero') draw.bow(g, item);
+  else if (cls === 'mago' || cls === 'sanador') draw.staff(g, cls, item, foot);
   else {
     // The greatsword earns its name.
     if (cls === 'guerrero') g.scale(1.26, 1.02);
@@ -66,14 +67,8 @@ export function drawPortrait(g: G, hero: Hero, gear: Gear, mood: Mood = {}) {
       g.save();
       g.translate(x, y);
       g.rotate(a.hold * RAD);
-      const [rx, ry] = body.gripAt(s, b.arms[1], pose.arms[1]);
-      weapon(g, cls, arms, cls === 'arquero' ? Math.hypot(rx - x, ry - y) - 92 : 0);
+      weapon(g, cls, arms, 2860 - y);
       g.restore();
-    }
-    if (a.hand === 'open') {
-      const [ox, oy] = step(bone[2], cls === 'mago' ? 172 : 176, cls === 'mago' ? 96 : 62);
-      const [px, py] = [(ox - 318) * 2.9 + (cls === 'mago' ? 0 : 90), oy * 2.9 + 155];
-      draw.spell(g, px, py, aura, cls === 'sanador');
     }
     body.hand(s, skin, bone, a, gloves);
     body.sleeve(s, d, bone);
@@ -101,7 +96,7 @@ export function drawPortrait(g: G, hero: Hero, gear: Gear, mood: Mood = {}) {
   g.lineCap = 'round';
   g.save();
   g.translate(nx - ux, ny - uy);
-  if (gear.reliquia) draw.relic(g, gear.reliquia, cls === 'arquero' ? 420 : -400, 330);
+  if (gear.reliquia) draw.relic(g, gear.reliquia, -430, 330);
   g.restore();
   if (gear.capa) body.cape(s, gear.capa, pose.cape);
   if (cls === 'arquero') body.quiver(s, aura, d.trim);
