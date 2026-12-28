@@ -142,6 +142,13 @@ const STAR = [0, 1, 2].map((k) => {
                   : 'Todavía no la tienes registrada. Encuéntrala, fórjala o vence a un rival que la lleve.'
               }}
             </p>
+            @if (game.save()?.dev) {
+              @if (game.canUse(o.item)) {
+                <button class="btn try" (click)="wear(o.item)">Equipar para probar</button>
+              } @else {
+                <p class="found">Solo la puede llevar otra clase.</p>
+              }
+            }
           </article>
         </div>
       }
@@ -656,6 +663,10 @@ const STAR = [0, 1, 2].map((k) => {
       object-fit: contain;
       filter: drop-shadow(0 4px 3px rgba(40, 20, 0, 0.45));
     }
+    .try {
+      width: 100%;
+      color: #06101c;
+    }
     .seal {
       position: absolute;
       right: 5%;
@@ -909,7 +920,12 @@ const STAR = [0, 1, 2].map((k) => {
   `,
 })
 export class Codex {
-  private readonly game = inject(GameService);
+  protected readonly game = inject(GameService);
+  protected wear(i: Item) {
+    this.game.summon(i);
+    this.open.set(null);
+    this.game.notify('Equipado');
+  }
   protected readonly splash = SPLASH;
   protected readonly star = STAR;
   protected readonly ranks = RANKS;

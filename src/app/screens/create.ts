@@ -8,7 +8,7 @@ import { ClassId, Hero, Look } from '../core/models';
 import { AURAS, EYES, HAIR_COLORS, HAIR_FOR, SKINS, starterGear } from '../core/rules';
 import { TREES } from '../core/skills';
 import { HunterView } from '../ui/hunter-view';
-import { flat, Splash, toggleFlat } from '../ui/portrait-view';
+import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
 
 type RowKey =
   | 'eyeShape'
@@ -67,17 +67,19 @@ const ROWS: Record<Tab, Row[]> = {
         <app-hunter-view
           [hero]="hero()"
           [equip]="gear()"
-          [distance]="step() === 1 ? (tab() !== 'pelo' ? 2.9 : 3.3) : 7.6"
-          [aim]="step() === 1 ? (tab() !== 'pelo' ? 1.3 : 1.27) : 0.35"
+          [distance]="step() === 1 ? (tab() !== 'pelo' ? 2.9 : 3.3) : step() ? 7.6 : 10.8"
+          [aim]="step() === 1 ? (tab() !== 'pelo' ? 1.3 : 1.27) : step() ? 0.35 : -0.42"
         />
       }
-      <button
-        class="swap"
-        (click)="toggle()"
-        [attr.aria-label]="flat() ? 'Ver en 3D' : 'Ver ilustración'"
-      >
-        {{ flat() ? '3D' : '2D' }}
-      </button>
+      @if (hasFlat) {
+        <button
+          class="swap"
+          (click)="toggle()"
+          [attr.aria-label]="flat() ? 'Ver en 3D' : 'Ver ilustración'"
+        >
+          {{ flat() ? '3D' : '2D' }}
+        </button>
+      }
       <header>
         @if (step() === 0) {
           <h1>Has despertado</h1>
@@ -228,9 +230,19 @@ const ROWS: Record<Tab, Row[]> = {
             <button class="btn ghost" (click)="step.set(step() - 1)">Atrás</button>
           }
           <button class="btn grow" [disabled]="step() === 2 && !name().trim()" (click)="next()">
-            {{ edit ? 'Guardar' : step() === 2 ? 'Empezar' : 'Continuar' }}
+            {{ edit ? 'Guardar personaje' : step() === 2 ? 'Empezar' : 'Continuar' }}
           </button>
         </div>
+        @if (!edit && step() === 0) {
+          <button class="link load" (click)="file.click()">Cargar un personaje guardado</button>
+          <input
+            #file
+            type="file"
+            accept="application/json,.json"
+            hidden
+            (change)="restore(file)"
+          />
+        }
       </section>
     </div>
   `,
@@ -258,11 +270,17 @@ const ROWS: Record<Tab, Row[]> = {
       text-shadow: 0 2px 10px #000;
     }
     h1 {
-      font-size: 2.125rem;
+      font-size: min(2.125rem, 8vw);
     }
     section {
       position: absolute;
       inset: auto 12px calc(14px + env(safe-area-inset-bottom));
+    }
+    .load {
+      display: block;
+      width: 100%;
+      min-height: 44px;
+      margin-bottom: -8px;
     }
     .classes {
       display: grid;
@@ -280,6 +298,19 @@ const ROWS: Record<Tab, Row[]> = {
       align-content: start;
       min-height: 252px;
     }
+    .info {
+      min-height: 158px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 3px 10px;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .stats .bar {
+      height: 6px;
+    }
     /* On short phones the options scroll, so the face stays in view. */
     @media (max-height: 740px) {
       .rows {
@@ -293,19 +324,12 @@ const ROWS: Record<Tab, Row[]> = {
       section.stack {
         gap: 8px;
       }
-    }
-    .info {
-      min-height: 158px;
-    }
-    .stats {
-      display: grid;
-      grid-template-columns: 92px 1fr;
-      gap: 3px 10px;
-      align-items: center;
-      margin-top: 8px;
-    }
-    .stats .bar {
-      height: 6px;
+      .info {
+        min-height: 0;
+      }
+      .info .stats {
+        display: none;
+      }
     }
     .pick {
       display: grid;
@@ -366,6 +390,7 @@ const ROWS: Record<Tab, Row[]> = {
 })
 export class Create {
   protected readonly flat = flat;
+  protected readonly hasFlat = HAS_FLAT;
   protected readonly toggle = toggleFlat;
   private readonly game = inject(GameService);
   protected readonly router = inject(Router);
@@ -444,6 +469,9 @@ export class Create {
     // Two colours at once would be too common otherwise.
     if ('hairTip' in next && Math.random() < 0.6) next.hairTip = undefined;
     this.set(next as Partial<Look>);
+  }
+  protected async restore(input: HTMLInputElement) {
+    if (await this.game.restoreFile(input)) this.router.navigateByUrl('/');
   }
   protected next() {
     if (this.edit) {

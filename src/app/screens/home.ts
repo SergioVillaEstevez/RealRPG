@@ -4,10 +4,16 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { className, RANK_COLORS, RANKS, STATS } from '../core/data';
 import { GameService } from '../core/game.service';
 import { HunterView } from '../ui/hunter-view';
-import { flat, Splash, toggleFlat } from '../ui/portrait-view';
+import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
 import { Icon } from '../ui/icon';
 
-type Panel = 'atributos' | 'ajustes' | null;
+type Panel = 'atributos' | 'opciones' | 'codigo' | 'borrar' | null;
+const PANELS = {
+  atributos: 'Atributos',
+  opciones: 'Opciones',
+  codigo: 'Código',
+  borrar: 'Eliminar personaje',
+};
 
 @Component({
   selector: 'app-home',
@@ -20,13 +26,15 @@ type Panel = 'atributos' | 'ajustes' | null;
         } @else {
           <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6.7" [aim]="0.72" />
         }
-        <button
-          class="swap"
-          (click)="toggle()"
-          [attr.aria-label]="flat() ? 'Ver en 3D' : 'Ver ilustración'"
-        >
-          {{ flat() ? '3D' : '2D' }}
-        </button>
+        @if (hasFlat) {
+          <button
+            class="swap"
+            (click)="toggle()"
+            [attr.aria-label]="flat() ? 'Ver en 3D' : 'Ver ilustración'"
+          >
+            {{ flat() ? '3D' : '2D' }}
+          </button>
+        }
 
         <span class="kanji side" aria-hidden="true">狩人</span>
         <header>
@@ -42,8 +50,8 @@ type Panel = 'atributos' | 'ajustes' | null;
                 }
               </p>
             </div>
-            <button class="closer" (click)="panel.set('ajustes')" aria-label="Ajustes">
-              <app-icon name="gear" />
+            <button class="options" (click)="panel.set('opciones')">
+              <app-icon name="gear" [size]="20" />Opciones
             </button>
           </div>
           <div class="bar xp">
@@ -94,7 +102,7 @@ type Panel = 'atributos' | 'ajustes' | null;
           <div class="sheet-bg" style="z-index: 40" (click)="close()">
             <div class="sheet win stack" role="dialog" (click)="$event.stopPropagation()">
               <div class="row between">
-                <h2>{{ p === 'atributos' ? 'Atributos' : 'Ajustes' }}</h2>
+                <h2>{{ titles[p] }}</h2>
                 <button class="closer" (click)="close()" aria-label="Cerrar">
                   <app-icon name="close" />
                 </button>
@@ -138,16 +146,31 @@ type Panel = 'atributos' | 'ajustes' | null;
                     >
                   </div>
                 }
-                @case ('ajustes') {
-                  <p>
-                    Tu partida se guarda solo en este teléfono. Haz una copia si vas a cambiar de
-                    móvil o a borrar los datos del navegador.
-                  </p>
-                  <a class="btn block" routerLink="/aspecto" style="text-decoration: none"
-                    >Cambiar aspecto</a
-                  >
-                  <button class="btn ghost block" (click)="exportSave()">Guardar copia</button>
-                  <button class="btn ghost block" (click)="file.click()">Restaurar copia</button>
+                @case ('opciones') {
+                  <a class="opt" routerLink="/aspecto">
+                    <app-icon name="hunter" [size]="28" />
+                    <span class="grow">
+                      <b>Cambiar aspecto</b>
+                      <span>Cara, gesto, pelo y colores</span>
+                    </span>
+                    <app-icon name="next" />
+                  </a>
+                  <button class="opt" (click)="exportSave()">
+                    <app-icon name="scroll" [size]="28" />
+                    <span class="grow">
+                      <b>Guardar personaje</b>
+                      <span>Descarga una copia para no perderlo o cambiar de móvil</span>
+                    </span>
+                    <app-icon name="next" />
+                  </button>
+                  <button class="opt" (click)="file.click()">
+                    <app-icon name="up" [size]="28" />
+                    <span class="grow">
+                      <b>Cargar personaje</b>
+                      <span>Sustituye al actual por el de una copia</span>
+                    </span>
+                    <app-icon name="next" />
+                  </button>
                   <input
                     #file
                     type="file"
@@ -155,19 +178,65 @@ type Panel = 'atributos' | 'ajustes' | null;
                     hidden
                     (change)="importSave(file)"
                   />
-                  @if (confirming()) {
-                    <p>Se borrará a {{ s.hero.name }} con todo su equipo. No se puede deshacer.</p>
+                  <button class="opt" (click)="panel.set('codigo')">
+                    <app-icon name="lock" [size]="28" />
+                    <span class="grow">
+                      <b>Código</b>
+                      <span>{{
+                        s.dev ? 'Modo desarrollador activo' : 'Escribe un código para desbloquear'
+                      }}</span>
+                    </span>
+                    <app-icon name="next" />
+                  </button>
+                  <button class="opt bad" (click)="panel.set('borrar')">
+                    <app-icon name="skull" [size]="28" />
+                    <span class="grow">
+                      <b>Eliminar personaje</b>
+                      <span>Empieza de cero</span>
+                    </span>
+                    <app-icon name="next" />
+                  </button>
+                  <p class="dim small">
+                    La partida se guarda sola en este teléfono mientras juegas.
+                  </p>
+                }
+                @case ('codigo') {
+                  <form class="stack" (submit)="$event.preventDefault(); redeem(code.value)">
+                    <input
+                      #code
+                      class="code"
+                      (input)="wrong.set(false)"
+                      aria-label="Código"
+                      placeholder="Escribe el código"
+                      autocomplete="off"
+                      autocapitalize="off"
+                      spellcheck="false"
+                    />
+                    @if (wrong()) {
+                      <p role="alert" class="bad">
+                        Ese código no existe. Revisa cómo está escrito.
+                      </p>
+                    }
                     <div class="row">
-                      <button class="btn ghost grow" (click)="confirming.set(false)">
-                        Conservar
+                      <button type="button" class="btn ghost" (click)="panel.set('opciones')">
+                        Atrás
                       </button>
-                      <button class="btn danger grow" (click)="erase()">Borrar personaje</button>
+                      <button class="btn grow">Usar código</button>
                     </div>
-                  } @else {
-                    <button class="link" (click)="confirming.set(true)">
-                      Borrar personaje y empezar de nuevo
+                  </form>
+                }
+                @case ('borrar') {
+                  <p>
+                    Se borra a {{ s.hero.name }} y todo lo que tiene: armas, armaduras, mochila,
+                    oro, esencia, nivel, habilidades, misiones, logros y códice. No se puede
+                    deshacer.
+                  </p>
+                  <div class="row">
+                    <button class="btn ghost grow" (click)="panel.set('opciones')">
+                      Conservar
                     </button>
-                  }
+                    <button class="btn danger grow" (click)="erase()">Eliminar todo</button>
+                  </div>
                 }
               }
             </div>
@@ -193,6 +262,55 @@ type Panel = 'atributos' | 'ajustes' | null;
       color: #fff;
       background: linear-gradient(180deg, #3b4fb8, #1b2350);
       clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+    }
+    .options {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+      align-self: flex-start;
+      height: 44px;
+      padding: 0 16px;
+      font: 700 1rem var(--head);
+      background: linear-gradient(180deg, #2b3570, #161b3d);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+    }
+    .opt {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      min-height: 60px;
+      padding: 8px 14px;
+      text-align: left;
+      text-decoration: none;
+      color: var(--ink);
+      background: rgba(120, 150, 255, 0.1);
+    }
+    .opt b {
+      display: block;
+      font: 700 1.125rem/1.25 var(--head);
+    }
+    .opt .grow span {
+      color: var(--dim);
+      font-size: 0.9375rem;
+      line-height: 1.2;
+    }
+    .opt app-icon {
+      color: var(--system);
+    }
+    .bad,
+    .opt.bad b,
+    .opt.bad app-icon {
+      color: #ff8598;
+    }
+    .code {
+      width: 100%;
+      min-height: 52px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      background: rgba(5, 6, 18, 0.7);
+      font: 700 1.25rem var(--head);
     }
     .side {
       z-index: 0;
@@ -291,7 +409,11 @@ type Panel = 'atributos' | 'ajustes' | null;
       font: 400 1.75rem/1.05 var(--impact);
       text-shadow: 2px 2px 0 #4a2fb0;
     }
+    .row > .ghost.grow {
+      padding-inline: 12px;
+    }
     .badge {
+      flex: none;
       min-width: 24px;
       padding: 4px 7px;
       background: var(--gold);
@@ -340,6 +462,7 @@ type Panel = 'atributos' | 'ajustes' | null;
 })
 export class Home {
   protected readonly flat = flat;
+  protected readonly hasFlat = HAS_FLAT;
   protected readonly toggle = toggleFlat;
   protected readonly game = inject(GameService);
   private readonly router = inject(Router);
@@ -348,7 +471,8 @@ export class Home {
   protected readonly panel = linkedSignal<Panel>(() =>
     this.query()?.get('ver') === 'atributos' ? 'atributos' : null,
   );
-  protected readonly confirming = signal(false);
+  protected readonly titles = PANELS;
+  protected readonly wrong = signal(false);
   protected readonly d = computed(() => this.game.derived()!);
   protected readonly hp = computed(() => Math.round((this.game.save()?.hp ?? 0) * this.d().hp));
   protected readonly className = computed(() =>
@@ -358,7 +482,7 @@ export class Home {
   protected readonly rankColor = computed(() => RANK_COLORS[this.game.rank()]);
   protected close() {
     this.panel.set(null);
-    this.confirming.set(false);
+    this.wrong.set(false);
     if (this.query()?.has('ver')) this.router.navigate([], { replaceUrl: true });
   }
   protected exportSave() {
@@ -369,17 +493,14 @@ export class Home {
     a.download = `realrpg-${s.hero.name}-nivel-${s.level}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
+    this.game.notify('Personaje guardado en tus descargas');
   }
   protected async importSave(input: HTMLInputElement) {
-    const text = await input.files?.[0]?.text();
-    input.value = '';
-    if (!text) return;
-    const ok = this.game.restore(text);
-    this.game.notify(
-      ok ? 'Partida restaurada' : 'Ese archivo no es una copia de RealRPG',
-      ok ? undefined : 'var(--blood)',
-    );
-    if (ok) this.close();
+    if (await this.game.restoreFile(input)) this.close();
+  }
+  protected redeem(text: string) {
+    if (this.game.redeem(text)) this.close();
+    else this.wrong.set(true);
   }
   protected erase() {
     this.game.erase();

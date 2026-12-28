@@ -1,0 +1,102 @@
+import { itemName, RANKS, SLOTS } from './data';
+import { itemKey, PAGES } from './lore';
+import { CountId, Item, Save, Slot, StatId } from './models';
+import { FEATS, modernize, STORY } from './quests';
+import { TREES } from './skills';
+
+/** Words typed in the options, in lower case, and what each one does to the save. */
+export const CODES: Record<string, { text: string; apply: (s: Save) => Save }> = {
+  desarrollador: { text: 'Modo desarrollador: todo desbloqueado', apply: unlockAll },
+};
+
+const VARIANTS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+const TOP = RANKS.length - 1;
+
+/** Everything the game has, at once. What the player already owned stays in the bag. */
+function unlockAll(s: Save): Save {
+  const { cls } = s.hero;
+  const nodes = TREES[cls].flatMap((b) => b.nodes);
+  const skills = Object.fromEntries(nodes.map((n) => [n.id, n.max]));
+  const level = Math.max(
+    s.level,
+    45,
+    nodes.reduce((a, n) => a + n.max, 0),
+  );
+  const piece = (slot: Slot, variant: number): Item => ({
+    id: `dev-${slot}-${variant}`,
+    slot,
+    rank: TOP as Item['rank'],
+    level,
+    plus: 10,
+    variant,
+    name: itemName(slot, TOP, variant, cls),
+    ...(slot === 'arma' ? { cls } : {}),
+  });
+  const own = [...Object.values(s.equip), ...s.bag].filter((i) => !i.id.startsWith('dev-'));
+  // Every weapon of the class, and the three shapes of each piece of armour.
+  const spare = SLOTS.flatMap(({ id }) =>
+    (id === 'arma' ? VARIANTS.slice(1) : [4, 8]).map((v) => piece(id, v)),
+  );
+
+  const goal = (metric: string) =>
+    Math.max(0, ...FEATS.filter((f) => f.metric === metric).map((f) => f.goals[2]));
+  const counts = { ...s.counts };
+  const COUNTS: CountId[] = [
+    'duels',
+    'ambushes',
+    'flawless',
+    'gold',
+    'pieces',
+    'legends',
+    'forged',
+    'upgrades',
+    'infused',
+    'potions',
+    'meals',
+    'dismantled',
+    'quests',
+    'days',
+  ];
+  for (const k of COUNTS) counts[k] = Math.max(counts[k] ?? 0, goal(k));
+  counts.bestPlus = 10;
+  counts.raidRank = RANKS.length;
+  const total = (k: keyof Save['totals']) => Math.max(s.totals[k], goal(k));
+
+  const kills = { ...s.codex?.kills };
+  const items: string[] = [];
+  for (const p of PAGES) {
+    if (p.kind === 'monstruo') {
+      const k = p.boss ? p.id + '*' : p.id;
+      kills[k] = Math.max(kills[k] ?? 0, 100);
+    } else if (p.kind === 'equipo')
+      items.push(...VARIANTS.map((variant) => itemKey({ ...p, variant }, cls)));
+  }
+
+  return modernize({
+    ...s,
+    dev: true,
+    level,
+    xp: 0,
+    points: Math.max(s.points, 30),
+    stats: Object.fromEntries(
+      Object.entries(s.stats).map(([k, n]) => [k, Math.max(n, 99)]),
+    ) as Record<StatId, number>,
+    skills,
+    gold: Math.max(s.gold, 999_999),
+    essence: Math.max(s.essence, 99_999),
+    potions: Math.max(s.potions, 99),
+    hp: 1,
+    equip: Object.fromEntries(SLOTS.map(({ id }) => [id, piece(id, 0)])),
+    bag: [...spare, ...own],
+    counts,
+    totals: {
+      walk: total('walk'),
+      wins: total('wins'),
+      raids: total('raids'),
+      chests: total('chests'),
+    },
+    codex: { items, kills },
+    story: STORY.flatMap((c) => c.quests.map((q) => q.id)),
+    feats: Object.fromEntries(FEATS.map((f) => [f.id, 3])),
+  });
+}

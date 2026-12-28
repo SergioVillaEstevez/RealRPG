@@ -1,10 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { GameService } from './game.service';
-import { itemKey } from './lore';
+import { itemKey, TOTAL_ITEMS, TOTAL_MONSTERS } from './lore';
 import { Encounter } from './models';
 import { monsterFoe, randomHunter } from './rules';
 import { Rng } from './rng';
-import { ALL } from './quests';
+import { ALL, STORY } from './quests';
+import { TREES } from './skills';
 
 const fight = (x: Partial<Encounter>): Encounter => ({
   kind: 'monstruo',
@@ -75,6 +76,59 @@ describe('GameService', () => {
     const bag = game.save()!.bag.length;
     game.claimTask('day', ALL);
     expect(game.save()!.bag.length).toBe(bag);
+  });
+
+  it('unlocks the whole game with the developer code, whatever its case', () => {
+    expect(game.redeem('nada')).toBe(false);
+    expect(game.redeem('constructor')).toBe(false);
+    expect(game.save()!.dev).toBeUndefined();
+    expect(game.redeem(' Desarrollador ')).toBe(true);
+    const s = game.save()!;
+    expect(s.codex!.items.length).toBe(TOTAL_ITEMS);
+    expect(Object.keys(s.codex!.kills).length).toBe(TOTAL_MONSTERS);
+    expect(Object.values(s.equip).every((i) => i.rank === 5)).toBe(true);
+    expect(s.bag.some((i) => i.id === 'inicio-arma')).toBe(true);
+    expect(game.chapter()).toBe(STORY.length);
+    expect(game.feats().filter((f) => f.tier < 3)).toEqual([]);
+    const nodes = TREES.guerrero.flatMap((b) => b.nodes);
+    expect(nodes.every((n) => game.learned()[n.id] === n.max)).toBe(true);
+    // Twice does not duplicate anything.
+    game.redeem('desarrollador');
+    expect(game.save()!.bag.length).toBe(s.bag.length);
+    expect(game.restore(JSON.stringify(s))).toBe(true);
+  });
+
+  it('wears pieces from the codex only in test mode', () => {
+    const piece = { ...game.save()!.equip.pecho!, rank: 3 as const, variant: 5 };
+    game.summon(piece);
+    expect(game.save()!.equip.pecho!.rank).toBe(0);
+    game.redeem('desarrollador');
+    const bag = game.save()!.bag.length;
+    game.summon(piece);
+    game.summon({ ...piece, variant: 2 });
+    expect(game.save()!.equip.pecho).toMatchObject({ rank: 3, variant: 2 });
+    expect(game.save()!.bag.length).toBe(bag + 1);
+  });
+
+  it('leaves nothing of an erased character', () => {
+    const hero = game.save()!.hero;
+    game.redeem('desarrollador');
+    game.erase();
+    TestBed.tick();
+    expect(game.save()).toBeNull();
+    expect(localStorage.getItem('realrpg.save')).toBeNull();
+    game.create(hero);
+    const s = game.save()!;
+    expect([s.level, s.gold, s.bag.length, s.skills, s.dev]).toEqual([
+      1,
+      100,
+      0,
+      undefined,
+      undefined,
+    ]);
+    expect(Object.keys(s.equip).sort()).toEqual(['arma', 'botas', 'pecho']);
+    expect(s.codex).toMatchObject({ kills: {} });
+    expect(s.codex!.items.length).toBe(3);
   });
 
   it('restores its own copies with everything in place', () => {

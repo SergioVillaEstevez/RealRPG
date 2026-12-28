@@ -313,7 +313,10 @@ export class WorldMap implements AfterViewInit, OnDestroy {
   protected readonly gap = computed(() => {
     const s = this.picked(),
       p = this.geo.pos();
-    return s && p ? Math.max(0, Math.ceil(distance(s.pos, p) - reachOf(s))) : 0;
+    // In test mode everything is within reach.
+    return s && p && !this.game.save()?.dev
+      ? Math.max(0, Math.ceil(distance(s.pos, p) - reachOf(s)))
+      : 0;
   });
 
   private map?: GlMap;
@@ -448,7 +451,7 @@ export class WorldMap implements AfterViewInit, OnDestroy {
         };
         this.markers.set(s.key, m);
       }
-      m.el.classList.toggle('near', distance(s.pos, pos) <= reachOf(s));
+      m.el.classList.toggle('near', !!this.game.save()?.dev || distance(s.pos, pos) <= reachOf(s));
     }
   }
 

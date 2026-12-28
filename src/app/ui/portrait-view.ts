@@ -10,8 +10,10 @@ const stored = () => {
     return null;
   }
 };
+/** The illustrated view is hidden: every screen shows the 3D hunter, without the button to change. */
+export const HAS_FLAT = false;
 /** Illustration or 3D model on the screens that offer both. Remembered on this phone. */
-export const flat = signal(stored() !== '3d');
+export const flat = signal(HAS_FLAT && stored() !== '3d');
 export function toggleFlat() {
   flat.update((v) => !v);
   try {

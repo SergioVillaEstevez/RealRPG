@@ -1,5 +1,5 @@
 import { computed, effect, Injectable, signal } from '@angular/core';
-import { CLASSES } from './data';
+import { CLASSES, itemName } from './data';
 import { CountId, Encounter, Hero, Item, Look, Loot, Save, Slot, Spot, StatId } from './models';
 import {
   derive,
@@ -21,7 +21,8 @@ import {
 import { ElementId, elementOf } from './elements';
 import { bonusOf, canLearn, cleanLearned, equippedSkills, freePoints, TREES } from './skills';
 import { randomSeed, Rng } from './rng';
-import { killKey } from './lore';
+import { itemKey, killKey } from './lore';
+import { CODES } from './codes';
 import {
   ALL,
   Board,
@@ -132,9 +133,61 @@ export class GameService {
     return !!s;
   }
 
+  /** Loads a copy made with "Guardar personaje". */
+  async restoreFile(input: HTMLInputElement): Promise<boolean> {
+    const text = await input.files?.[0]?.text();
+    input.value = '';
+    if (text === undefined) return false;
+    const ok = this.restore(text);
+    this.notify(
+      ok ? 'Personaje cargado' : 'Ese archivo no es un personaje de RealRPG',
+      ok ? undefined : 'var(--blood)',
+    );
+    return ok;
+  }
+
+  /** False when there is no such code. */
+  redeem(text: string): boolean {
+    const s = this.save();
+    const word = text.trim().toLowerCase();
+    const code = s && Object.hasOwn(CODES, word) && CODES[word];
+    if (!code) return false;
+    // Set at once: a banner for each achievement would take minutes.
+    this.save.set(code.apply(s));
+    this.news.set([]);
+    this.notify(code.text, '#f2c14e');
+    return true;
+  }
+  /** Test mode: puts on any piece straight from the codex. */
+  summon(piece: Item) {
+    const s = this.save();
+    if (!s?.dev || !this.canUse(piece)) return;
+    const { cls } = s.hero;
+    const item: Item = {
+      ...piece,
+      id: 'libro-' + itemKey(piece, cls),
+      level: s.level,
+      name: itemName(piece.slot, piece.rank, piece.variant, cls),
+    };
+    this.patch((v) => {
+      const old = v.equip[item.slot];
+      const bag = v.bag.filter((i) => i.id !== item.id);
+      return {
+        equip: { ...v.equip, [item.slot]: item },
+        // Pieces taken from the book go back to it.
+        bag: old && !old.id.startsWith('libro-') ? [old, ...bag] : bag,
+      };
+    });
+  }
+
+  /** The character goes with everything: gear, bag, gold, skills, missions and codex. */
   erase() {
     localStorage.removeItem(KEY);
     this.save.set(null);
+    this.encounter.set(null);
+    this.shop.set(null);
+    this.levelUp.set(null);
+    this.news.set([]);
   }
 
   notify(text: string, color?: string) {

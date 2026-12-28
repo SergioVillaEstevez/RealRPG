@@ -109,6 +109,8 @@ export interface Save {
   feats?: Record<string, number>;
   /** Achievement whose title is worn. */
   title?: string;
+  /** Test mode: everything unlocked and within reach. */
+  dev?: boolean;
   totals: { walk: number; wins: number; raids: number; chests: number };
 }
 

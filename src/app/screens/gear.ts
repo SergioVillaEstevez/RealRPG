@@ -8,7 +8,7 @@ import { dismantleValue, itemPower, itemStats } from '../core/rules';
 import { HunterView } from '../ui/hunter-view';
 import { Icon } from '../ui/icon';
 import { ItemTile } from '../ui/item-tile';
-import { flat, Splash, toggleFlat } from '../ui/portrait-view';
+import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
 
 @Component({
   selector: 'app-gear',
@@ -23,13 +23,15 @@ import { flat, Splash, toggleFlat } from '../ui/portrait-view';
           } @else {
             <app-hunter-view [hero]="s.hero" [equip]="s.equip" [distance]="6" [aim]="0.92" />
           }
-          <button
-            class="swap"
-            (click)="toggle()"
-            [attr.aria-label]="flat() ? 'Ver en 3D' : 'Ver ilustración'"
-          >
-            {{ flat() ? '3D' : '2D' }}
-          </button>
+          @if (hasFlat) {
+            <button
+              class="swap"
+              (click)="toggle()"
+              [attr.aria-label]="flat() ? 'Ver en 3D' : 'Ver ilustración'"
+            >
+              {{ flat() ? '3D' : '2D' }}
+            </button>
+          }
           <div class="slots">
             @for (sl of slots; track sl.id) {
               <button (click)="pick(sl.id)" [attr.aria-label]="sl.label">
@@ -269,6 +271,7 @@ import { flat, Splash, toggleFlat } from '../ui/portrait-view';
 })
 export class Gear {
   protected readonly flat = flat;
+  protected readonly hasFlat = HAS_FLAT;
   protected readonly toggle = toggleFlat;
   protected element(i: Item) {
     const e = elementOf(i);
