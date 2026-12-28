@@ -69,6 +69,8 @@ export class Actor {
   air: 'sube' | 'baja' | 'planea' | null = null;
   /** Leans into a turn. */
   lean = 0;
+  /** Carries something in the left hand too. */
+  laden = false;
   /** Sitting on a mount: it goes up and down with it. */
   horse: Actor | null = null;
   /** Tips back when braking and forward when it sets off. */
@@ -204,7 +206,6 @@ export class Actor {
       if (key) {
         pose = this.flow.aim(this.clip, this.t, this.idle);
         speed = Math.max(20, key[2] ?? 18);
-        this.flow.loose = 0.55;
       } else {
         this.clip = null;
         this.swinging = false;
@@ -216,9 +217,13 @@ export class Actor {
       Object.assign(pose, this.brace);
       speed = 20;
     }
-    const steps = this.gait && this.walking > 0.05 && !this.clip && !this.dead && !this.air;
+    const human = !!this.rig.bones['footL'];
+    const steps =
+      (this.gait || human) && this.walking > 0.05 && !this.clip && !this.dead && !this.air;
     this.crisp = steps && !this.horse ? Math.min(70, this.crisp + dt * 260) : 7;
-    if (steps) speed = Math.max(speed, this.crisp);
+    if (steps && human) speed = 22;
+    else if (this.air && !this.clip) speed = 9;
+    if (this.clip || !pose['footL']) this.flow.level(pose, !!this.air || !!this.horse?.air);
     if (this.horse && !this.clip) speed = 20;
     if (this.dead) {
       this.fall += dt;
@@ -226,9 +231,8 @@ export class Actor {
       pose['at'] = [0, -0.06 * this.fall, -0.25];
     }
     const { flow } = this;
-    flow.loose -= dt;
-    if (flow.loose > 0 && !this.dead) {
-      flow.chase(pose, speed, dt);
+    if (!this.dead) {
+      flow.chase(pose, speed, dt, steps && !this.horse ? this.crisp : 0);
       this.settle(flow.plant(dt, !!this.clip && !this.air));
       return;
     }

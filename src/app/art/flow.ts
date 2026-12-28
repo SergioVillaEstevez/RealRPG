@@ -24,6 +24,9 @@ const HEAVY: Record<string, number> = {
   arm: 0.78,
   fore: 0.68,
   hand: 0.66,
+  tail: 0.6,
+  tail2: 0.52,
+  jaw: 0.7,
 };
 /** The springs are always a little behind, so everything looks ahead that much. */
 const LEAD = 0.032;
@@ -76,10 +79,13 @@ export function coil(p: Pose, rest: (n: string) => V3): Pose {
   return o;
 }
 
+/** What follows the steps to the letter. */
+const STEPS = new Set(['body', 'thigh', 'shin', 'foot']);
+
 const POINTS: [boolean, Vector3][] = [
   [false, new Vector3(0, -0.45, 0.05)],
-  [true, new Vector3(0, -0.45, -0.04)],
-  [true, new Vector3(0, -0.45, 0.13)],
+  [true, new Vector3(0, -0.06, -0.04)],
+  [true, new Vector3(0, -0.06, 0.13)],
 ];
 const p = new Vector3();
 /** How far the lowest point of the legs is from the body, down. */
@@ -91,8 +97,11 @@ function reach(bones: Record<string, Group>): number {
     const [thigh, shin] = [bones['thigh' + s], bones['shin' + s]];
     thigh.updateMatrix();
     shin.updateMatrix();
+    const sole = bones['foot' + s];
+    sole?.updateMatrix();
     for (const [foot, at] of POINTS) {
       p.copy(at);
+      if (foot && sole) p.applyMatrix4(sole.matrix);
       if (foot) p.applyMatrix4(shin.matrix);
       p.applyMatrix4(thigh.matrix).applyQuaternion(body.quaternion);
       low = Math.min(low, p.y);
@@ -105,8 +114,6 @@ function reach(bones: Record<string, Group>): number {
 export class Flow {
   private readonly v: Record<string, V3> = {};
   private from: Record<string, V3> = {};
-  /** Seconds that the springs still hold the body after a clip. */
-  loose = 0;
   /** How much the feet hold the body up, instead of the height that the pose says. */
   private planted = 0;
 
@@ -136,7 +143,6 @@ export class Flow {
     push('armL', 0, 6);
     push('foreR', 0, -7);
     push('foreL', 0, -6);
-    this.loose = Math.max(this.loose, 0.4);
   }
   /** Of a clip, the pose of this instant, joint by joint. */
   aim(clip: Clip, t: number, idle: Pose): Pose {
@@ -157,8 +163,20 @@ export class Flow {
       );
     return out;
   }
-  /** Moves every joint towards a pose. `stiff` is how fast it gets there. */
-  chase(pose: Pose, stiff: number, dt: number) {
+  /** The soles look for the ground, as far as the ankles go; in the air the toes hang. */
+  level(pose: Pose, air: boolean) {
+    const { bones, rest } = this.rig;
+    if (!bones['footL']) return;
+    const x = (n: string) => (pose[n] ?? rest[n])[0];
+    for (const s of ['L', 'R']) {
+      const leg = x('body') + x('thigh' + s) + x('shin' + s);
+      const hang = air || Math.abs(x('body')) > 0.9;
+      pose['foot' + s] = [hang ? 0.6 : Math.max(-0.65, Math.min(0.6, -leg)), 0, 0];
+    }
+  }
+  /** Moves every joint towards a pose. `stiff` is how fast it gets there. With `firm`, the steps are
+   * followed that closely, or the feet would slide. */
+  chase(pose: Pose, stiff: number, dt: number, firm = 0) {
     const { bones, rest } = this.rig;
     const n = Math.max(1, Math.ceil(dt * 240));
     const h = dt / n;
@@ -170,11 +188,22 @@ export class Flow {
       }
       return x;
     };
+    // Keeps the speed, for when the spring takes over.
+    const near = 1 - Math.exp(-dt * firm);
+    const ease = (name: string, x: number, a: number, to: number) => {
+      const go = (to - x) * near;
+      (this.v[name] ??= [0, 0, 0])[a] = dt ? Math.max(-9, Math.min(9, go / dt)) : 0;
+      return x + go;
+    };
     const w = Math.min(110, stiff * 1.8);
     for (const [name, b] of Object.entries(bones)) {
       const to = pose[name] ?? rest[name];
-      const z = HEAVY[kin(name)] ?? 1;
+      const z = HEAVY[name] ?? HEAVY[kin(name)] ?? 1;
       const r = b.rotation;
+      if (firm && (STEPS.has(kin(name)) || !this.human)) {
+        r.set(ease(name, r.x, 0, to[0]), ease(name, r.y, 1, to[1]), ease(name, r.z, 2, to[2]));
+        continue;
+      }
       r.set(
         pull(name, r.x, 0, to[0], w, z),
         pull(name, r.y, 1, to[1], w, z),
@@ -182,7 +211,8 @@ export class Flow {
       );
     }
     const at = pose['at'] ?? [0, 0, 0];
-    for (let a = 0; a < 3; a++) this.at[a] = pull('at', this.at[a], a, at[a], w, 1);
+    for (let a = 0; a < 3; a++)
+      this.at[a] = firm ? ease('at', this.at[a], a, at[a]) : pull('at', this.at[a], a, at[a], w, 1);
   }
   /** Height of the body so that its lowest foot is on the ground, unless the pose is a jump. */
   plant(dt: number, held: boolean): number {

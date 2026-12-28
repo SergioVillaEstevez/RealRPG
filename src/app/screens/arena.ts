@@ -12,7 +12,7 @@ import { Stage } from '../art/stage';
 import { patiently } from '../art/toil';
 import { edgeTrail } from '../art/tools';
 import { CLASSES, RANK_COLORS } from '../core/data';
-import { ELEMENTS } from '../core/elements';
+import { blowColor, ELEMENTS } from '../core/elements';
 import {
   bondOf,
   FORM_REST,
@@ -219,10 +219,7 @@ export abstract class Arena implements Playable {
           const b = this.bands.get(r.group);
           return b?.actors[b.foes.indexOf(r)];
         },
-        hue: () => {
-          const el = this.kit().element;
-          return el ? ELEMENTS[el].color : save.hero.look.aura;
-        },
+        hue: () => blowColor(this.kit().element),
         petHue: () => this.game.spec()?.color ?? '#ffffff',
         buzz: (ms) => this.controls.buzz(ms),
         say: (t, c, m) => this.say(t, c, m),
@@ -248,7 +245,7 @@ export abstract class Arena implements Playable {
     this.settle(this.hero, 1.5);
     this.stage.scene.add(this.hero.root);
     this.unedge?.();
-    this.unedge = edgeTrail(this.stage, this.hero, hero.cls, hero.look.aura);
+    this.unedge = edgeTrail(this.stage, this.hero, hero.cls, blowColor(this.kit().element));
   }
   /** Puts on what has just been chosen. True when it was something else. */
   protected redress(ready?: Actor): boolean {
@@ -376,6 +373,8 @@ export abstract class Arena implements Playable {
     this.stride(dt, before);
     return { x: x / n, l };
   }
+  /** Speed of the last frame. */
+  private pushed = 0;
   /** Legs, lean and dust, according to the speed. */
   private stride(dt: number, before: number) {
     const b = this.body;
@@ -401,6 +400,10 @@ export abstract class Arena implements Playable {
     const fast = Math.max(0, Math.min(1, (v - RUN) / (SPRINT - RUN)));
     h.gait ??= { phase: 0, run: 0 };
     h.gait.run += (run + fast - h.gait.run) * k;
+    // The chest goes ahead when it sets off and stays behind when it brakes.
+    const push = Math.max(-0.2, Math.min(0.24, (v - this.pushed) / Math.max(dt, 0.004) / 95));
+    this.pushed = v;
+    h.surge += (push - h.surge) * Math.min(1, dt * 9);
     const old = h.gait.phase;
     // One turn is two steps; their length grows with speed, so that feet do not skate.
     h.gait.phase += (v * dt * Math.PI * 2) / strideOf(h.gait.run);

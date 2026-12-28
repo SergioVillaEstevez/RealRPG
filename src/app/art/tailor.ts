@@ -527,12 +527,14 @@ function cloak(
 }
 
 /* ---------- pieces ---------- */
+/** From the knee to the ankle, where the foot turns. */
+export const ANKLE = 0.41;
 function shoe(rig: Rig, s: 'L' | 'R', main: string, cap: string, c: Palette | null) {
   const m = s === 'R';
-  const bone = 'shin' + s;
+  const bone = 'foot' + s;
   const g = c ? 1.08 : 1;
   const floor = 0.472;
-  const up: Place = { r: [Math.PI / 2, 0, 0] };
+  const up: Place = { p: [0, ANKLE, 0], r: [Math.PI / 2, 0, 0] };
   // The foot runs along its length; after turning it, "forward" of the tube points to the ground.
   const foot = (list: [number, number, number][], pad: number) =>
     tube(
@@ -590,7 +592,7 @@ function shoe(rig: Rig, s: 'L' | 'R', main: string, cap: string, c: Palette | nu
       1,
     ),
     { color: '#0f0e15' },
-    {},
+    { p: [0, ANKLE, 0] },
     m,
   );
 }

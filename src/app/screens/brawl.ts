@@ -217,7 +217,7 @@ export class Brawl {
     const { ring, fight } = this;
     const s = ring.stage;
     const chain = fight.steps[step];
-    const color = from === this.twin ? TWIN : ring.hue();
+    const color = ring.hue();
     const wait = (chain.at ?? 0.15) * 1000 + late;
     const last = step === fight.steps.length - 1;
     const time = 0.02 + this.far(to) * 0.02;

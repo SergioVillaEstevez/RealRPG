@@ -6,7 +6,7 @@ import { mix } from './ink';
 import { buildHead } from './head';
 import { tuck } from './helm';
 import { facet, loft, lock, Paint, Rig, Skin, sculpt } from './kit';
-import { addArmor, hunterBody, outfit } from './tailor';
+import { addArmor, ANKLE, hunterBody, outfit } from './tailor';
 
 /** Human skeleton shared by hunters and humanoid monsters. +X is the character's left. */
 export function humanBones(rig: Rig, wide = 1) {
@@ -25,6 +25,7 @@ export function humanBones(rig: Rig, wide = 1) {
     rig.bone('hand' + s, 'fore' + s, [0, -0.275, 0.012], [Math.PI / 2, 0, 0]);
     rig.bone('thigh' + s, 'body', [0.088 * k * wide, -0.02, 0]);
     rig.bone('shin' + s, 'thigh' + s, [0.006 * k, -0.45, 0]);
+    rig.bone('foot' + s, 'shin' + s, [0, -ANKLE, 0]);
   }
   rig.bone('shield', 'foreL', [0.075, -0.16, 0.02], [0, Math.PI / 2, 0]);
 }
@@ -205,7 +206,7 @@ export function humanBody(rig: Rig, suit: Paint, skin: Paint, strap = '#4a3a2c',
       m,
     );
     rig.add(
-      'shin' + s,
+      'foot' + s,
       facet(
         loft(
           [
@@ -219,7 +220,7 @@ export function humanBody(rig: Rig, suit: Paint, skin: Paint, strap = '#4a3a2c',
         ),
       ),
       { color: '#1c1a22' },
-      {},
+      { p: [0, ANKLE, 0] },
       m,
     );
   }
@@ -1117,6 +1118,135 @@ function path(t: number, p: number[]): number {
   return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
 }
 
+/** From the ankle to the sole, to the ball of the foot and to the heel. */
+const [SOLE, BALL, HEEL] = [0.072, 0.115, -0.05];
+
+/** Walks, runs and sprints: each foot lands on its heel, rolls and leaves from its toes, and the rest
+ * of the body answers one joint after the other, from the hip to the hands. */
+function stride(a: Actor, t: number, pose: Pose) {
+  const add = (b: string, x: number, y = 0, z = 0) => {
+    const p = pose[b] ?? a.rig.rest[b];
+    pose[b] = [p[0] + x, p[1] + y, p[2] + z];
+  };
+  // Those who do not measure their steps go at an easy pace.
+  const { phase, run } = a.gait ?? { phase: t * 8, run: 0.3 };
+  const r = Math.min(1, run);
+  const fast = Math.max(0, run - 1);
+  const k = Math.min(1, a.walking);
+  const mix = (x: number, y: number, z = y) => x + (y - x) * r + (z - y) * fast;
+  const turn = (((phase / (Math.PI * 2)) % 1) + 1) % 1;
+  // A wave that is highest when the left foot lands, or a part of a turn later.
+  const wave = (late: number, n = 1) => Math.cos((turn - late) * Math.PI * 2 * n) * k;
+  // Part of the turn each foot spends on the ground, and what it travels meanwhile.
+  const down = mix(0.6, 0.33, 0.27);
+  const span = strideOf(run) * down * k;
+  const y = -mix(0.03, 0.08, 0.1) * k - wave(down / 2 + mix(0, 0.02), 2) * mix(0.016, 0.046, 0.05);
+  // The weight goes over the foot that is on the ground, and that side of the hip goes up.
+  const side = wave(down / 2);
+  const roll = side * mix(0.05, 0.055, 0.045);
+  const yaw = -wave(0.02) * mix(0.1, 0.17, 0.2);
+  const shift = side * mix(0.022, 0.012, 0.008);
+  const lean = a.surge;
+
+  const thigh = -a.rig.bones['shinL'].position.y;
+  const hip = a.rig.rest['bodyPos'][1] - 0.02 + y;
+  const land = mix(-0.34, -0.1, 0.1) * k;
+  const push = mix(0.62, 0.8, 0.95) * k;
+  for (const [s, own] of [
+    ['L', turn],
+    ['R', (turn + 0.5) % 1],
+  ] as const) {
+    const [to, from] = [span * 0.44, -span * 0.56];
+    let [fz, fy, tip] = [0, 0, 0];
+    if (own < down) {
+      const u = own / down;
+      fz = to + (from - to) * u;
+      // Heel, sole, toes.
+      const [flat, off] = [Math.min(1, u / 0.2), Math.max(0, (u - 0.52) / 0.48)];
+      tip = land * (1 - flat) ** 2 + push * off ** 1.7;
+    } else {
+      const u = (own - down) / (1 - down);
+      fz = path(u, [
+        from,
+        from - mix(0, 0.14, 0.2) * k,
+        mix(-0.02, -0.06) * k,
+        to + mix(0.02, 0.12, 0.2) * k,
+        to,
+      ]);
+      fy = path(u, [
+        0,
+        mix(0.07, 0.3, 0.33) * k,
+        mix(0.08, 0.33, 0.34) * k,
+        mix(0.05, 0.22, 0.27) * k,
+        0,
+      ]);
+      tip = path(u, [push, push * 1.15, mix(0.1, 0.45, 0.5) * k, land * 0.7, land]);
+    }
+    // The ankle turns around the toes or around the heel, whichever is on the ground.
+    const end = tip > 0 ? BALL : HEEL;
+    const [c, n] = [Math.cos(tip), Math.sin(tip)];
+    const z = fz + end + SOLE * n - end * c;
+    const h = hip - fy - (SOLE * c + end * n);
+    // It never gets to be quite straight, or the knee would snap.
+    const [far, full] = [Math.hypot(z, h), thigh + ANKLE];
+    const over = far / full - 0.95;
+    const d = over > 0 ? full * (0.95 + 0.045 * (1 - Math.exp(-over / 0.045))) : Math.max(0.2, far);
+    const bend = (p: number, q: number, o: number) =>
+      Math.acos(Math.max(-1, Math.min(1, (p * p + q * q - o * o) / (2 * p * q))));
+    const knee = Math.PI - bend(thigh, ANKLE, d);
+    const up = -Math.atan2(z, h) - bend(thigh, d, ANKLE);
+    const out = s === 'L' ? 1 : -1;
+    pose['thigh' + s] = [up, -yaw + out * 0.05, -roll - shift + out * mix(0.012, -0.012)];
+    pose['shin' + s] = [knee, 0, 0];
+    pose['foot' + s] = [tip - up - knee, 0, 0];
+  }
+  pose['body'] = [0, yaw, a.lean + roll];
+  pose['at'] = [shift, y, lean * 0.12];
+  // The chest turns against the hip and nods with every step; the head looks ahead.
+  const chest = wave(0.05) * mix(0.09, 0.2, 0.26);
+  const nod = wave(down * 0.6, 2) * mix(0.014, 0.035, 0.045);
+  const tilt = mix(0.05, 0.22, 0.38) * k + nod + lean;
+  pose['torso'] = [tilt, chest - yaw, -roll * 1.35];
+  pose['head'] = [-tilt * 0.72 - nod * 0.5, -chest * 0.9, roll * 0.3 - a.lean * 0.5];
+  // Arms against the legs: elbow and wrist follow the shoulder, each one a little later.
+  const swing = (late: number) => wave(0.03 + late);
+  const [arm, elbow] = [swing(0), swing(mix(0.09, 0.07))];
+  // A bow or a shield weighs on that arm.
+  const load = a.laden ? 0.5 : 1;
+  pose['armL'] = [
+    arm * load * mix(0.44, 0.88, 1.05) + mix(0.02, 0.14) * k,
+    Math.max(0, -arm) * mix(0.1, 0.35),
+    0.13 + Math.abs(arm) * 0.05,
+  ];
+  pose['foreL'] = [mix(-0.3, -1.4, -1.55) * k + elbow * load * mix(0.2, 0.34, 0.4), 0, 0];
+  if (a.laden) add('handL', -(arm * mix(0.22, 0.44, 0.52) + elbow * mix(0.1, 0.17, 0.2)) * 0.7);
+  const [reach, fold] = [arm * mix(0.26, 0.56, 0.44), elbow * mix(0.12, 0.26, 0.2)];
+  add('armR', -reach + mix(0, 0.2, 0.6) * k, 0, -mix(0, 0.1, 0.18) * k);
+  add('foreR', mix(-0.05, -0.42, -0.28) * k - fold);
+  // The wrist gives, so that the weapon hardly nods.
+  add('handR', (reach + fold) * 0.62);
+}
+
+/** Standing: breathes from the belly to the shoulders and passes its weight from leg to leg. */
+function stand(t: number, pose: Pose, add: (b: string, x: number, y?: number, z?: number) => void) {
+  const air = (late: number) => Math.sin(t * 1.7 - late);
+  // Stays on a leg for a while, and then goes to the other.
+  const s = Math.sin(t * 0.62);
+  const side = s * (1.5 - 0.5 * s * s);
+  const look = Math.sin(t * 0.5) * 0.06 + Math.sin(t * 0.23) * 0.07;
+  add('body', 0, side * 0.03, side * 0.022);
+  for (const l of ['L', 'R']) add('thigh' + l, 0, -side * 0.03, -side * 0.04);
+  add('torso', air(0) * 0.022, -side * 0.02, -side * 0.034);
+  add('head', -air(0.5) * 0.016, look, side * 0.014);
+  add('armL', air(0.9) * 0.018, 0, air(0.35) * 0.03);
+  add('armR', air(1.0) * 0.014, 0, -air(0.35) * 0.026);
+  add('foreL', air(1.5) * 0.035 - 0.02);
+  add('foreR', air(1.6) * 0.02);
+  add('handR', air(2) * 0.02);
+  const at = pose['at'] ?? [0, 0, 0];
+  pose['at'] = [at[0] + side * 0.016, at[1] + air(0) * 0.004, at[2]];
+}
+
 export function humanMotion(a: Actor, t: number, pose: Pose) {
   const add = (b: string, x: number, y = 0, z = 0) => {
     const p = pose[b] ?? a.rig.rest[b];
@@ -1191,83 +1321,8 @@ export function humanMotion(a: Actor, t: number, pose: Pose) {
       pose['thighR'] = [-0.2, 0, -0.08];
       pose['shinR'] = [0.65, 0, 0];
     }
-  } else if (a.gait && a.walking > 0.05) {
-    const { phase, run } = a.gait;
-    const r = Math.min(1, run);
-    const fast = Math.max(0, run - 1);
-    const k = Math.min(1, a.walking);
-    const mix = (x: number, y: number, z = y) => x + (y - x) * r + (z - y) * fast;
-    const s = Math.sin(phase);
-    // Part of the turn each foot spends on the ground, and what it travels meanwhile.
-    const down = mix(0.58, 0.31, 0.26);
-    const span = strideOf(run) * down * k;
-    const turn = (((phase / (Math.PI * 2)) % 1) + 1) % 1;
-    const dip = Math.cos((turn - down / 2) * Math.PI * 4);
-    const y = -(mix(0.035, 0.085, 0.105) + dip * mix(0.014, 0.05, 0.045)) * k;
-    // Leg by leg: the foot is put where it belongs and hip and knee follow.
-    const limb = a.rig.bones['shinL'].position.y * -1;
-    const hip = a.rig.rest['bodyPos'][1] - 0.02 + y;
-    for (const [side, own] of [
-      ['L', turn],
-      ['R', (turn + 0.5) % 1],
-    ] as const) {
-      const [to, from] = [span * 0.42, -span * 0.58];
-      let [fz, fy] = [0, 0];
-      if (own < down) fz = to + (from - to) * (own / down);
-      else {
-        const t = (own - down) / (1 - down);
-        fz = path(t, [
-          from,
-          from - mix(0, 0.16, 0.22) * k,
-          mix(-0.02, -0.06) * k,
-          to + mix(0, 0.12, 0.2) * k,
-          to,
-        ]);
-        fy = path(t, [
-          0,
-          mix(0.15, 0.46, 0.56) * k,
-          mix(0.11, 0.44, 0.5) * k,
-          mix(0.1, 0.27, 0.34) * k,
-          0,
-        ]);
-      }
-      const h = hip - fy;
-      const d = Math.min(limb * 1.996, Math.hypot(fz, h));
-      const knee = 2 * Math.acos(d / (limb * 2));
-      pose['thigh' + side] = [-Math.atan2(fz, h) - knee / 2, 0, side === 'L' ? 0.02 : -0.02];
-      pose['shin' + side] = [knee, 0, 0];
-    }
-    // Arms against the legs, elbows closed when running; shoulders and hips turn against each other.
-    const w = Math.cos((turn - 0.04) * Math.PI * 2) * k;
-    pose['armL'] = [w * mix(0.42, 0.85, 1) + mix(0, 0.12) * k, 0, 0.14];
-    pose['foreL'] = [(mix(-0.25, -1.45, -1.6) - Math.max(0, -w) * 0.35 * r) * k, 0, 0];
-    add('armR', -w * mix(0.24, 0.55, 0.42) + mix(0, 0.2, 0.6) * k, 0, mix(0, -0.1, -0.18) * k);
-    add('foreR', (mix(0, -0.4, -0.25) - Math.max(0, w) * 0.3 * r) * k);
-    pose['torso'] = [mix(0.05, 0.23, 0.4) * k, -w * mix(0.08, 0.2, 0.24), s * mix(0.025, 0.03)];
-    pose['head'] = [mix(-0.03, -0.15, -0.3) * k, w * mix(0.06, 0.16, 0.2), 0];
-    pose['hips'] = [mix(0, 0.08, 0.12) * k, w * mix(0.06, 0.14), -s * 0.03];
-    pose['at'] = [-s * mix(0.016, 0.01) * k, y, 0];
-    pose['body'] = [0, 0, a.lean];
-  } else if (a.walking > 0.05) {
-    const s = Math.sin(t * 7.5),
-      c = Math.cos(t * 7.5);
-    pose['thighL'] = [-s * 0.6, 0, 0.02];
-    pose['thighR'] = [s * 0.6, 0, -0.02];
-    pose['shinL'] = [Math.max(0, c) * 0.9 + 0.08, 0, 0];
-    pose['shinR'] = [Math.max(0, -c) * 0.9 + 0.08, 0, 0];
-    add('armL', s * 0.4);
-    add('armR', -s * 0.25);
-    pose['torso'] = [0.1, s * 0.1, 0];
-    pose['at'] = [0, Math.abs(c) * 0.03 - 0.02, 0];
-  } else {
-    const b = Math.sin(t * 1.7);
-    add('torso', b * 0.018, 0, 0);
-    add('head', -b * 0.012, Math.sin(t * 0.5) * 0.05, 0);
-    add('armL', 0, 0, b * 0.025);
-    add('armR', 0, 0, -b * 0.025);
-    const at = pose['at'] ?? [0, 0, 0];
-    pose['at'] = [at[0], at[1] + b * 0.004, at[2]];
-  }
+  } else if (a.walking > 0.05) stride(a, t, pose);
+  else stand(t, pose, add);
   const relic = a.rig.bones['relic'];
   if (relic) {
     relic.position.y = a.rig.rest['relicPos']?.[1] ?? 0.62 + Math.sin(t * 1.4) * 0.05;
@@ -1332,11 +1387,13 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
   rig.bone('armsR', 'handR', [0, 0, 0]);
   rig.bone('armsL', 'handL', [0, 0, 0]);
   if (equip.arma) addWeapon(rig, hero.cls, equip.arma, 'armsR', 'armsL');
-  return new Actor(
+  const a = new Actor(
     rig.bake(),
     1.88,
     STAND[hero.cls],
     { ...HUMAN_CLIPS, ...clipsOf(hero.cls) },
     humanMotion,
   );
+  a.laden = !!equip.arma && (hero.cls === 'arquero' || hero.cls === 'tanque');
+  return a;
 }

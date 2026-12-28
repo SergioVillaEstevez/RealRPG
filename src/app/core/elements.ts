@@ -50,6 +50,10 @@ export const ELEMENTS: Record<
     text: 'Tus críticos duelen más y una sombra puede repetir el golpe.',
   },
 };
+/** Colour of the plain blows of a weapon: bare steel, unless it has an element. */
+export const blowColor = (el?: ElementId | null) =>
+  !el ? '#cfe6ff' : el === 'sombra' ? '#ff3358' : ELEMENTS[el].color;
+
 export const ELEMENT_IDS = Object.keys(ELEMENTS) as ElementId[];
 
 /** Damage multiplier: 1.3 against a weakness, 0.8 against a resistance. */

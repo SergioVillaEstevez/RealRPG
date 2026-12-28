@@ -21,7 +21,7 @@ import { elemental } from '../art/strike';
 import { edgeTrail } from '../art/tools';
 import { Combat, CombatEvent } from '../core/combat';
 import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
-import { AFFINITY, ELEMENTS } from '../core/elements';
+import { AFFINITY, blowColor, ELEMENTS } from '../core/elements';
 import { kitOf } from '../core/skills';
 import { Evasion, EVASIONS, STYLES } from '../core/styles';
 import { GameService } from '../core/game.service';
@@ -784,9 +784,7 @@ export class Fight implements AfterViewInit, OnDestroy {
   protected readonly ultimate = this.kit.ultimate ?? this.def.ultimate;
   private readonly spec = this.game.spec();
   private readonly squad = this.game.squad();
-  private readonly mine = this.kit.element
-    ? ELEMENTS[this.kit.element].color
-    : this.save.hero.look.aura;
+  private readonly mine = blowColor(this.kit.element);
   protected readonly level = this.save.level;
   protected readonly total = this.enc.foes.length;
   protected readonly me = this.save;
@@ -886,7 +884,7 @@ export class Fight implements AfterViewInit, OnDestroy {
       a.root.position.copy(SEATS[i]);
       a.root.rotation.y = Math.atan2(FOE.x - SEATS[i].x, FOE.z - SEATS[i].z);
       s.scene.add(a.root);
-      edgeTrail(s, a, m.hero.cls, i ? m.hero.look.aura : this.mine);
+      edgeTrail(s, a, m.hero.cls, i ? blowColor() : this.mine);
       return a;
     });
     warmUp(s);
@@ -1019,7 +1017,7 @@ export class Fight implements AfterViewInit, OnDestroy {
         const cls = e.who ? this.enc.allies[e.who - 1].hero : this.save.hero;
         const style = STYLES[cls.cls];
         a.play('attack', e.step);
-        const hue = e.who ? cls.look.aura : this.mine;
+        const hue = e.who ? blowColor() : this.mine;
         if (CLASSES[cls.cls].basic === 'slash') {
           this.charge(e.who, 0.85);
           break;
