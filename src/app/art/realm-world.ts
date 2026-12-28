@@ -14,8 +14,6 @@ import {
   FogExp2,
   Group,
   IcosahedronGeometry,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   OctahedronGeometry,
@@ -25,11 +23,9 @@ import {
   ShaderMaterial,
   SphereGeometry,
   Sprite,
-  TorusGeometry,
   SpriteMaterial,
   Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RANK_COLORS } from '../core/data';
 import { Rank } from '../core/models';
 import {
@@ -59,7 +55,7 @@ import {
   townAt,
   WATER,
 } from '../core/realm';
-import { hash, Rng } from '../core/rng';
+import { Rng } from '../core/rng';
 import { surface } from './dungeon-world';
 import { duskAt, hourAt, nightAt, Weather, weatherAt } from '../core/sky';
 import { Fall } from './weather';
@@ -223,61 +219,6 @@ function strokes(): CanvasTexture {
   t.wrapS = t.wrapT = RepeatWrapping;
   t.anisotropy = 8;
   return t;
-}
-
-/** Place for a fight in the open: the same sky, ground and plants, around the usual spot. */
-export class Clearing {
-  private readonly sky: Sky;
-  private readonly garden: Garden;
-  private readonly ground: Mesh<CircleGeometry, MeshBasicMaterial>;
-  constructor(
-    stage: Stage,
-    private readonly rank: Rank,
-    seed: number,
-  ) {
-    this.sky = new Sky(stage, rank, 0.016);
-    const map = strokes();
-    map.repeat.set(26, 26);
-    const ground = (this.ground = new Mesh(
-      new CircleGeometry(80, 48),
-      new MeshBasicMaterial({ color: LANDS[rank].ground, map }),
-    ));
-    ground.rotation.x = -Math.PI / 2;
-    stage.scene.add(ground);
-    this.garden = new Garden(stage, this.sky.haze);
-    const rng = new Rng(seed);
-    const kinds = ['arbol', 'alto', 'roca', 'mata'] as const;
-    this.garden.plant([
-      ...Array.from({ length: 70 }, () => {
-        const [a, d] = [rng.range(-1.45, 1.45), rng.range(8.5, 42)];
-        const kind = rng.pick(kinds);
-        return {
-          x: Math.sin(a) * d,
-          y: 0,
-          z: -Math.cos(a) * d - 1,
-          size: rng.range(0.8, 1.3),
-          turn: rng.range(0, 6),
-          bed: `${rank}:${kind}:${rng.int(0, 2)}${d > 24 ? '~' : ''}`,
-        };
-      }),
-      ...Array.from({ length: 150 }, () => ({
-        x: rng.range(-9, 9),
-        y: 0,
-        z: rng.range(-13, 3),
-        size: rng.range(0.7, 1.3),
-        turn: rng.range(0, 6),
-        bed: `${rank}:hierba`,
-      })),
-    ]);
-  }
-  update(dt: number) {
-    this.sky.update(dt, this.rank);
-    this.ground.material.color.set(LANDS[this.rank].ground).multiply(TONE.value);
-  }
-  dispose() {
-    this.sky.dispose();
-    this.garden.dispose();
-  }
 }
 
 /* ---------- towns ---------- */

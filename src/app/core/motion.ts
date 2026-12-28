@@ -41,6 +41,9 @@ export class Body {
   sprinting = false;
   /** What has just happened, for the screen to show it. */
   feats: Feat[] = [];
+  /** Seconds since the last roll began. */
+  rolled = 9;
+  private shoved = 0;
   private rest = 0;
   private fast = 0;
   private wish: Wish = { x: 0, z: 0, sprint: false, mount: 0 };
@@ -95,12 +98,21 @@ export class Body {
     const [dx, dz] = l > 0.15 ? [x / l, z / l] : [Math.sin(face), Math.cos(face)];
     [this.vx, this.vz] = [dx * ROLL, dz * ROLL];
     this.roll = ROLLING;
+    this.rolled = 0;
     this.pay(COST.roll);
     this.feats.push('rueda');
     return true;
   }
+  /** A push that dies out by itself: stepping into a blow, or being thrown back by one. */
+  shove(vx: number, vz: number) {
+    if (this.aloft || this.roll > 0) return;
+    [this.vx, this.vz] = [vx, vz];
+    this.shoved = 0.3;
+  }
   step(dt: number, wish: Wish) {
     this.wish = wish;
+    this.rolled += dt;
+    this.shoved -= dt;
     const l = Math.min(1, Math.hypot(wish.x, wish.z));
     const go = l > 0.15;
     this.sprinting = go && wish.sprint && !this.spent && !this.aloft && this.roll <= 0;
@@ -131,7 +143,8 @@ export class Body {
         if (was > 0.1) [this.vx, this.vz] = [this.vx * n, this.vz * n];
       }
     }
-    if (this.speed > RUN * 1.15) this.fast = 0.25;
+    if (this.shoved > 0) this.fast = 0;
+    else if (this.speed > RUN * 1.15) this.fast = 0.25;
     else this.fast -= dt;
     if (!go && this.fast > 0 && !this.aloft && this.roll <= 0 && was > 3) {
       this.fast = 0;

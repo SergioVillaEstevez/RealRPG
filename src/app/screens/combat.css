@@ -1,0 +1,170 @@
+/* Shared by every kind of fight. */
+:host ::ng-deep .n {
+  position: absolute;
+  font: 400 1.25rem/1 var(--impact);
+  -webkit-text-stroke: 5px #07070f;
+  paint-order: stroke fill;
+  animation: float 0.85s ease-out forwards;
+}
+:host ::ng-deep .n.crit {
+  font-size: 2.125rem;
+}
+@keyframes float {
+  0% {
+    transform: translate(-50%, 0) scale(1.5);
+  }
+  18% {
+    transform: translate(-50%, -14px) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -70px);
+    opacity: 0;
+  }
+}
+/* A jewel in a ring that fills up while it recovers. */
+.orb {
+  --c: var(--system);
+  display: grid;
+  align-content: end;
+  justify-items: center;
+  gap: 5px;
+  color: var(--ink);
+  touch-action: none;
+}
+.gem {
+  --s: 66px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--s);
+  height: var(--s);
+  border-radius: 50%;
+  isolation: isolate;
+  background: conic-gradient(var(--c) calc(var(--k) * 1turn), #2a3050 0);
+  box-shadow:
+    0 0 0 3px #07070f,
+    0 4px 0 3px #04040b;
+  transition: transform 0.08s;
+}
+.gem::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  z-index: -1;
+  border-radius: 50%;
+  border: 2.5px solid #07070f;
+  background:
+    radial-gradient(
+      60% 34% at 50% 15%,
+      rgba(255, 255, 255, 0.5),
+      rgba(255, 255, 255, 0.08) 80%,
+      transparent
+    ),
+    radial-gradient(
+      circle at 50% 88%,
+      color-mix(in srgb, var(--c) 78%, #0b0d1c),
+      color-mix(in srgb, var(--c) 26%, #0b0d1c) 58%,
+      #0b0d1c
+    );
+}
+/* Four claws hold it. */
+.gem::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  z-index: -2;
+  background: linear-gradient(160deg, #fff, var(--c) 45%, #1c2140);
+  clip-path: polygon(
+    50% 0,
+    58% 12%,
+    42% 12%,
+    50% 0,
+    100% 50%,
+    88% 42%,
+    88% 58%,
+    100% 50%,
+    50% 100%,
+    42% 88%,
+    58% 88%,
+    50% 100%,
+    0 50%,
+    12% 58%,
+    12% 42%,
+    0 50%
+  );
+}
+.gem app-glyph {
+  width: 50%;
+  height: 50%;
+}
+.orb .tag {
+  display: grid;
+  place-items: center;
+  min-height: 2.1em;
+  font: 600 0.8125rem/1.05 var(--head);
+  text-align: center;
+  text-shadow: 0 1px 3px #000;
+}
+.wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 400 1.5rem/1 var(--impact);
+  color: #fff;
+  -webkit-text-stroke: 5px #07070f;
+  paint-order: stroke fill;
+}
+.cost {
+  position: absolute;
+  right: -5px;
+  bottom: -3px;
+  min-width: 24px;
+  padding: 2px 5px;
+  border-radius: 12px;
+  border: 2px solid #07070f;
+  background: #3d58d8;
+  color: #fff;
+  font-size: 0.8125rem;
+  line-height: 1.15;
+  text-align: center;
+}
+.cost.short {
+  background: #8c1f3a;
+}
+.orb:disabled app-glyph {
+  filter: grayscale(0.75) brightness(0.6);
+}
+.orb:disabled .gem::before {
+  filter: grayscale(0.6) brightness(0.55);
+}
+.orb:disabled .tag {
+  color: #a9b2d4;
+}
+.orb.ready .gem {
+  box-shadow:
+    0 0 0 3px #07070f,
+    0 4px 0 3px #04040b,
+    0 0 16px 5px color-mix(in srgb, var(--c) 60%, transparent);
+}
+.orb:active:not(:disabled) .gem {
+  transform: scale(0.88);
+  filter: brightness(1.5);
+}
+.ult .gem {
+  --s: 78px;
+}
+.ult .cost {
+  background: #1d2242;
+}
+.ult.ready .gem {
+  animation: pulse 0.9s infinite alternate;
+}
+@keyframes pulse {
+  to {
+    filter: brightness(1.7);
+  }
+}

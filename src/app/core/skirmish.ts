@@ -1,0 +1,663 @@
+import { matchOf, might, mitigation, Source } from './combat';
+import { CLASSES, MONSTERS, Skill } from './data';
+import { ELEMENTS, ElementId } from './elements';
+import { ClassId, Derived, Encounter, Foe, MonsterId } from './models';
+import { At, wander } from './realm';
+import { Rng } from './rng';
+import { Kit } from './skills';
+
+export type Blow = 'zarpazo' | 'brutal' | 'embestida' | 'pisoton' | 'escupe';
+interface BlowDef {
+  /** Metres it covers, and half the angle it opens (or half its width, for a charge). */
+  reach: number;
+  half: number;
+  /** Seconds of warning. */
+  wind: number;
+  power: number;
+  /** Gap to the hunter at which it is used. */
+  from: number;
+  to: number;
+}
+export const BLOWS: Record<Blow, BlowDef> = {
+  zarpazo: { reach: 2.1, half: 0.85, wind: 0.62, power: 1, from: 0, to: 1.3 },
+  brutal: { reach: 2.9, half: 1.05, wind: 1.05, power: 1.8, from: 0, to: 1.8 },
+  embestida: { reach: 6.5, half: 0.75, wind: 0.85, power: 1.3, from: 2, to: 5.2 },
+  pisoton: { reach: 3.3, half: Math.PI, wind: 1.15, power: 1.6, from: 0, to: 2 },
+  escupe: { reach: 1.35, half: Math.PI, wind: 1, power: 1.15, from: 2.2, to: 10 },
+};
+/** How each monster fights; those repeated come up more often. */
+const STYLE: Record<MonsterId, Blow[]> = {
+  lobo: ['zarpazo', 'zarpazo', 'embestida', 'embestida'],
+  goblin: ['zarpazo', 'zarpazo', 'zarpazo', 'brutal'],
+  arana: ['zarpazo', 'escupe', 'embestida'],
+  golem: ['brutal', 'pisoton'],
+  orco: ['zarpazo', 'brutal', 'brutal', 'pisoton'],
+  espectro: ['escupe', 'escupe', 'zarpazo'],
+  caballero: ['zarpazo', 'zarpazo', 'brutal', 'embestida'],
+  dragon: ['escupe', 'escupe', 'pisoton', 'brutal'],
+};
+const heavy = (b: Blow) => b === 'brutal' || b === 'pisoton';
+
+export interface Rival extends At {
+  /** Those that came together. */
+  group: string;
+  foe: Foe;
+  hp: number;
+  face: number;
+  /** Radius of its body. */
+  r: number;
+  awake: boolean;
+  state: 'acecha' | 'carga' | 'golpe' | 'repone' | 'muerto';
+  /** Seconds left of that state, and how long it was. */
+  t: number;
+  total: number;
+  blow: Blow;
+  /** Where what it spits will land. */
+  spot: At;
+  stun: number;
+  frozen: number;
+  burn: number;
+  poison: number;
+  enraged: boolean;
+  /** Metres walked in the last step. */
+  moved: number;
+}
+interface Mind {
+  idle: number;
+  side: number;
+  vx: number;
+  vz: number;
+  poisonTime: number;
+  dot: number;
+  /** Until when a blow cannot break its attack again. */
+  firm: number;
+  struck: boolean;
+}
+
+/** What the screen says of the hunter in each step. */
+export interface Stance extends At {
+  face: number;
+  /** Metres over the ground. */
+  high: number;
+  /** Seconds since the last roll began. */
+  rolled: number;
+}
+export type Event =
+  | {
+      t: 'damage';
+      to: Rival;
+      amount: number;
+      crit: boolean;
+      pet: boolean;
+      proc: boolean;
+      color?: string;
+      match: number;
+    }
+  | { t: 'element'; to: Rival; element: ElementId }
+  | { t: 'surprise'; to: Rival }
+  | { t: 'windup'; by: Rival }
+  | { t: 'spit'; by: Rival }
+  | { t: 'strike'; by: Rival }
+  | { t: 'broken'; to: Rival }
+  | { t: 'hurt'; by: Rival; amount: number; absorbed: boolean; heavy: boolean }
+  | { t: 'dodge' }
+  | { t: 'heal'; amount: number }
+  | { t: 'echo' }
+  | { t: 'revive' }
+  | { t: 'enrage'; by: Rival }
+  | { t: 'foeDead'; who: Rival }
+  | { t: 'cleared'; group: string; last: Rival }
+  | { t: 'fallen'; by: Rival };
+
+/** Metres a weapon reaches, and half the angle it sweeps. */
+export const REACH = 2.5;
+const SWEEP = 1.15;
+export const RANGE = 13;
+const BODY = 0.35;
+/** Rolling, nothing touches the hunter for this long. */
+const SAFE = 0.45;
+const PERFECT = 0.3;
+
+const gap = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z);
+const way = (a: At, b: At) => Math.atan2(b.x - a.x, b.z - a.z);
+const apart = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+/** Whether a blow reaches a point, with some room to spare. */
+export function within(r: Rival, p: At, room = 0): boolean {
+  const b = BLOWS[r.blow];
+  if (r.blow === 'escupe') return gap(r.spot, p) < b.reach + room;
+  const d = gap(r, p);
+  if (r.blow === 'embestida') return d < r.r + b.half + room;
+  return d < b.reach + r.r + room && (d < r.r + 0.3 || apart(way(r, p), r.face) < b.half + room);
+}
+
+/**
+ * Fighting out in the open, with places and distances and no drawing: the hunter strikes
+ * what stands before the weapon, and the monsters announce their blows so one can get out.
+ */
+export class Skirmish {
+  rivals: Rival[] = [];
+  /** The one the hunter does not take the eyes off, if any. */
+  lock: Rival | null = null;
+  hp: number;
+  mana = 60;
+  ult = 0;
+  shield = 0;
+  skillCd = [0, 0];
+  attackCd = 0;
+  potionCd = 0;
+  combo = 0;
+  time = 0;
+  down = false;
+
+  private readonly minds = new WeakMap<Rival, Mind>();
+  private events: Event[] = [];
+  private queue: {
+    at: number;
+    mult: number;
+    from: Source;
+    to?: Rival;
+    color: string;
+    sure?: boolean;
+  }[] = [];
+  private step = 0;
+  private last = -9;
+  private counter = false;
+  private revived = false;
+  private mercy = 0;
+  /** Between the blows of different monsters. */
+  private turn = 0;
+  private hero: Stance = { x: 0, z: 0, face: 0, high: 0, rolled: 9 };
+  private readonly rng: Rng;
+
+  constructor(
+    readonly cls: ClassId,
+    public me: Derived,
+    public level: number,
+    hp: number,
+    public kit: Kit,
+    seed: number,
+  ) {
+    this.rng = new Rng(seed);
+    this.hp = Math.max(1, me.hp * hp);
+  }
+  /** After a change of gear, of level or of powers. */
+  renew(me: Derived, level: number, hp: number, kit: Kit) {
+    [this.me, this.level, this.kit] = [me, level, kit];
+    this.hp = Math.max(1, me.hp * hp);
+  }
+  get melee() {
+    return CLASSES[this.cls].basic === 'slash';
+  }
+  get active() {
+    return this.rivals.some((r) => r.awake);
+  }
+  get ultimate(): Skill {
+    return this.kit.ultimate ?? CLASSES[this.cls].ultimate;
+  }
+  matches(r: Rival) {
+    return matchOf(this.kit, r.foe);
+  }
+
+  /* ---------- who is in it ---------- */
+  add(group: string, enc: Encounter, spots: At[]): Rival[] {
+    const list = enc.foes.map((foe, i): Rival => {
+      const r: Rival = {
+        ...spots[i],
+        group,
+        foe,
+        hp: foe.hp,
+        face: 0,
+        r: foe.boss ? 0.95 : 0.5,
+        awake: false,
+        state: 'acecha',
+        t: 0,
+        total: 1,
+        blow: 'zarpazo',
+        spot: { ...spots[i] },
+        stun: 0,
+        frozen: 0,
+        burn: 0,
+        poison: 0,
+        enraged: false,
+        moved: 0,
+      };
+      this.minds.set(r, {
+        idle: 0.5 + i * 0.8,
+        side: this.rng.next() < 0.5 ? 1 : -1,
+        vx: 0,
+        vz: 0,
+        poisonTime: 0,
+        dot: 0,
+        firm: 0,
+        struck: false,
+      });
+      return r;
+    });
+    this.rivals.push(...list);
+    return list;
+  }
+  remove(group: string) {
+    this.rivals = this.rivals.filter((r) => r.group !== group);
+    if (this.lock?.group === group) this.lock = null;
+  }
+  wake(group: string) {
+    if (!this.active) {
+      this.shield = Math.max(this.shield, this.me.hp * this.kit.bonus.barrier);
+      this.ult = Math.max(this.ult, Math.min(100, this.kit.bonus.opener * 100));
+      this.revived = false;
+      this.combo = 0;
+    }
+    for (const r of this.rivals) if (r.group === group && r.hp > 0) r.awake = true;
+  }
+  /** They give up; their wounds close while they walk away. */
+  calm(group?: string) {
+    for (const r of this.rivals)
+      if (r.hp > 0 && (!group || r.group === group)) {
+        r.awake = r.enraged = false;
+        r.state = 'acecha';
+        r.stun = r.frozen = r.burn = r.poison = 0;
+      }
+    if (this.lock && (!group || this.lock.group === group)) this.lock = null;
+  }
+
+  /* ---------- the hunter ---------- */
+  /** Whom a blow would go for: the locked one, or the closest in front. */
+  aim(reach = this.melee ? 4 : RANGE): Rival | undefined {
+    const h = this.hero;
+    if (this.lock && this.lock.hp > 0 && gap(h, this.lock) < Math.max(reach, 9)) return this.lock;
+    const worth = (r: Rival) => gap(h, r) - r.r + apart(way(h, r), h.face) * (r.awake ? 1.2 : 2);
+    return this.rivals
+      .filter((r) => r.hp > 0 && gap(h, r) - r.r < reach)
+      .sort((a, b) => worth(a) - worth(b))[0];
+  }
+  attack(): { to?: Rival; last: boolean } | null {
+    if (this.down || this.attackCd > 0 || this.hero.rolled < 0.32) return null;
+    this.step = this.time - this.last < 1.1 ? (this.step + 1) % 3 : 0;
+    this.last = this.time;
+    const last = this.step === 2;
+    this.attackCd = (last ? 0.72 : 0.5) / this.me.haste;
+    this.mana = Math.min(100, this.mana + 4);
+    const to = this.aim();
+    const mult = last ? 1.35 : 0.92;
+    if (this.melee) this.queue.push({ at: this.time + 0.15, mult, from: 'basic', color: '' });
+    else if (to)
+      this.queue.push({
+        at: this.time + 0.14 + gap(this.hero, to) * 0.02,
+        mult,
+        from: 'basic',
+        to,
+        color: '',
+      });
+    return { to, last };
+  }
+  cast(slot: 0 | 1 | 'ult'): { skill: Skill; to?: Rival; ultimate: boolean } | 'lejos' | null {
+    const s = slot === 'ult' ? this.ultimate : this.kit.skills[slot];
+    const { bonus } = this.kit;
+    if (this.down || this.level < s.level) return null;
+    if (slot === 'ult' ? this.ult < 100 : this.skillCd[slot] > 0 || this.mana < s.mana) return null;
+    const to = this.aim(RANGE);
+    if (s.mult && !to) return 'lejos';
+    if (slot === 'ult') this.ult = 0;
+    else {
+      this.skillCd[slot] = s.cd * (1 - bonus.cdr);
+      this.mana -= s.mana;
+    }
+    this.attackCd = 0.45;
+    const from = slot === 'ult' ? 'ult' : 'skill';
+    const echo = slot !== 'ult' && s.hits > 0 && this.rng.next() < bonus.echo;
+    if (echo) this.events.push({ t: 'echo' });
+    for (let i = 0; i < s.hits * (echo ? 2 : 1); i++)
+      this.queue.push({
+        at: this.time + 0.34 + i * 0.09 + (i >= s.hits ? 0.25 : 0),
+        mult: (s.mult / s.hits) * (i >= s.hits ? 0.5 : 1),
+        from,
+        to,
+        color: s.color,
+        sure: s.element,
+      });
+    if (s.stun && to)
+      for (const r of this.around(to)) {
+        r.stun = Math.max(r.stun, s.stun * (1 + bonus.stun) * (r.foe.boss ? 0.6 : 1));
+        if (r.state === 'carga') this.breakOff(r);
+      }
+    if (s.shield) this.shield = Math.max(this.shield, this.me.hp * s.shield * (1 + bonus.heal));
+    if (s.heal) this.heal(s.heal * (1 + bonus.heal));
+    return { skill: s, to, ultimate: slot === 'ult' };
+  }
+  /** Part of the whole life, from 0 to 1. */
+  heal(k: number) {
+    const n = Math.round(this.me.hp * k);
+    this.hp = Math.min(this.me.hp, this.hp + n);
+    this.events.push({ t: 'heal', amount: n });
+  }
+  /** A creature of the player bites. */
+  bite(i: number, to: Rival) {
+    const p = this.kit.pets?.[i];
+    if (p && to.hp > 0) this.hit(to, p, '', 'basic', false, true);
+  }
+  private around(to: Rival) {
+    return this.rivals.filter((r) => r.hp > 0 && (r === to || (r.awake && gap(r, to) < 2.8)));
+  }
+
+  /* ---------- time ---------- */
+  tick(dt: number, hero: Stance): Event[] {
+    this.hero = hero;
+    this.time += dt;
+    this.mana = Math.min(100, this.mana + dt * 4 * (1 + this.kit.bonus.mana));
+    this.attackCd = Math.max(0, this.attackCd - dt);
+    this.potionCd = Math.max(0, this.potionCd - dt);
+    this.skillCd = this.skillCd.map((c) => Math.max(0, c - dt));
+    this.mercy -= dt;
+    this.turn -= dt;
+    const due = this.queue.filter((q) => q.at <= this.time);
+    this.queue = this.queue.filter((q) => q.at > this.time);
+    for (const q of due) this.land(q);
+    for (const r of this.rivals) {
+      if (r.hp <= 0) continue;
+      if (r.awake) {
+        this.ailments(r, dt);
+        if (r.hp > 0 && !this.down) this.foeTurn(r, dt);
+      } else r.hp = Math.min(r.foe.hp, r.hp + r.foe.hp * 0.12 * dt);
+    }
+    if (this.lock && this.lock.hp <= 0) this.lock = null;
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+  private land(q: (typeof this.queue)[number]) {
+    const h = this.hero;
+    if (q.to) {
+      if (q.to.hp > 0) this.hit(q.to, q.mult, q.color, q.from, q.sure);
+      if (q.from !== 'basic')
+        for (const r of this.around(q.to))
+          if (r !== q.to) this.hit(r, q.mult * 0.5, q.color, q.from);
+      return;
+    }
+    // A roll cuts the swing short.
+    if (h.rolled < 0.2) return;
+    const main = this.aim(REACH);
+    for (const r of [...this.rivals]) {
+      const d = gap(h, r) - r.r;
+      if (r.hp <= 0 || d > REACH || h.high > 2.2) continue;
+      if (d < 0.25 || apart(way(h, r), h.face) < SWEEP)
+        this.hit(r, q.mult * (r === main ? 1 : 0.6), '', 'basic');
+    }
+  }
+
+  private hit(r: Rival, mult: number, color: string, from: Source, sure = false, pet = false) {
+    if (r.hp <= 0) return;
+    const m = this.minds.get(r)!;
+    const b = this.kit.bonus;
+    const proc = from === 'proc';
+    const sleeping = !r.awake;
+    if (sleeping) this.wake(r.group);
+    const counter = !pet && !proc && this.counter;
+    if (counter) this.counter = false;
+    const surprise = sleeping && !pet && r.hp > r.foe.hp * 0.99;
+    const crit = !proc && (counter || surprise || this.rng.next() < (pet ? 0.1 : this.me.crit));
+    const match = pet ? 0 : this.matches(r);
+    let k = mult * this.rng.range(0.92, 1.08);
+    if (crit) k *= pet ? 1.8 : 1.8 + b.critDmg + (this.kit.element === 'sombra' ? 0.25 : 0);
+    if (!pet) {
+      k *= might(this.kit, from, {
+        hp: this.hp / this.me.hp,
+        foeHp: r.hp / r.foe.hp,
+        combo: this.combo,
+        match,
+        counter,
+      });
+      if (!proc) {
+        this.combo++;
+        this.ult = Math.min(100, this.ult + (from === 'basic' ? 3.2 : 1.2) * (1 + b.ultGain));
+      }
+    }
+    const amount = Math.max(1, Math.round(this.me.atk * k)) + (surprise ? r.foe.hp * 0.1 : 0);
+    r.hp = Math.max(0, r.hp - Math.round(amount));
+    if (surprise) this.events.push({ t: 'surprise', to: r });
+    this.events.push({
+      t: 'damage',
+      to: r,
+      amount: Math.round(amount),
+      crit,
+      pet,
+      proc,
+      color: color || undefined,
+      match,
+    });
+    if (!pet && b.leech) this.hp = Math.min(this.me.hp, this.hp + amount * b.leech);
+    if (r.hp <= 0) return this.fell(r);
+    if (!proc) {
+      const last = from !== 'basic' || mult > 1;
+      const v = (last ? 5 : 2) * (r.foe.boss ? 0.2 : 1) * (pet ? 0.3 : 1);
+      const a = way(this.hero, r);
+      [m.vx, m.vz] = [Math.sin(a) * v, Math.cos(a) * v];
+      // The light blows of monsters can be cut short; the heavy ones, only by stunning.
+      if (
+        last &&
+        !pet &&
+        r.state === 'carga' &&
+        !heavy(r.blow) &&
+        !r.foe.boss &&
+        this.time > m.firm
+      ) {
+        m.firm = this.time + 3;
+        this.breakOff(r);
+      }
+      if (!pet) this.element(r, amount, crit, from, sure);
+    }
+    if (r.foe.boss && !r.enraged && r.hp > 0 && r.hp < r.foe.hp / 2) {
+      r.enraged = true;
+      this.events.push({ t: 'enrage', by: r });
+    }
+  }
+  private breakOff(r: Rival) {
+    r.state = 'repone';
+    r.t = r.total = 0.55;
+    this.events.push({ t: 'broken', to: r });
+  }
+  private fell(r: Rival) {
+    r.state = 'muerto';
+    r.awake = false;
+    const near = this.lock === r;
+    this.events.push({ t: 'foeDead', who: r });
+    if (this.rivals.every((o) => o.group !== r.group || o.hp <= 0))
+      this.events.push({ t: 'cleared', group: r.group, last: r });
+    // The eyes go to the next one that is still after us.
+    if (near)
+      this.lock =
+        this.rivals
+          .filter((o) => o.awake && gap(o, this.hero) < 14)
+          .sort((a, b) => gap(a, this.hero) - gap(b, this.hero))[0] ?? null;
+  }
+  private element(r: Rival, dealt: number, crit: boolean, from: Source, sure: boolean) {
+    const e = this.kit.element;
+    if (!e) return;
+    const power = 1 + this.kit.bonus.elem;
+    if (e === 'luz') {
+      this.hp = Math.min(this.me.hp, this.hp + dealt * 0.035 * power);
+      return;
+    }
+    const base = { fuego: 0.25, hielo: 0.1, rayo: 0.2, veneno: 0.45, sombra: 0.18 }[e];
+    if (!sure && this.rng.next() > base * power * (from === 'basic' ? 1 : 0.5)) return;
+    if (e === 'fuego') r.burn = 3;
+    if (e === 'veneno') {
+      r.poison = Math.min(5, r.poison + 1);
+      this.minds.get(r)!.poisonTime = 5;
+    }
+    if (e === 'hielo') {
+      // It cannot be chained: a frozen foe must thaw first.
+      if (r.frozen > 0 || r.stun > 0) return;
+      r.frozen = r.stun = (r.foe.boss ? 0.5 : 0.9) * (1 + this.kit.bonus.stun);
+      if (r.state === 'carga') this.breakOff(r);
+    }
+    this.events.push({ t: 'element', to: r, element: e });
+    if (e === 'rayo') {
+      this.hit(r, 0.5 * power * (sure ? 0.6 : 1), ELEMENTS.rayo.color, 'proc');
+      this.ult = Math.min(100, this.ult + 2);
+    }
+    if (e === 'sombra')
+      this.hit(r, (crit ? 0.6 : 0.4) * power * (sure ? 0.6 : 1), ELEMENTS.sombra.color, 'proc');
+  }
+  /** Burn and poison bite twice a second. */
+  private ailments(r: Rival, dt: number) {
+    const m = this.minds.get(r)!;
+    r.frozen = Math.max(0, r.frozen - dt);
+    if (r.burn <= 0 && m.poisonTime <= 0) return;
+    m.dot += dt;
+    if (m.dot < 0.5) return;
+    m.dot -= 0.5;
+    const power = 1 + this.kit.bonus.elem;
+    if (r.burn > 0) this.hit(r, 0.13 * power, ELEMENTS.fuego.color, 'proc');
+    if (m.poisonTime > 0) this.hit(r, 0.035 * r.poison * power, ELEMENTS.veneno.color, 'proc');
+    r.burn = Math.max(0, r.burn - 0.5);
+    m.poisonTime = Math.max(0, m.poisonTime - 0.5);
+    if (!m.poisonTime) r.poison = 0;
+  }
+
+  /* ---------- the monsters ---------- */
+  private foeTurn(r: Rival, dt: number) {
+    const m = this.minds.get(r)!;
+    const h = this.hero;
+    r.moved = 0;
+    if (Math.hypot(m.vx, m.vz) > 0.1) {
+      this.go(r, m.vx * dt, m.vz * dt);
+      const k = Math.exp(-dt * 9);
+      [m.vx, m.vz] = [m.vx * k, m.vz * k];
+    }
+    if (r.stun > 0) {
+      r.stun -= dt;
+      return;
+    }
+    const pace = r.enraged ? 1.3 : 1;
+    const tempo = r.foe.monster ? MONSTERS[r.foe.monster].tempo : 1;
+    const far = gap(r, h) - r.r - BODY;
+    const to = way(r, h);
+    const look = (k: number) => {
+      const d = Math.atan2(Math.sin(to - r.face), Math.cos(to - r.face));
+      r.face += d * Math.min(1, dt * k);
+    };
+    switch (r.state) {
+      case 'acecha': {
+        look(7);
+        m.idle -= dt * pace;
+        if (m.idle <= 0 && this.turn <= 0) {
+          const can = STYLE[r.foe.monster ?? 'goblin'].filter(
+            (b) => far >= BLOWS[b].from && far <= BLOWS[b].to,
+          );
+          if (can.length) {
+            r.blow = this.rng.pick(can);
+            r.state = 'carga';
+            r.t = r.total = (BLOWS[r.blow].wind * Math.sqrt(tempo)) / pace;
+            r.spot = { x: h.x, z: h.z };
+            m.struck = false;
+            this.turn = r.total + 0.25;
+            this.events.push({ t: 'windup', by: r });
+            return;
+          }
+        }
+        // Until its turn comes it walks around the hunter; then it goes in.
+        const want = m.idle > 0 || this.turn > 0 ? 2.7 : 0.7;
+        const v = far > 6 ? 5.4 : far > want + 0.4 ? 4 : far < want - 0.8 ? -1.6 : 0;
+        const round = want > 1 && far < 5 ? 1.3 * m.side : 0;
+        const [s, c] = [Math.sin(to), Math.cos(to)];
+        const before = { x: r.x, z: r.z };
+        this.go(r, (s * v + c * round) * dt * pace, (c * v - s * round) * dt * pace);
+        r.moved = gap(before, r);
+        if (round && r.moved < Math.abs(round) * dt * 0.3) m.side *= -1;
+        break;
+      }
+      case 'carga': {
+        // It follows the hunter at first; near the end there is no turning back.
+        if (r.t > r.total * 0.38) {
+          look(9);
+          r.spot = { x: h.x, z: h.z };
+        }
+        const was = r.t;
+        r.t -= dt;
+        if (r.blow === 'escupe' && was > 0.24 && r.t <= 0.24)
+          this.events.push({ t: 'spit', by: r });
+        if (r.t > 0) return;
+        r.state = 'golpe';
+        r.t = r.total = r.blow === 'embestida' ? 0.38 : 0.28;
+        this.events.push({ t: 'strike', by: r });
+        if (r.blow !== 'embestida') this.reach(r, m);
+        break;
+      }
+      case 'golpe':
+        r.t -= dt;
+        if (r.blow === 'embestida') {
+          const v = (BLOWS.embestida.reach / r.total) * dt;
+          this.go(r, Math.sin(r.face) * v, Math.cos(r.face) * v, true);
+          this.reach(r, m);
+        }
+        if (r.t <= 0) {
+          r.state = 'repone';
+          r.t = r.total = (heavy(r.blow) || r.blow === 'embestida' ? 0.95 : 0.5) / pace;
+        }
+        break;
+      case 'repone':
+        r.t -= dt;
+        if (r.t > 0) return;
+        r.state = 'acecha';
+        m.idle = this.rng.range(0.5, 1.4) * tempo;
+        if (this.rng.next() < 0.4) m.side *= -1;
+    }
+  }
+  private go(r: Rival, dx: number, dz: number, through = false) {
+    const p = wander(r, dx, dz, r.r * 0.8);
+    [r.x, r.z] = [p.x, p.z];
+    const off = (o: At, room: number) => {
+      const d = gap(r, o);
+      if (d >= room || d < 0.001) return;
+      r.x += ((r.x - o.x) / d) * (room - d);
+      r.z += ((r.z - o.z) / d) * (room - d);
+    };
+    for (const o of this.rivals) if (o !== r && o.hp > 0 && o.awake) off(o, r.r + o.r + 0.35);
+    if (!through && this.hero.high < 1.2) off(this.hero, r.r + BODY);
+  }
+  private reach(r: Rival, m: Mind) {
+    const h = this.hero;
+    if (m.struck) return;
+    if (h.rolled < SAFE) {
+      if (h.rolled > PERFECT || !within(r, h, 1.6)) return;
+      m.struck = true;
+      this.counter = true;
+      this.mana = Math.min(100, this.mana + 18);
+      this.ult = Math.min(100, this.ult + 14);
+      this.events.push({ t: 'dodge' });
+      return;
+    }
+    if (!within(r, h, BODY * 0.6) || h.high > 1.25 || this.mercy > 0) return;
+    m.struck = true;
+    this.hurt(r);
+  }
+  private hurt(r: Rival) {
+    const b = this.kit.bonus;
+    let dmg =
+      r.foe.atk *
+      BLOWS[r.blow].power *
+      mitigation(this.me.def) *
+      CLASSES[this.cls].taken *
+      (1 - b.taken) *
+      this.rng.range(0.9, 1.1);
+    const take = Math.min(this.shield, dmg);
+    this.shield -= take;
+    dmg = Math.round(dmg - take);
+    this.hp = Math.max(0, this.hp - dmg);
+    this.mercy = 0.45;
+    this.events.push({ t: 'hurt', by: r, amount: dmg, absorbed: dmg <= 0, heavy: heavy(r.blow) });
+    if (dmg > 0) this.combo = 0;
+    if (b.thorns) this.hit(r, b.thorns, '#ff7a5c', 'proc');
+    if (this.hp > 0) return;
+    if (b.revive && !this.revived) {
+      this.revived = true;
+      this.hp = Math.round(this.me.hp * b.revive);
+      this.events.push({ t: 'revive' });
+      return;
+    }
+    this.down = true;
+    this.queue = [];
+    this.events.push({ t: 'fallen', by: r });
+  }
+}

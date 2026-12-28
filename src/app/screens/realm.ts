@@ -22,15 +22,19 @@ import { level, Pulse, QUALITY } from '../art/quality';
 import { casts } from '../art/shade';
 import { buildMonster } from '../art/monsters';
 import { chartOf, label, RealmWorld, SYMBOLS } from '../art/realm-world';
-import { debris } from '../art/spells';
+import { debris, spellOf, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
 import { buildTool, buildWings, edgeTrail, Tool, Wings } from '../art/tools';
+import { ELEMENTS } from '../core/elements';
+import { kitOf } from '../core/skills';
+import { REACH, Rival, Skirmish } from '../core/skirmish';
+import { bindChance, prey, TRIES } from '../core/specs';
 import { CLASSES, RAID_LEVEL, RANK_COLORS, RANKS } from '../core/data';
 import { Body, RUN, SPRINT, WALK } from '../core/motion';
 import { canEnter, DUNGEONS } from '../core/dungeon';
 import { GameService } from '../core/game.service';
 import { felled, gathered, MATS } from '../core/craft';
-import { Loot, MatId, Rank } from '../core/models';
+import { Encounter, Loot, MatId, Rank, Shadow } from '../core/models';
 import { mountOf } from '../core/mounts';
 import { hourAt, isNight, WEATHER, weatherAt } from '../core/sky';
 import {
@@ -83,9 +87,11 @@ import {
   wander,
 } from '../core/realm';
 import { randomSeed, Rng } from '../core/rng';
-import { chestLoot, randomHunter, rollItem } from '../core/rules';
+import { chestLoot, randomHunter, rewards, rollItem } from '../core/rules';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
+import { SkillGlyph } from '../ui/skill-glyph';
+import { Brawl } from './brawl';
 import { Gear } from './gear';
 import { Journal } from './journal';
 import { Skills } from './skills';
@@ -106,6 +112,18 @@ interface Beast {
   goal: At;
   wait: number;
   daze: number;
+  enc: Encounter;
+  /** The same ones, in the fight; empty until their figures are ready. */
+  foes: Rival[];
+  /** When the last one fell. */
+  gone: number;
+}
+/** What is left of a fallen monster that could be bound. */
+interface Soul extends At {
+  s: Shadow;
+  left: number;
+  until: number;
+  halo: Mesh;
 }
 interface Person extends At {
   name: string;
@@ -118,6 +136,7 @@ interface Person extends At {
   rank?: Rank;
 }
 type Act =
+  | { kind: 'alma'; soul: Soul }
   | { kind: 'fuente'; source: Source }
   | { kind: 'talar'; prop: Prop }
   | { kind: 'pagina'; page: number }
@@ -143,7 +162,7 @@ const CHART = 768;
 /** The virtual world: walking from town to town, hunting, and looking for rifts. */
 @Component({
   selector: 'app-realm',
-  imports: [Gear, Icon, Journal, LootList, Skills, Stable],
+  imports: [Gear, Icon, Journal, LootList, SkillGlyph, Skills, Stable],
   template: `
     <div class="screen">
       <div
@@ -155,6 +174,8 @@ const CHART = 768;
       >
         <canvas #c></canvas>
       </div>
+      <div #layer class="layer" aria-hidden="true"></div>
+      <div class="hurt" [class.on]="brawl()?.pain()"></div>
 
       <header>
         <div class="grow">
@@ -164,32 +185,65 @@ const CHART = 768;
           </p>
           <div class="row life">
             <div class="bar hp grow"><i [style.transform]="'scaleX(' + hp() + ')'"></i></div>
-            <span class="num small">{{ life() }}</span>
+            <span class="num small"
+              >{{ life() }}
+              @if (duel()?.shield; as n) {
+                <span style="color: var(--system)">+{{ n }}</span>
+              }
+            </span>
           </div>
           <div class="breath" [class.full]="breath() >= 1" [class.spent]="winded()">
             <i [style.transform]="'scaleX(' + breath() + ')'"></i>
           </div>
-          <p class="goal small">
-            <app-icon [name]="sky().icon" [size]="18" /><span>{{ sky().text }}</span>
-          </p>
-          @if (quest(); as q) {
-            <button class="goal small quest" (click)="show('diario')">
-              <app-icon
-                [name]="q.turn === null ? 'scroll' : 'up'"
-                [size]="18"
-                [style.transform]="q.turn === null ? '' : 'rotate(' + q.turn + 'rad)'"
-              />
-              <span>{{ q.text }}</span>
-            </button>
-          }
-          @if (lead(); as l) {
+          @if (duel(); as d) {
+            <div class="bar mana"><i [style.transform]="'scaleX(' + d.mana / 100 + ')'"></i></div>
+            @if (d.foe; as f) {
+              <div class="foe">
+                <p class="row between">
+                  <b class="impact">{{ f.name }}</b><span class="num small">Nv. {{ f.level }}</span>
+                </p>
+                <div class="bar foe big">
+                  <i [style.transform]="'scaleX(' + f.hp + ')'"></i>
+                </div>
+                <p class="row small">
+                  @if (f.weak; as w) {
+                    <span
+                      class="goal"
+                      [style.color]="'color-mix(in srgb, ' + w.color + ' 50%, #fff)'"
+                      ><app-icon [name]="w.icon" [size]="16" />Débil a {{ w.name }}</span
+                    >
+                  }
+                  @for (t of f.status; track t.icon) {
+                    <span class="goal" [style.color]="t.color"
+                      ><app-icon [name]="t.icon" [size]="16" />{{ t.n > 1 ? 'x' + t.n : '' }}</span
+                    >
+                  }
+                </p>
+              </div>
+            }
+          } @else {
             <p class="goal small">
-              <app-icon name="up" [size]="18" [style.transform]="'rotate(' + l.turn + 'rad)'" />
-              <span
-                >Brecha <b [style.color]="colors[l.rank]">{{ ranks[l.rank] }}</b> a
-                {{ l.far }} m</span
-              >
+              <app-icon [name]="sky().icon" [size]="18" /><span>{{ sky().text }}</span>
             </p>
+            @if (quest(); as q) {
+              <button class="goal small quest" (click)="show('diario')">
+                <app-icon
+                  [name]="q.turn === null ? 'scroll' : 'up'"
+                  [size]="18"
+                  [style.transform]="q.turn === null ? '' : 'rotate(' + q.turn + 'rad)'"
+                />
+                <span>{{ q.text }}</span>
+              </button>
+            }
+            @if (lead(); as l) {
+              <p class="goal small">
+                <app-icon name="up" [size]="18" [style.transform]="'rotate(' + l.turn + 'rad)'" />
+                <span
+                  >Brecha <b [style.color]="colors[l.rank]">{{ ranks[l.rank] }}</b> a
+                  {{ l.far }} m</span
+                >
+              </p>
+            }
           }
         </div>
         <button class="map" (click)="atlas.set(true)" aria-label="Abrir el mapa del mundo">
@@ -208,7 +262,11 @@ const CHART = 768;
         >
           <app-icon name="paw" />
         </button>
-        <button (click)="game.sip()" [disabled]="!potions() || hp() >= 1" aria-label="Beber poción">
+        <button
+          (click)="drink()"
+          [disabled]="!potions() || hp() >= 1 || (duel()?.potionCd ?? 0) > 0"
+          aria-label="Beber poción"
+        >
           <app-icon name="potion" /><b class="num">{{ potions() }}</b>
         </button>
       </div>
@@ -242,7 +300,10 @@ const CHART = 768;
         <button
           class="act"
           [class.near]="prey()"
-          (pointerdown)="strike()"
+          (pointerdown)="hold($event)"
+          (pointerup)="unhold()"
+          (pointercancel)="unhold()"
+          (lostpointercapture)="unhold()"
           (keydown.enter)="strike()"
         >
           <app-icon name="sword" [size]="34" /><span>Atacar</span>
@@ -256,6 +317,7 @@ const CHART = 768;
       <button
         class="move dash"
         [class.on]="running()"
+        [class.urge]="brawl()?.danger()"
         [disabled]="winded()"
         (pointerdown)="dodge(true)"
         (pointerup)="dodge(false)"
@@ -266,6 +328,86 @@ const CHART = 768;
         <app-icon name="dodge" [size]="26" />
         <span>{{ mounted() ? 'Galope' : 'Rodar' }}</span>
       </button>
+
+      @if (duel(); as d) {
+        @for (k of kit().skills; track k.name; let i = $index) {
+          <button
+            class="orb"
+            [class.one]="!i"
+            [class.two]="i"
+            [class.ready]="brawl()!.ready(k, i, d)"
+            [style.--c]="k.color"
+            [disabled]="!brawl()!.ready(k, i, d)"
+            (pointerdown)="cast($any(i))"
+            [attr.aria-label]="k.name"
+          >
+            <span class="gem" [style.--k]="level() < k.level ? 0 : 1 - d.cd[i] / k.cd">
+              <app-glyph [kind]="level() < k.level ? 'lock' : spell(k)" />
+              @if (d.cd[i] > 0) {
+                <b class="wait num">{{ secs(d.cd[i]) }}</b>
+              }
+              <b class="cost num" [class.short]="d.mana < k.mana">{{
+                level() < k.level ? 'Nv ' + k.level : k.mana
+              }}</b>
+            </span>
+          </button>
+        }
+        <button
+          class="orb ult"
+          [class.ready]="d.ult >= 100"
+          [style.--c]="ultimate().color"
+          [disabled]="d.ult < 100"
+          (pointerdown)="cast('ult')"
+          [attr.aria-label]="ultimate().name"
+        >
+          <span class="gem" [style.--k]="d.ult / 100">
+            <app-glyph [kind]="spell(ultimate())" />
+            @if (d.ult < 100) {
+              <b class="cost num">{{ d.ult }}%</b>
+            }
+          </span>
+        </button>
+        <button class="fix" [class.on]="brawl()!.locked()" (click)="brawl()!.toggle()">
+          <i></i><span>{{ brawl()!.locked() ? 'Soltar' : 'Fijar' }}</span>
+        </button>
+      }
+      @if (haul(); as l) {
+        <div class="haul" role="status">
+          <p class="num">
+            <span style="color: var(--system)">+{{ l.loot.xp }} XP</span>
+            <span style="color: var(--gold)">+{{ l.loot.gold }} oro</span>
+            @if (l.loot.essence) {
+              <span style="color: #cdb8ff">+{{ l.loot.essence }} esencia</span>
+            }
+            @if (l.loot.potions) {
+              <span style="color: var(--life)">+{{ l.loot.potions }} poción</span>
+            }
+          </p>
+          @for (i of l.loot.items; track i.id) {
+            <p>
+              <b [style.color]="colors[i.rank]">{{ i.name }}</b>
+            </p>
+          }
+          @if (l.overflow) {
+            <p class="small">Mochila llena: se convierte en esencia</p>
+          }
+        </div>
+      }
+      @if (fallen()) {
+        <div class="over">
+          <div class="win stack" role="dialog" aria-label="Has caído">
+            <h1>Has caído</h1>
+            <p>
+              Pierdes un 5% de tu oro y despiertas, ya curado, en la ciudad más cercana que conoces.
+            </p>
+            <p class="dim">
+              Lo rojo del suelo es donde va a caer el golpe. Sal de ahí o rueda justo antes: evitas
+              el daño y tu siguiente ataque es crítico.
+            </p>
+            <button class="btn block" (click)="awaken()">Despertar</button>
+          </div>
+        </div>
+      }
 
       @if (talk(); as t) {
         <div class="talk win" role="dialog" [attr.aria-label]="t.who.name" (click)="listen()">
@@ -441,7 +583,7 @@ const CHART = 768;
       <div class="veil" [class.on]="veil()"></div>
     </div>
   `,
-  styleUrls: ['./delve.css', './realm.css'],
+  styleUrls: ['./delve.css', './combat.css', './realm.css'],
 })
 export class Realm implements AfterViewInit, OnDestroy {
   protected readonly game = inject(GameService);
@@ -467,6 +609,23 @@ export class Realm implements AfterViewInit, OnDestroy {
   protected readonly knob = signal({ x: 0, y: 0 });
   protected readonly act = signal<Act | null>(null);
   protected readonly prey = signal(false);
+  protected readonly brawl = signal<Brawl | null>(null);
+  protected readonly duel = computed(() => this.brawl()?.hud() ?? null);
+  protected readonly level = computed(() => this.game.save()?.level ?? 1);
+  protected readonly kit = computed(() => kitOf(this.game.save()!));
+  protected readonly ultimate = computed(
+    () => this.kit().ultimate ?? CLASSES[this.game.save()!.hero.cls].ultimate,
+  );
+  protected readonly spell = spellOf;
+  protected readonly secs = (t: number) => (t < 1 ? t.toFixed(1).replace('.', ',') : Math.ceil(t));
+  protected readonly haul = signal<{ loot: Loot; overflow: number } | null>(null);
+  protected readonly fallen = signal(false);
+  private readonly layer = viewChild.required<ElementRef<HTMLElement>>('layer');
+  private fight!: Skirmish;
+  private souls: Soul[] = [];
+  /** Life last seen in the save, to know who changed it. */
+  private vital = 1;
+  private tap: { x: number; y: number; t: number } | null = null;
   protected readonly found = signal<{ title: string; loot: Loot; overflow: number } | null>(null);
   protected readonly gate = signal<Rift | null>(null);
   protected readonly talk = signal<{ who: Person; chat: Chat; line: number } | null>(null);
@@ -527,7 +686,7 @@ export class Realm implements AfterViewInit, OnDestroy {
   /** Shadows or beasts that follow on foot. */
   private readonly pack = this.game
     .squad()
-    .map((s) => ({ s, x: 0, z: 0, face: 0, a: null as Actor | null }));
+    .map((s) => ({ s, x: 0, z: 0, face: 0, cd: 1, a: null as Actor | null }));
   private near: Source[] = [];
   /** Stones touched in the ruin at hand. */
   private touched: { key: string; list: number[] } = { key: '', list: [] };
@@ -586,6 +745,9 @@ export class Realm implements AfterViewInit, OnDestroy {
     this.settle(this.hero, 1.5);
     s.scene.add(this.hero.root);
     this.edge();
+    s.floor = heightAt;
+    this.arena();
+    warmUp(s);
     chart ??= chartOf(CHART);
     this.wings = buildWings(save.hero.look.aura);
     s.beforeDraw = () => this.world.shine(this.dt, this.treading(), this.at);
@@ -599,9 +761,49 @@ export class Realm implements AfterViewInit, OnDestroy {
     addEventListener('pagehide', this.keep);
   }
 
+  /** Everything ready for whoever wants to fight. */
+  private arena() {
+    const save = this.game.save()!;
+    const kit = this.kit();
+    this.vital = save.hp;
+    this.fight = new Skirmish(
+      save.hero.cls,
+      this.game.derived()!,
+      save.level,
+      save.hp,
+      kit,
+      randomSeed(),
+    );
+    this.brawl.set(
+      new Brawl(this.fight, {
+        stage: this.stage,
+        body: this.body,
+        layer: this.layer().nativeElement,
+        hero: () => this.hero,
+        view: (r) => {
+          const b = this.beasts.get(r.group);
+          return b?.actors[b.foes.indexOf(r)];
+        },
+        hue: kit.element ? ELEMENTS[kit.element].color : save.hero.look.aura,
+        petHue: this.game.spec()?.color ?? '#ffffff',
+        say: (t, c, m) => this.say(t, c, m),
+        later: (ms, fn) => this.later(ms, fn),
+        cleared: (g, r) => this.cleared(g, r),
+        fallen: () => this.fall(),
+      }),
+    );
+  }
+  /** Levels, gear and brews change how one fights. */
+  private renew() {
+    const save = this.game.save()!;
+    this.vital = save.hp;
+    this.fight.renew(this.game.derived()!, save.level, save.hp, this.kit());
+  }
+
   /* ---------- every frame ---------- */
   private busy() {
     return (
+      this.fallen() ||
       !!this.note() ||
       !!this.line() ||
       !!this.menu() ||
@@ -634,7 +836,11 @@ export class Realm implements AfterViewInit, OnDestroy {
       ...near.slice(0, FEET - 1).map((p) => [p.x, p.z, 1, 1] as [number, number, number, number]),
     ];
   }
-  private frame(dt: number) {
+  private frame(real: number) {
+    const brawl = this.brawl()!;
+    // Great moments last a little longer.
+    const dt = brawl.slow > 0 ? real * 0.28 : real;
+    brawl.slow -= real;
     this.dt = dt;
     const now = performance.now();
     // The first seconds, while everything is being built, do not count.
@@ -643,6 +849,8 @@ export class Realm implements AfterViewInit, OnDestroy {
     if (this.frames++ === 3) this.veil.set(false);
     const busy = this.busy();
     this.walk(dt, busy);
+    if (!busy) brawl.update(dt, this.face);
+    if (brawl.pain()) this.dismount();
     this.slow += dt;
     if (this.slow > 0.8) {
       this.slow = 0;
@@ -674,7 +882,10 @@ export class Realm implements AfterViewInit, OnDestroy {
     }
     this.hero.update(dt);
     this.world.update(dt, this.at, this.frames > 1 && !made);
-    this.pose(1 - Math.exp(-dt * 9));
+    this.pose(1 - Math.exp(-real * 9));
+    this.stage.camera.lookAt(this.stage.look);
+    this.stage.camera.updateMatrixWorld();
+    brawl.draw();
     this.marks = this.marks.filter((m) => {
       m.t += dt;
       m.s.position.y += dt * 0.5;
@@ -720,8 +931,14 @@ export class Realm implements AfterViewInit, OnDestroy {
     // Close and low when walking; it opens up with speed and in the air.
     const pace = Math.min(1, Math.max(0, (speed - WALK) / (SPRINT - WALK)));
     const foe = riding || gliding ? undefined : this.rival();
+    const locked = !!foe && foe === this.fight.lock;
     const want =
-      (5.1 + pace * 2 + (riding ? 2.6 : 0) + (gliding ? 2.2 : 0) + (foe ? 0.9 : 0)) * this.zoom +
+      (5.1 +
+        pace * 2 +
+        (riding ? 2.6 : 0) +
+        (gliding ? 2.2 : 0) +
+        (foe ? 0.9 + (foe.foe.boss ? 1.6 : 0) + (locked ? 0.5 : 0) : 0)) *
+        this.zoom +
       Math.max(0, 0.62 - s.camera.aspect) * 6;
     const slow = 1 - Math.exp(-this.dt * 2.6);
     this.lens.far += (want - this.lens.far) * (k === 1 ? 1 : slow);
@@ -757,14 +974,16 @@ export class Realm implements AfterViewInit, OnDestroy {
     s.camera.position.lerp(c, k);
     const look = new Vector3(x, y + (riding ? 2.1 : 1.35), z);
     // Looks a little ahead of the way, or between the hunter and the foe.
-    if (foe) look.lerp(new Vector3(foe.x, heightAt(foe.x, foe.z) + 1.3, foe.z), 0.3);
+    if (foe)
+      look.lerp(new Vector3(foe.x, heightAt(foe.x, foe.z) + 1.3, foe.z), locked ? 0.42 : 0.2);
     else look.add(new Vector3(this.body.vx, 0, this.body.vz).multiplyScalar(0.1));
     s.look.lerp(look, Math.min(1, k * 1.3));
   }
-  /** The monster at hand that is after us, or that we are facing. */
-  private rival(): Beast | undefined {
-    return [...this.beasts.values()]
-      .filter((b) => b.actors.length && this.gap(b) < (b.state === 'caza' ? 11 : 5.5))
+  /** The one we have fixed, or the closest that is after us. */
+  private rival(): Rival | undefined {
+    if (this.fight.lock) return this.fight.lock;
+    return this.fight.rivals
+      .filter((r) => r.awake && this.gap(r) < 9)
       .sort((a, b) => this.gap(a) - this.gap(b))[0];
   }
   /** A turn around the land from the top of a tower. */
@@ -824,7 +1043,8 @@ export class Realm implements AfterViewInit, OnDestroy {
     const mount = this.mounted() ? this.mount : undefined;
     const l = busy ? 0 : Math.hypot(x, y);
     const [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)];
-    const n = Math.max(1, l);
+    // In the middle of a swing the feet hardly move.
+    const n = Math.max(1, l) * (this.brawl()!.swing > 0 ? 1.7 : 1);
     const keys = this.keys.size > 0;
     b.step(dt, {
       x: l ? (x * c + y * s) / n : 0,
@@ -834,18 +1054,25 @@ export class Realm implements AfterViewInit, OnDestroy {
     });
     const v = b.speed;
     const before = this.face;
-    if (v > 0.4 && !this.caught)
+    const eye = this.caught ? null : this.brawl()!.gaze(l < 0.15 && b.roll <= 0);
+    if (eye !== null) this.face = turn(this.face, eye, dt * 16);
+    else if (v > 0.4 && l > 0.05 && !this.caught)
       this.face = turn(this.face, Math.atan2(b.vx, b.vz), dt * (b.gliding ? 3 : 11));
     // The camera drifts behind when walking to a side, so one thumb is enough.
     this.idle += this.gaze ? -this.idle : dt;
     if (!this.gaze && l > 0.15) {
-      this.yaw -= (x / n) * dt * (0.7 + Math.min(1, v / RUN) * 0.45);
+      if (!this.fight.lock) this.yaw -= (x / n) * dt * (0.7 + Math.min(1, v / RUN) * 0.45);
       if (this.idle > 2.5) this.pitch += (0.17 - this.pitch) * Math.min(1, dt * 0.5);
     }
-    const foe = !busy && this.idle > 1.2 && !mount && !b.gliding ? this.rival() : undefined;
-    if (foe?.state === 'caza') {
-      const to = Math.atan2(this.at.x - foe.x, this.at.z - foe.z);
-      this.yaw = turn(this.yaw, to, dt * 1.7);
+    const foe = !busy && !mount && !b.gliding ? this.rival() : undefined;
+    const fixed = !!foe && foe === this.fight.lock;
+    if (foe && this.idle > (fixed ? 0.35 : 1.5)) {
+      // Over the shoulder, or the hunter would hide the foe.
+      const side = fixed ? 0.36 : 0;
+      const to = Math.atan2(this.at.x - foe.x, this.at.z - foe.z) + side;
+      // Fixed, the view stays behind the hunter; otherwise it only helps a little.
+      if (this.gap(foe) > 0.8) this.yaw = turn(this.yaw, to, dt * (fixed ? 5 : 0.6));
+      if (fixed) this.pitch += (0.3 - this.pitch) * Math.min(1, dt * 1.5);
     }
 
     const h = this.hero;
@@ -960,6 +1187,7 @@ export class Realm implements AfterViewInit, OnDestroy {
   }
   /** The group trots behind, each in its place. */
   private follow(dt: number) {
+    const prey = this.fight.active && !this.busy() ? this.rival() : undefined;
     this.pack.forEach((p, i) => {
       if (!p.a) return;
       const show = !this.mounted();
@@ -968,12 +1196,23 @@ export class Realm implements AfterViewInit, OnDestroy {
         [p.x, p.z] = [this.at.x, this.at.z];
       }
       if (!show) return;
-      const a = this.face + Math.PI + [1, -1, 1.5][i];
-      const d = i === 2 ? 3.6 : 2;
-      const [gx, gz] = [this.at.x + Math.sin(a) * d - p.x, this.at.z + Math.cos(a) * d - p.z];
+      const foe = prey && this.gap(prey) < 11 ? prey : undefined;
+      const a = foe ? [1.9, -1.9, 3.1][i] + this.yaw : this.face + Math.PI + [1, -1, 1.5][i];
+      const d = foe ? foe.r + 0.95 : i === 2 ? 3.6 : 2;
+      const by = foe ?? this.at;
+      const [gx, gz] = [by.x + Math.sin(a) * d - p.x, by.z + Math.cos(a) * d - p.z];
+      p.cd -= dt;
       const far = Math.hypot(gx, gz);
       if (far > 16) [p.x, p.z] = [this.at.x, this.at.z];
-      const go = far > 0.35 && this.gap(p) > 1.5;
+      const go = far > 0.35 && (!!foe || this.gap(p) > 1.5);
+      if (foe && far < 1) {
+        p.face = turn(p.face, Math.atan2(foe.x - p.x, foe.z - p.z), dt * 10);
+        if (p.cd <= 0) {
+          p.cd = 1.2 + Math.random() * 0.4;
+          p.a.play('strike');
+          this.later(170, () => this.fight.bite(i, foe));
+        }
+      }
       if (go) {
         const v = Math.min(far, dt * Math.min(9, 2 + far * 2.2)) / far;
         [p.x, p.z] = [p.x + gx * v, p.z + gz * v];
@@ -1013,12 +1252,21 @@ export class Realm implements AfterViewInit, OnDestroy {
           goal: { x: g.x, z: g.z },
           wait: Math.random() * 3,
           daze: this.frames < 5 ? 4 : 0,
+          enc: roamerFight(g, this.level(), randomSeed(), false),
+          foes: [],
+          gone: 0,
         });
     }
     for (const [k, b] of this.beasts)
-      if (this.gap(b) > FAR || !b.g.until || (this.used(k) && !this.caught)) {
+      if (
+        this.gap(b) > FAR ||
+        (!b.g.until && b.state !== 'caza') ||
+        (this.used(k) && performance.now() - b.gone > 1900)
+      ) {
+        this.fight.remove(k);
         b.actors.forEach((a) => {
           a.root.visible = false;
+          a.rise();
           const id = b.g.monster + (b.g.unique === undefined ? '' : '*');
           const kept = this.spare.get(id) ?? [];
           if (kept.length < 2) this.spare.set(id, [...kept, a]);
@@ -1178,6 +1426,12 @@ export class Realm implements AfterViewInit, OnDestroy {
       this.stage.scene.add(a.root);
     }
     need.actors.push(a);
+    if (need.actors.length === this.count(need))
+      need.foes = this.fight.add(
+        need.g.key,
+        need.enc,
+        need.actors.map((_, k) => this.beside(need, k)),
+      );
     if (unique && !need.tag) {
       need.tag = label(UNIQUES[need.g.unique!].name, '#ff8094', 1.25);
       this.stage.scene.add(need.tag);
@@ -1185,7 +1439,12 @@ export class Realm implements AfterViewInit, OnDestroy {
     return !old;
   }
   private count(b: Beast) {
-    return this.game.save()!.level >= 4 ? b.g.count : 1;
+    return b.enc.foes.length;
+  }
+  /** Those that come in pairs walk side by side. */
+  private beside(b: Beast, k: number): At {
+    const off = this.count(b) > 1 ? (k ? -0.8 : 0.8) : 0;
+    return { x: b.x + Math.cos(b.face) * off, z: b.z - Math.sin(b.face) * off };
   }
 
   private think(b: Beast, dt: number, busy: boolean) {
@@ -1194,20 +1453,28 @@ export class Realm implements AfterViewInit, OnDestroy {
     const sight = unique ? 10 : 7.5;
     b.daze -= dt;
     let speed = 0;
-    if (!busy && b.actors.length) {
+    if (!busy && b.foes.length && !b.gone) {
+      // Those that have been hit join the fight, wherever they were.
+      if (b.state !== 'caza' && b.foes.some((r) => r.awake)) this.rouse(b);
       const home = Math.hypot(b.x - b.g.x, b.z - b.g.z);
       // Towns are safe: nobody hunts inside them.
       const safe = townAt(this.at.x, this.at.z, 3) >= 0;
       if (b.state !== 'caza' && b.daze <= 0 && far < sight && home < 10 && !safe) {
-        b.state = 'caza';
-        this.shout(b);
-      } else if (b.state === 'caza' && (home > 20 || far > sight * 2 || safe)) {
+        this.rouse(b);
+      } else if (b.state === 'caza' && (home > 30 || far > 24 || safe)) {
         b.state = 'vuelta';
         b.daze = 2.5;
+        this.fight.calm(b.g.key);
+        b.actors.forEach((a) => a.free());
       }
       if (b.state === 'caza') {
-        b.goal = { ...this.at };
-        speed = unique ? 3.9 : 4.4;
+        // The fight moves them now.
+        const up = b.foes.filter((r) => r.hp > 0);
+        if (up.length)
+          [b.x, b.z] = [
+            up.reduce((s, r) => s + r.x, 0) / up.length,
+            up.reduce((s, r) => s + r.z, 0) / up.length,
+          ];
       } else if (b.state === 'vuelta') {
         b.goal = { x: b.g.x, z: b.g.z };
         speed = 3.2;
@@ -1239,23 +1506,46 @@ export class Realm implements AfterViewInit, OnDestroy {
     b.actors.forEach((a, k) => {
       a.root.visible = far < NEAR + 8;
       if (!a.root.visible) return;
-      const off = this.count(b) > 1 ? (k ? -0.8 : 0.8) : 0;
-      const [x, z] = [b.x + Math.cos(b.face) * off, b.z - Math.sin(b.face) * off];
+      const r = b.foes[k];
+      const hunting = b.state === 'caza' && !!r;
+      let went = moved;
+      if (r && !hunting && !a.dead) {
+        // Back to its place by the other, without a jump.
+        const to = this.beside(b, k);
+        const d = Math.hypot(to.x - r.x, to.z - r.z);
+        const n = Math.min(1, (6 * dt) / (d || 1));
+        [r.x, r.z] = [r.x + (to.x - r.x) * n, r.z + (to.z - r.z) * n];
+        r.face = b.face;
+        went = Math.max(moved, d * n);
+      }
+      const { x, z } = r ?? this.beside(b, k);
       a.root.position.set(x, heightAt(x, z), z);
-      a.root.rotation.y = b.face;
-      a.walking += ((moved > 0.001 ? 1 : 0) - a.walking) * Math.min(1, dt * 8);
+      a.root.rotation.y = r?.face ?? b.face;
+      const rush = hunting && r.state === 'golpe' && r.blow === 'embestida';
+      const walks = busy
+        ? 0
+        : rush
+          ? 1
+          : hunting
+            ? r.moved > 0.001
+              ? 1
+              : 0
+            : went > 0.001
+              ? 1
+              : 0;
+      a.walking += (walks - a.walking) * Math.min(1, dt * 8);
+      a.pace = rush ? 2.2 : 1;
       a.update(dt);
     });
+    // Its name is already at the top of the screen.
+    if (b.tag) b.tag.visible = b.state !== 'caza';
     b.tag?.position.set(b.x, heightAt(b.x, b.z) + (b.actors[0]?.height ?? 2) * 1.45 + 0.9, b.z);
-    if (
-      !busy &&
-      b.actors.length &&
-      far < (unique ? 2 : 1.25) &&
-      b.daze <= 0 &&
-      this.body.high < 1.5 &&
-      this.body.roll <= 0
-    )
-      this.engage(b, false);
+  }
+  /** They have seen us. */
+  private rouse(b: Beast) {
+    b.state = 'caza';
+    this.fight.wake(b.g.key);
+    this.shout(b);
   }
   private shout(b: Beast) {
     const a = b.actors[0];
@@ -1281,7 +1571,16 @@ export class Realm implements AfterViewInit, OnDestroy {
     this.running.set(this.body.sprinting);
     const rift = this.open().find((r) => by(r, 2.6));
     const chest = [...this.chests.values()].find((c) => !this.used(c.c.key) && by(c.c, 1.7));
-    if (this.body.aloft) act = null;
+    this.vitals();
+    this.souls = this.souls.filter((o) => {
+      if (o.until > performance.now()) return true;
+      o.halo.removeFromParent();
+      return false;
+    });
+    const soul = this.souls.find((o) => by(o, 3.4));
+    if (this.body.aloft || this.fight.active) act = null;
+    else if (soul) act = { kind: 'alma', soul };
+    else if (this.brawl()!.hot) act = null;
     else if (rift) act = { kind: 'brecha', rift };
     else if (chest) act = { kind: 'cofre', chest: chest.c };
     else if (town < 0) act = this.reach();
@@ -1308,17 +1607,19 @@ export class Realm implements AfterViewInit, OnDestroy {
             ? a.chest.key
             : a.kind === 'hablar'
               ? a.who.name
-              : a.kind === 'fuente'
-                ? a.source.key
-                : a.kind === 'talar'
-                  ? a.prop.key
-                  : a.kind === 'pagina'
-                    ? a.page
-                    : 'site' in a
-                      ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
-                      : a.kind === 'tienda'
-                        ? a.house.kind
-                        : '');
+              : a.kind === 'alma'
+                ? a.soul.s.key + a.soul.left
+                : a.kind === 'fuente'
+                  ? a.source.key
+                  : a.kind === 'talar'
+                    ? a.prop.key
+                    : a.kind === 'pagina'
+                      ? a.page
+                      : 'site' in a
+                        ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
+                        : a.kind === 'tienda'
+                          ? a.house.kind
+                          : '');
     if (id(this.act()) !== id(act)) this.act.set(act);
     this.prey.set(!!this.target());
 
@@ -1430,50 +1731,154 @@ export class Realm implements AfterViewInit, OnDestroy {
         );
     }
   }
-  private target(): Beast | undefined {
-    return [...this.beasts.values()]
-      .filter((b) => b.actors.length && this.gap(b) < (b.g.unique === undefined ? 2.8 : 3.8))
-      .sort((a, b) => this.gap(a) - this.gap(b))[0];
+  /** Somebody within reach of the weapon. */
+  private target(): Rival | undefined {
+    return this.fight.rivals.find((r) => r.hp > 0 && this.gap(r) - r.r < REACH + 0.4);
+  }
+  /** Life in the fight and life in the save are the same: whichever changes, the other follows. */
+  private vitals() {
+    const f = this.fight;
+    if (f.down) return;
+    const saved = this.game.save()!.hp;
+    if (saved !== this.vital) f.hp = Math.max(1, saved * f.me.hp);
+    else if (Math.abs(f.hp / f.me.hp - saved) > 0.001) this.game.wounded(f.hp / f.me.hp);
+    this.vital = this.game.save()!.hp;
   }
 
   /* ---------- actions ---------- */
   protected strike() {
     if (this.busy()) return;
     this.dismount();
-    const basic = CLASSES[this.game.save()!.hero.cls].basic;
-    this.hero.play(basic === 'slash' ? 'attack' : basic);
-    const b = this.target();
-    if (b) this.engage(b, true);
+    this.brawl()!.strike();
   }
-  private engage(b: Beast, first: boolean) {
+  /** Held down, the blows follow one another. */
+  protected hold(e: PointerEvent) {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.strike();
+    this.brawl()!.holding = !this.busy();
+  }
+  protected unhold() {
+    this.brawl()!.holding = false;
+  }
+  protected cast(slot: 0 | 1 | 'ult') {
+    if (this.busy()) return;
+    this.dismount();
+    this.brawl()!.cast(slot);
+  }
+  protected drink() {
+    if (this.busy() || this.fight.potionCd > 0) return;
+    this.vitals();
+    this.game.sip();
+    this.vitals();
+    this.fight.potionCd = this.fight.active ? 6 : 0;
+    this.stage.burst(this.spot3(this.at, 1), '#4fe08f', 22, 1);
+  }
+  /** The last one of a group has fallen: what they carried is ours, without stopping. */
+  private cleared(group: string, last: Rival) {
+    const b = this.beasts.get(group);
+    if (!b || b.gone) return;
+    b.gone = performance.now();
+    const save = this.game.save()!;
+    this.game.finishFight(b.enc, true, this.fight.hp / this.fight.me.hp, save.potions);
+    const loot = rewards(b.enc, save.hero.cls, save.level, 'calma', randomSeed());
+    const overflow = this.game.collect(loot);
+    this.renew();
+    const h = { loot, overflow };
+    this.later(500, () => {
+      this.haul.set(h);
+      this.later(loot.items.length ? 5000 : 3200, () => this.haul() === h && this.haul.set(null));
+    });
+    b.tag?.removeFromParent();
+    const soul = prey(save, b.enc);
+    if (!soul) return;
+    const halo = this.world.halo(this.game.spec()!.color, 3);
+    halo.position.copy(this.spot3(last, 0.3));
+    this.stage.scene.add(halo);
+    this.souls.push({
+      s: soul,
+      x: last.x,
+      z: last.z,
+      left: TRIES,
+      until: performance.now() + 25_000,
+      halo,
+    });
+  }
+  /** Tries to bind what is left of a monster. */
+  private raiseSoul(o: Soul) {
+    const { color, pets } = this.game.spec()!;
+    const at = this.spot3(o, 0);
+    this.face = Math.atan2(o.x - this.at.x, o.z - this.at.z);
     this.caught = true;
+    this.act.set(null);
+    this.hero.play('cast');
+    this.stage.pillar(at, color, 1.5);
+    this.stage.shake = 0.7;
+    navigator.vibrate?.(40);
+    this.later(650, () => {
+      this.caught = false;
+      o.left--;
+      if (Math.random() < bindChance(o.s, this.level(), o.s.rank)) {
+        o.until = 0;
+        this.game.bind(o.s);
+        this.muster(o);
+        this.renew();
+        this.stage.shockwave(at, color, 2.6);
+        this.stage.burst(this.spot3(o, 1), color, 50, 2);
+        this.say(pets?.kind === 'sombra' ? 'Ahora te sirve' : 'Domado', color, o.s.name);
+      } else if (o.left > 0)
+        this.say(
+          'Se resiste',
+          '#ff4f6d',
+          o.left === 1 ? 'Queda 1 intento' : `Quedan ${o.left} intentos`,
+        );
+      else {
+        o.until = 0;
+        this.say('Se ha perdido', '#ff4f6d');
+      }
+    });
+  }
+  /** The group is made up of those chosen now. */
+  private muster(from: At = this.at) {
+    const squad = this.game.squad();
+    for (let i = this.pack.length - 1; i >= 0; i--)
+      if (!squad.some((s) => s.key === this.pack[i].s.key)) this.pack.splice(i, 1)[0].a?.dispose();
+    for (const s of squad)
+      if (!this.pack.some((p) => p.s.key === s.key))
+        this.pack.push({ s, x: from.x, z: from.z, face: 0, cd: 1, a: null });
+    this.pack.sort(
+      (a, b) =>
+        squad.findIndex((s) => s.key === a.s.key) - squad.findIndex((s) => s.key === b.s.key),
+    );
+  }
+  private fall() {
     this.dismount();
     this.release();
-    const s = this.stage;
-    const foe = b.actors[0];
-    const at = foe.root.position.clone().add(new Vector3(0, foe.height * 0.6, 0));
-    this.face = Math.atan2(b.x - this.at.x, b.z - this.at.z);
-    if (first)
-      this.later(140, () => {
-        b.actors.forEach((a) => a.hit());
-        s.slash(at, '#ffffff', 1.4);
-        s.burst(at, '#ffd257', 22, 1.4);
-        s.shake = 0.7;
-      });
-    else {
-      foe.play('strike');
-      this.say('¡Te han pillado!', '#ff4f6d');
-      s.flash(at, '#ff4f6d', 3);
-      s.shake = 0.7;
-    }
-    navigator.vibrate?.([30, 40, 60]);
-    this.keep();
-    this.later(520, () => this.veil.set(true));
-    this.later(820, () => {
-      const level = this.game.save()!.level;
-      this.game.encounter.set(roamerFight(b.g, level, randomSeed(), first));
-      void this.router.navigateByUrl('/combate');
+    const b = [...this.beasts.values()].find((x) => x.state === 'caza')!;
+    // Saved right away, so closing the game does not undo it.
+    this.game.finishFight(b.enc, false, 0, this.game.save()!.potions);
+    this.caught = true;
+    this.later(1500, () => this.fallen.set(true));
+  }
+  protected awaken() {
+    this.fallen.set(false);
+    this.veil.set(true);
+    this.later(350, () => {
+      const r = this.game.realm();
+      this.fight.down = false;
+      this.fight.calm();
+      this.brawl()!.rest();
+      this.renew();
+      for (const b of this.beasts.values()) if (b.state === 'caza') b.state = 'vuelta';
+      this.hero.rise();
+      this.at = { x: r.x, z: r.z };
+      this.face = r.face;
+      this.yaw = Math.PI * 0.98 + Math.PI;
+      this.slow = 9;
+      this.pose(1);
+      this.caught = false;
+      this.keep();
     });
+    this.later(700, () => this.veil.set(false));
   }
   protected look(a: Act) {
     const shop = { herrero: 'hammer', alquimista: 'flask', taberna: 'mug' } as Record<
@@ -1481,6 +1886,10 @@ export class Realm implements AfterViewInit, OnDestroy {
       string
     >;
     switch (a.kind) {
+      case 'alma':
+        return this.game.spec()?.pets?.kind === 'sombra'
+          ? { icon: 'skull', label: 'Alzar' }
+          : { icon: 'paw', label: 'Domar' };
       case 'brecha':
         return { icon: 'portal', label: 'Brecha' };
       case 'cofre':
@@ -1518,6 +1927,9 @@ export class Realm implements AfterViewInit, OnDestroy {
     this.release();
     this.dismount();
     switch (a.kind) {
+      case 'alma':
+        this.raiseSoul(a.soul);
+        break;
       case 'fuente':
         this.collect(a.source);
         break;
@@ -1836,6 +2248,8 @@ export class Realm implements AfterViewInit, OnDestroy {
   protected show(tab: string) {
     if (this.busy()) return;
     this.release();
+    this.unhold();
+    this.vitals();
     this.keep();
     this.stage.paused = true;
     TONE.value.set(1, 1, 1);
@@ -1862,6 +2276,8 @@ export class Realm implements AfterViewInit, OnDestroy {
       this.saddle();
     }
     this.hero.riding = this.mounted();
+    this.muster();
+    this.renew();
     this.world.wake();
     this.stage.paused = false;
   }
@@ -1914,7 +2330,8 @@ export class Realm implements AfterViewInit, OnDestroy {
   }
   private readonly keep = () => {
     this.saved = 0;
-    if (this.game.save()) this.game.roam({ ...this.at, face: this.face });
+    // Whoever has fallen already wakes up somewhere else.
+    if (this.game.save() && !this.fight?.down) this.game.roam({ ...this.at, face: this.face });
   };
 
   /* ---------- controls ---------- */
@@ -1933,16 +2350,27 @@ export class Realm implements AfterViewInit, OnDestroy {
     if (start || f.has(e.pointerId)) f.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (start) {
       this.gaze = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      this.tap = f.size > 1 ? null : { x: e.clientX, y: e.clientY, t: e.timeStamp };
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       return;
     }
     const g = this.gaze;
     if (!g || g.id !== e.pointerId) return;
+    const t = this.tap;
+    if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) > 12) this.tap = null;
+    // A finger that only touches does not move the view.
+    if (this.tap) return;
     this.yaw -= (e.clientX - g.x) * 0.0075;
     this.pitch = Math.max(-0.05, Math.min(1.1, this.pitch + (e.clientY - g.y) * 0.004));
     [g.x, g.y] = [e.clientX, e.clientY];
   }
   protected drop(e: PointerEvent) {
+    const t = this.tap;
+    this.tap = null;
+    if (t && e.type === 'pointerup' && e.timeStamp - t.t < 450 && !this.busy()) {
+      const r = this.canvas().nativeElement.getBoundingClientRect();
+      this.brawl()!.touch(e.clientX - r.left, e.clientY - r.top);
+    }
     this.fingers.delete(e.pointerId);
     const [left] = this.fingers;
     this.gaze = left ? { ...left[1], id: left[0] } : null;
@@ -1989,6 +2417,10 @@ export class Realm implements AfterViewInit, OnDestroy {
       return;
     }
     if (k === 'shift' && !e.repeat) this.dodge(true);
+    if (k === 'j') this.strike();
+    if (k === 'q' && !e.repeat) this.brawl()!.toggle();
+    if (k === '1' || k === '2') this.cast(k === '1' ? 0 : 1);
+    if (k === '3') this.cast('ult');
     this.keys.add(k);
   };
 
@@ -2076,6 +2508,8 @@ export class Realm implements AfterViewInit, OnDestroy {
     this.timers.add(t);
   }
   ngOnDestroy() {
+    if (this.fight) this.vitals();
+    this.brawl()?.dispose();
     this.timers.forEach(clearTimeout);
     removeEventListener('keydown', this.key);
     removeEventListener('keyup', this.key);

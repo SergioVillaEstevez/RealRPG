@@ -124,6 +124,9 @@ export class Stage {
   /** Last moment before drawing, with the camera already in place. */
   beforeDraw: (() => void) | null = null;
   shake = 0;
+  /** Height of the ground; indoors, always zero. */
+  floor: (x: number, z: number) => number = () => 0;
+  readonly open: boolean;
   /** Something covers it all: nothing moves and nothing is drawn. */
   paused = false;
   private composer?: EffectComposer;
@@ -143,6 +146,7 @@ export class Stage {
     private readonly canvas: HTMLCanvasElement,
     opts: StageOptions = {},
   ) {
+    this.open = !!opts.open;
     this.renderer = new WebGLRenderer({
       canvas,
       antialias: !!opts.bare,
@@ -539,7 +543,7 @@ void main(){ float a=(1.-p.x)*(1.-p.x)*p.y*o; gl_FragColor=vec4(mix(c,vec3(1.),s
   shockwave(at: Vector3, color: string, size = 1) {
     const o = new Mesh(new RingGeometry(0.82, 1, 48), this.glow(color));
     o.rotation.x = -Math.PI / 2;
-    o.position.set(at.x, 0.05, at.z);
+    o.position.set(at.x, this.floor(at.x, at.z) + (this.open ? 0.25 : 0.05), at.z);
     this.spawn(o, 0.55, (k) => {
       o.scale.setScalar(size * (0.2 + (1 - (1 - k) ** 3) * 2.4));
       (o.material as MeshBasicMaterial).opacity = (1 - k) * 0.9;
@@ -583,7 +587,7 @@ void main(){ float a=(1.-p.x)*(1.-p.x)*p.y*o; gl_FragColor=vec4(mix(c,vec3(1.),s
     const o = new Group();
     o.add(new Mesh(g, this.glow(color, 0.35)), new Mesh(g, this.glow('#ffffff', 0.2)));
     o.children[1].scale.set(0.45, 1, 0.45);
-    o.position.set(at.x, 0, at.z);
+    o.position.set(at.x, this.floor(at.x, at.z), at.z);
     this.spawn(o, 0.6, (k) => {
       const w = size * Math.sin(Math.min(1, k * 1.15) * Math.PI);
       o.scale.set(Math.max(0.01, w), 1, Math.max(0.01, w));

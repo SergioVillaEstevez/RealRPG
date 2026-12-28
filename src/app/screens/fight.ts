@@ -10,17 +10,16 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { Vector3 } from 'three';
-import { Actor, Anim } from '../art/actor';
+import { Actor } from '../art/actor';
 import { bound } from '../art/bound';
 import { THEMES } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
-import { Clearing } from '../art/realm-world';
-import { castSpell, Spell, spellOf, warmUp } from '../art/spells';
+import { castSpell, POSE, spellOf, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
 import { edgeTrail } from '../art/tools';
 import { Combat, CombatEvent } from '../core/combat';
-import { CLASSES, RANK_COLORS, RANKS, Skill } from '../core/data';
+import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
 import { AFFINITY, ELEMENTS } from '../core/elements';
 import { kitOf } from '../core/skills';
 import { GameService } from '../core/game.service';
@@ -45,25 +44,6 @@ const SEATS = [
   new Vector3(1.3, 0, 0.75),
 ];
 
-/** How the body moves for each family of skills. */
-const POSE: Record<Spell, (anim: Skill['anim'], hits: number) => Anim> = {
-  quake: () => 'slam',
-  blades: (_, hits) => (hits > 4 ? 'spin' : 'attack'),
-  cut: () => 'thrust',
-  wave: () => 'thrust',
-  ice: () => 'cast',
-  meteor: () => 'cast',
-  void: () => 'cast',
-  holy: (anim) => (anim === 'slash' ? 'slam' : anim),
-  ward: () => 'guard',
-  heal: () => 'guard',
-  arrows: () => 'shoot',
-  pierce: () => 'shoot',
-  wind: () => 'shoot',
-  souls: (anim) => (anim === 'slash' ? 'spin' : anim),
-  breath: () => 'cast',
-};
-
 /** Where the creatures of the player stand. */
 const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector3(-1.5, 0, -0.5)];
 
@@ -76,7 +56,7 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
       <div class="hurt" [class.on]="pain()"></div>
       <div #numbers class="numbers" aria-hidden="true"></div>
 
-      <header [class.day]="enc.world">
+      <header>
         <div class="row between">
           <h2 class="clip grow">{{ h().foe }}</h2>
           <span class="num dim">Nv. {{ h().foeLevel }}</span>
@@ -275,11 +255,6 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
                   Pierdes un 5% de tu oro y despiertas en la entrada, ya curado. Los enemigos que
                   venciste no vuelven.
                 </p>
-              } @else if (enc.world) {
-                <p>
-                  Pierdes un 5% de tu oro y despiertas, ya curado, en la ciudad más cercana que
-                  conoces.
-                </p>
               } @else {
                 <p>
                   Pierdes un 5% de tu oro. Cúrate en una taberna, mejora tu equipo en el herrero y
@@ -292,19 +267,14 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
               </p>
             }
             <button class="btn block" (click)="leave()">
-              {{
-                enc.world
-                  ? 'Volver al mundo'
-                  : enc.kind === 'mazmorra'
-                    ? 'Seguir explorando'
-                    : 'Volver al mapa'
-              }}
+              {{ enc.kind === 'mazmorra' ? 'Seguir explorando' : 'Volver al mapa' }}
             </button>
           </div>
         </div>
       }
     </div>
   `,
+  styleUrl: './combat.css',
   styles: `
     .soul {
       position: absolute;
@@ -357,50 +327,11 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
       opacity: 0.75;
       transition: none;
     }
-    :host ::ng-deep .n {
-      position: absolute;
-      font: 400 1.25rem/1 var(--impact);
-      -webkit-text-stroke: 5px #07070f;
-      paint-order: stroke fill;
-      animation: float 0.85s ease-out forwards;
-    }
-    :host ::ng-deep .n.crit {
-      font-size: 2.125rem;
-    }
-    @keyframes float {
-      0% {
-        transform: translate(-50%, 0) scale(1.5);
-      }
-      18% {
-        transform: translate(-50%, -14px) scale(1);
-      }
-      70% {
-        opacity: 1;
-      }
-      100% {
-        transform: translate(-50%, -70px);
-        opacity: 0;
-      }
-    }
     header {
       position: absolute;
       inset: 0 0 auto;
       padding: calc(14px + env(safe-area-inset-top)) 16px 24px;
       background: linear-gradient(180deg, rgba(7, 7, 15, 0.9), transparent);
-    }
-    /* Daylight behind the words. */
-    header.day {
-      padding-bottom: 40px;
-      background: linear-gradient(
-        180deg,
-        rgba(7, 7, 15, 0.92),
-        rgba(7, 7, 15, 0.7) 68%,
-        transparent
-      );
-    }
-    .day .flee,
-    .day .dim {
-      color: #dfe4fa;
     }
     .tags {
       gap: 6px 12px;
@@ -668,145 +599,6 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
     .pad .act {
       grid-column: span 2;
     }
-    /* A jewel in a ring that fills up while it recovers. */
-    .orb {
-      --c: var(--system);
-      display: grid;
-      align-content: end;
-      justify-items: center;
-      gap: 5px;
-      color: var(--ink);
-      touch-action: none;
-    }
-    .gem {
-      --s: 66px;
-      position: relative;
-      display: grid;
-      place-items: center;
-      width: var(--s);
-      height: var(--s);
-      border-radius: 50%;
-      isolation: isolate;
-      background: conic-gradient(var(--c) calc(var(--k) * 1turn), #2a3050 0);
-      box-shadow:
-        0 0 0 3px #07070f,
-        0 4px 0 3px #04040b;
-      transition: transform 0.08s;
-    }
-    .gem::before {
-      content: '';
-      position: absolute;
-      inset: 5px;
-      z-index: -1;
-      border-radius: 50%;
-      border: 2.5px solid #07070f;
-      background:
-        radial-gradient(
-          60% 34% at 50% 15%,
-          rgba(255, 255, 255, 0.5),
-          rgba(255, 255, 255, 0.08) 80%,
-          transparent
-        ),
-        radial-gradient(
-          circle at 50% 88%,
-          color-mix(in srgb, var(--c) 78%, #0b0d1c),
-          color-mix(in srgb, var(--c) 26%, #0b0d1c) 58%,
-          #0b0d1c
-        );
-    }
-    /* Four claws hold it. */
-    .gem::after {
-      content: '';
-      position: absolute;
-      inset: -5px;
-      z-index: -2;
-      background: linear-gradient(160deg, #fff, var(--c) 45%, #1c2140);
-      clip-path: polygon(
-        50% 0,
-        58% 12%,
-        42% 12%,
-        50% 0,
-        100% 50%,
-        88% 42%,
-        88% 58%,
-        100% 50%,
-        50% 100%,
-        42% 88%,
-        58% 88%,
-        50% 100%,
-        0 50%,
-        12% 58%,
-        12% 42%,
-        0 50%
-      );
-    }
-    .gem app-glyph {
-      width: 50%;
-      height: 50%;
-    }
-    .orb .tag {
-      display: grid;
-      place-items: center;
-      min-height: 2.1em;
-      font: 600 0.8125rem/1.05 var(--head);
-      text-align: center;
-      text-shadow: 0 1px 3px #000;
-    }
-    .wait {
-      position: absolute;
-      inset: 0;
-      display: grid;
-      place-items: center;
-      font: 400 1.5rem/1 var(--impact);
-      color: #fff;
-      -webkit-text-stroke: 5px #07070f;
-      paint-order: stroke fill;
-    }
-    .cost {
-      position: absolute;
-      right: -5px;
-      bottom: -3px;
-      min-width: 24px;
-      padding: 2px 5px;
-      border-radius: 12px;
-      border: 2px solid #07070f;
-      background: #3d58d8;
-      color: #fff;
-      font-size: 0.8125rem;
-      line-height: 1.15;
-      text-align: center;
-    }
-    .cost.short {
-      background: #8c1f3a;
-    }
-    .orb:disabled app-glyph {
-      filter: grayscale(0.75) brightness(0.6);
-    }
-    .orb:disabled .gem::before {
-      filter: grayscale(0.6) brightness(0.55);
-    }
-    .orb:disabled .tag {
-      color: #a9b2d4;
-    }
-    .orb.ready .gem {
-      box-shadow:
-        0 0 0 3px #07070f,
-        0 4px 0 3px #04040b,
-        0 0 16px 5px color-mix(in srgb, var(--c) 60%, transparent);
-    }
-    .orb:active:not(:disabled) .gem {
-      transform: scale(0.88);
-      filter: brightness(1.5);
-    }
-    .ult .gem {
-      --s: 78px;
-    }
-    .ult .cost {
-      background: #1d2242;
-    }
-    .ult.ready .gem {
-      animation: pulse 0.9s infinite alternate;
-    }
     .act {
       --c: var(--system);
       position: relative;
@@ -859,11 +651,6 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
     }
     .act:disabled app-icon {
       color: #69739a;
-    }
-    @keyframes pulse {
-      to {
-        filter: brightness(1.7);
-      }
     }
     .potion {
       --c: var(--life);
@@ -1016,8 +803,6 @@ export class Fight implements AfterViewInit, OnDestroy {
 
   private stage!: Stage;
   private foe!: Actor;
-  /** Open ground, for fights in the virtual world. */
-  private outside?: Clearing;
   private team: Actor[] = [];
   /** Shadows or beasts of the player. */
   private pets: Actor[] = [];
@@ -1034,8 +819,6 @@ export class Fight implements AfterViewInit, OnDestroy {
 
   ngAfterViewInit() {
     const s = (this.stage = new Stage(this.canvas().nativeElement, {
-      open: this.enc.world,
-      bloom: this.enc.world ? 0.3 : undefined,
       aura:
         this.enc.kind === 'mazmorra'
           ? THEMES[this.enc.rank].lamp
@@ -1043,7 +826,6 @@ export class Fight implements AfterViewInit, OnDestroy {
             ? this.color
             : '#5a6cff',
     }));
-    if (this.enc.world) this.outside = new Clearing(s, this.enc.rank, this.enc.seed);
     this.team = [this.save, ...this.enc.allies].map((m, i) => {
       const a = buildHunter(m.hero, m.equip);
       a.root.position.copy(SEATS[i]);
@@ -1120,7 +902,6 @@ export class Fight implements AfterViewInit, OnDestroy {
     );
     s.look.lerp(new Vector3(0, 0.72 + (tall - 1.9) * 0.22, -0.9), k);
 
-    this.outside?.update(dt);
     this.team.forEach((a, i) => {
       this.run(a, i, g);
       a.update(g);
@@ -1346,7 +1127,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     let loot: Loot | undefined;
     let overflow = 0;
     if (win) {
-      const home = this.enc.world || this.enc.kind === 'mazmorra';
+      const home = this.enc.kind === 'mazmorra';
       const pos = !home && this.geo.pos();
       loot = rewards(
         this.enc,
@@ -1415,9 +1196,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.leave();
   }
   protected leave() {
-    this.router.navigateByUrl(
-      this.enc.world ? '/mundo' : this.enc.kind === 'mazmorra' ? '/mazmorra' : '/mapa',
-    );
+    this.router.navigateByUrl(this.enc.kind === 'mazmorra' ? '/mazmorra' : '/mapa');
   }
 
   private say(text: string, color: string) {
@@ -1447,7 +1226,6 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.timers.forEach(clearTimeout);
     this.game.encounter.set(null);
     [...this.team, ...this.pets, this.foe, ...this.corpses].forEach((a) => a?.dispose());
-    this.outside?.dispose();
     this.stage?.dispose();
   }
 }

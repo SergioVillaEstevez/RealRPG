@@ -21,6 +21,7 @@ import {
   Vector3,
 } from 'three';
 import { Skill } from '../core/data';
+import { Anim } from './actor';
 import { facet, spike } from './kit';
 import { paint, sigil, Stage } from './stage';
 
@@ -197,7 +198,7 @@ function decal(
   m.map = map;
   const o = new Mesh(new PlaneGeometry(1, 1), m);
   o.rotation.set(-Math.PI / 2, 0, Math.random() * 6);
-  o.position.set(at.x, 0.03, at.z);
+  o.position.set(at.x, s.floor(at.x, at.z) + (s.open ? 0.22 : 0.03), at.z);
   s.spawn(o, life, (k, dt) => {
     o.scale.setScalar(size * (1 - (1 - Math.min(1, k * 6)) ** 3 * 0.7));
     o.rotation.z += turn * dt;
@@ -280,7 +281,7 @@ function fangs(
     m.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5);
     o.add(m);
   }
-  o.position.set(at.x, 0, at.z);
+  o.position.set(at.x, s.floor(at.x, at.z), at.z);
   s.spawn(o, life, (k) => {
     o.children.forEach((c, i) => {
       const up = Math.min(1, Math.max(0, k * 9 - i * 0.12));
@@ -388,6 +389,7 @@ function motes(s: Stage, at: Vector3, color: string, n = 16, r = 0.7) {
   const o = new InstancedMesh(new OctahedronGeometry(0.05), m, n);
   o.frustumCulled = false;
   const t = new Matrix4();
+  const low = s.floor(at.x, at.z);
   s.spawn(o, 1.15, (k) => {
     for (let i = 0; i < n; i++) {
       const q = Math.max(0, Math.min(1, k * 1.5 - (i / n) * 0.5));
@@ -395,7 +397,7 @@ function motes(s: Stage, at: Vector3, color: string, n = 16, r = 0.7) {
       const w = Math.sin(q * Math.PI) * 1.5 + 0.001;
       t.makeScale(w, w * 1.8, w).setPosition(
         at.x + Math.cos(a) * r * (1 - q * 0.4),
-        q * 2.3,
+        low + q * 2.3,
         at.z + Math.sin(a) * r * (1 - q * 0.4),
       );
       o.setMatrixAt(i, t);
@@ -421,7 +423,7 @@ void main(){ vec2 p=vec2(atan(q.x,q.z)*3.2,q.y*3.6); vec2 r=vec2(1.,1.732);
   gl_FragColor=vec4(c*.9+band*.2,(line*.4+f*.4+.03+band*.2)*up*min(1.,(1.-k)*3.)); }`,
   });
   const o = new Mesh(new SphereGeometry(1, 32, 24), m);
-  o.position.set(at.x, 0.85, at.z);
+  o.position.set(at.x, s.floor(at.x, at.z) + 0.85, at.z);
   o.scale.setScalar(size);
   s.spawn(o, life, (k) => (m.uniforms['k'].value = k));
 }
@@ -437,7 +439,7 @@ function twister(s: Stage, at: Vector3, color: string, life: number) {
     m.position.y = 0.15 + i * 0.3;
     o.add(m);
   }
-  o.position.set(at.x, 0, at.z);
+  o.position.set(at.x, s.floor(at.x, at.z), at.z);
   s.spawn(o, life, (k, dt) => {
     o.children.forEach((c, i) => {
       c.rotation.z += dt * (17 - i);
@@ -493,6 +495,25 @@ function wisp(s: Stage, from: Vector3, to: Vector3, color: string, time: number)
 }
 
 /* ---------- skills ---------- */
+/** How the body moves for each family of skills. */
+export const POSE: Record<Spell, (anim: Skill['anim'], hits: number) => Anim> = {
+  quake: () => 'slam',
+  blades: (_, hits) => (hits > 4 ? 'spin' : 'attack'),
+  cut: () => 'thrust',
+  wave: () => 'thrust',
+  ice: () => 'cast',
+  meteor: () => 'cast',
+  void: () => 'cast',
+  holy: (anim) => (anim === 'slash' ? 'slam' : anim),
+  ward: () => 'guard',
+  heal: () => 'guard',
+  arrows: () => 'shoot',
+  pierce: () => 'shoot',
+  wind: () => 'shoot',
+  souls: (anim) => (anim === 'slash' ? 'spin' : anim),
+  breath: () => 'cast',
+};
+
 export interface Cast {
   skill: Skill;
   kind: Spell;
@@ -511,6 +532,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
   const { color, hits } = c.skill;
   const w = (big ? 1.25 : 1) * Math.min(1.2, size);
   const last = (i: number) => i === hits - 1;
+  const low = s.floor(base.x, base.z);
   const span = 0.2 + hits * 0.09;
   const off = (n: number) => foe.clone().add(V(rand(n), rand(n), 0.2));
   if (big) {
@@ -522,8 +544,8 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
       return () => {
         decal(s, base, cracks(), color, 4.4 * w, 1.5);
         fangs(s, base, color, 9, 1.15 * w, 1.05, false);
-        debris(s, V(base.x, 0.4, base.z), '#8d8298', 16, 1.25, 0.11);
-        debris(s, V(base.x, 0.4, base.z), color, 10, 1.4, 0.06, true);
+        debris(s, V(base.x, low + 0.4, base.z), '#8d8298', 16, 1.25, 0.11);
+        debris(s, V(base.x, low + 0.4, base.z), color, 10, 1.4, 0.06, true);
         s.shockwave(base, color, 1.7 * w);
         s.shockwave(base, '#ffffff', 1.1 * w);
         s.slash(foe, color, 1.9 * w, 1.6);
@@ -592,7 +614,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
     }
     case 'meteor': {
       const fall = (one: boolean) => {
-        const at = one ? foe : V(base.x + rand(1.5), 0.5 + rand(0.4), base.z + rand(0.8));
+        const at = one ? foe : V(base.x + rand(1.5), low + 0.5 + rand(0.4), base.z + rand(0.8));
         const r = (one ? 0.75 : 0.36) * w;
         hurl(s, at.clone().add(V(-2.4 + rand(1), 6, 0.6)), at, color, r, one ? 0.24 : 0.17, () => {
           blast(s, at, color, r * 1.55);
@@ -617,7 +639,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
       decal(s, base, seal(), color, 3.8 * w, span + 0.9, 1.5);
       motes(s, base, color, 20, 1.1);
       return (i) => {
-        const at = V(base.x + (hits > 1 ? rand(0.9) : 0), 0, base.z + rand(0.4));
+        const at = V(base.x + (hits > 1 ? rand(0.9) : 0), low, base.z + rand(0.4));
         beam(s, at, at.clone().add(V(0, 7, 0)), color, (last(i) ? 0.5 : 0.24) * w, 0.55);
         s.burst(foe, color, 14, 1.5);
         s.shockwave(at, color, (last(i) ? 1.5 : 0.8) * w);
@@ -631,7 +653,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
         if (kind === 'ward' && !i) {
           dome(s, p, color, 1.15);
           s.shockwave(p, color, 1.6);
-        } else beam(s, V(p.x, 0, p.z), V(p.x, 4, p.z), color, 0.5, 0.8);
+        } else beam(s, V(p.x, low, p.z), V(p.x, low + 4, p.z), color, 0.5, 0.8);
         motes(s, p, color, kind === 'heal' ? 24 : 12);
       });
       return () => hits && s.burst(foe, color, 14, 1.3);
@@ -671,7 +693,13 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
       decal(s, base, seal(), color, 3.6 * w, span + 0.8, -2);
       return (i) => {
         const a = i * 2.4;
-        wisp(s, V(base.x + Math.cos(a) * 1.7, 0, base.z + Math.sin(a) * 1.3), off(0.5), color, 0.3);
+        wisp(
+          s,
+          V(base.x + Math.cos(a) * 1.7, low, base.z + Math.sin(a) * 1.3),
+          off(0.5),
+          color,
+          0.3,
+        );
         s.slash(off(0.7), color, w, i * 1.9);
         if (last(i)) s.shockwave(base, color, 1.7 * w);
       };

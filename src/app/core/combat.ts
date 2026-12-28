@@ -44,8 +44,30 @@ export interface Fighter {
 
 const DODGE_TIME = 0.42;
 const DODGE_CD = 1.05;
-type Source = 'basic' | 'skill' | 'ult' | 'proc';
-const mitigation = (def: number) => 130 / (130 + def);
+export type Source = 'basic' | 'skill' | 'ult' | 'proc';
+export const mitigation = (def: number) => 130 / (130 + def);
+
+/** 1 when the weapon's element is the foe's weakness, -1 when it resists it. */
+export function matchOf(kit: Kit, foe: Foe): number {
+  const m = foe.monster && AFFINITY[foe.monster];
+  if (!m || !kit.element) return 0;
+  return m.weak === kit.element ? 1 : m.resist === kit.element ? -1 : 0;
+}
+/** What the powers of the player add to a blow. Lives go from 0 to 1. */
+export function might(
+  { bonus: b }: Kit,
+  from: Source,
+  now: { hp: number; foeHp: number; combo: number; match: number; counter: boolean },
+): number {
+  let k = 1;
+  if (now.counter) k *= 1 + b.counter;
+  if (from === 'skill') k *= 1 + b.skill;
+  if (from === 'ult') k *= 1 + b.ult;
+  k *= 1 + b.fury * (1 - now.hp);
+  k *= 1 + b.combo * Math.min(10, now.combo);
+  if (now.foeHp < 0.35) k *= 1 + b.execute;
+  return k * (now.match > 0 ? 1.3 : now.match < 0 ? 0.8 : 1);
+}
 
 /**
  * Real-time combat with no rendering in it: the screen feeds it input and frame
@@ -119,11 +141,8 @@ export class Combat {
   private raiseBarrier() {
     this.shield = Math.max(this.shield, this.me.hp * this.kit.bonus.barrier);
   }
-  /** 1 when the weapon's element is the foe's weakness, -1 when it resists it. */
   get match(): number {
-    const m = this.foe.monster && AFFINITY[this.foe.monster];
-    if (!m || !this.kit.element) return 0;
-    return m.weak === this.kit.element ? 1 : m.resist === this.kit.element ? -1 : 0;
+    return matchOf(this.kit, this.foe);
   }
 
   get foe(): Foe {
@@ -393,13 +412,13 @@ export class Combat {
     let k = mult * this.rng.range(0.92, 1.08);
     if (crit) k *= mine ? 1.8 + b.critDmg + (this.kit.element === 'sombra' ? 0.25 : 0) : 1.8;
     if (mine) {
-      if (counter) k *= 1 + b.counter;
-      if (from === 'skill') k *= 1 + b.skill;
-      if (from === 'ult') k *= 1 + b.ult;
-      k *= 1 + b.fury * (1 - f.hp / f.max);
-      k *= 1 + b.combo * Math.min(10, this.combo);
-      if (this.foeHp < this.foe.hp * 0.35) k *= 1 + b.execute;
-      k *= this.match > 0 ? 1.3 : this.match < 0 ? 0.8 : 1;
+      k *= might(this.kit, from, {
+        hp: f.hp / f.max,
+        foeHp: this.foeHp / this.foe.hp,
+        combo: this.combo,
+        match: this.match,
+        counter,
+      });
       if (!proc) this.combo++;
     }
     const amount = Math.max(1, Math.round(f.atk * k));

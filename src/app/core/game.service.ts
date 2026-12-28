@@ -719,6 +719,10 @@ export class GameService {
     );
   }
 
+  /** Life as it stands in the middle of a fight out in the world. */
+  wounded(hp: number) {
+    this.patch(() => ({ hp: Math.max(0.01, Math.min(1, hp)) }));
+  }
   retreat(hp: number, potions: number) {
     this.patch((s) => ({
       hp: Math.max(0.05, hp),

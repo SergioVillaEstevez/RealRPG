@@ -102,6 +102,14 @@ export class Actor {
     // Fast combos would otherwise keep the target solid white.
     if (this.flash < 0.05) this.flash = 0.45;
   }
+  /** Back on its feet, as good as new. */
+  rise() {
+    this.dead = false;
+    this.fall = this.flash = 0;
+    this.rig.skin.u.uDissolve.value = 0;
+    this.free();
+    this.snap();
+  }
   die() {
     this.dead = true;
     this.swinging = false;
