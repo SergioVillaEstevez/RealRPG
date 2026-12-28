@@ -91,9 +91,9 @@ export function itemImage(item: Item, cls: ClassId): string {
   return url;
 }
 
-export function monsterImage(id: MonsterId, boss = false): string {
-  const key = `m-${id}-${boss}`;
+export function monsterImage(id: MonsterId, boss = false, size = 224): string {
+  const key = `m-${id}-${boss}-${size}`;
   let url = cache.get(key);
-  if (!url) cache.set(key, (url = shoot(buildMonster(id, boss).rig, 224, [0.05, -0.5, 0], 1.02)));
+  if (!url) cache.set(key, (url = shoot(buildMonster(id, boss).rig, size, [0.05, -0.5, 0], 1.02)));
   return url;
 }

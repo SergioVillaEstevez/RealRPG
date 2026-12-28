@@ -50,13 +50,30 @@ export interface Hero {
   look: Look;
 }
 
-export interface Daily {
-  date: string;
-  walk: number;
-  wins: number;
-  chests: number;
+/** A board of missions: its goals count from the numbers in `base`. */
+export interface Round {
+  id: string;
+  picks: string[];
+  base: Record<string, number>;
   claimed: string[];
 }
+export type CountId =
+  | 'duels'
+  | 'ambushes'
+  | 'flawless'
+  | 'gold'
+  | 'pieces'
+  | 'legends'
+  | 'forged'
+  | 'upgrades'
+  | 'bestPlus'
+  | 'infused'
+  | 'potions'
+  | 'meals'
+  | 'dismantled'
+  | 'quests'
+  | 'days'
+  | 'raidRank';
 
 export interface Save {
   v: 1;
@@ -80,7 +97,18 @@ export interface Save {
   used: Record<string, number>;
   /** XP bonus from the tavern, until this timestamp. */
   fedUntil: number;
-  daily: Daily;
+  /** Only in old saves, from before the boards. */
+  daily?: { date: string; walk: number; wins: number; chests: number };
+  rounds?: { day: Round; week: Round };
+  counts?: Partial<Record<CountId, number>>;
+  /** Pieces seen and monsters beaten; leaders end in *. */
+  codex?: { items: string[]; kills: Record<string, number> };
+  /** Story missions already paid. */
+  story?: string[];
+  /** Achievement tiers already paid. */
+  feats?: Record<string, number>;
+  /** Achievement whose title is worn. */
+  title?: string;
   totals: { walk: number; wins: number; raids: number; chests: number };
 }
 

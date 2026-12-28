@@ -1,6 +1,19 @@
-import { CLASS_LIST } from './data';
+import { CLASS_LIST, itemName } from './data';
+import { itemKey, PAGES, TOTAL_ITEMS } from './lore';
+import {
+  chapterNow,
+  DAY_POOL,
+  dayId,
+  draw,
+  FEATS,
+  featsOf,
+  modernize,
+  rolled,
+  STORY,
+  tasksOf,
+} from './quests';
 import { Combat } from './combat';
-import { ClassId, Encounter, Spot } from './models';
+import { ClassId, Encounter, Save, Spot } from './models';
 import {
   derive,
   monsterFoe,
@@ -237,5 +250,123 @@ describe('world', () => {
 
   it('measures meters', () => {
     expect(distance(TOWN, offset(TOWN, 30, 40))).toBeCloseTo(50, 0);
+  });
+});
+
+describe('codex, missions and achievements', () => {
+  const save = (x: Partial<Save> = {}): Save => ({
+    v: 1,
+    hero: {
+      name: 'Prueba',
+      cls: 'mago',
+      look: { body: 'a', hair: 0, hairColor: '#000000', skin: '#ffffff', aura: '#7a5cff' },
+    },
+    level: 9,
+    xp: 0,
+    points: 0,
+    stats: { fuerza: 5, agilidad: 8, vitalidad: 8, inteligencia: 16, percepcion: 10 },
+    gold: 0,
+    essence: 0,
+    potions: 0,
+    hp: 1,
+    equip: starterGear('mago'),
+    bag: [],
+    used: {},
+    fedUntil: 0,
+    totals: { walk: 5000, wins: 20, raids: 2, chests: 4 },
+    ...x,
+  });
+  const monday = new Date(2026, 5, 1, 12);
+
+  it('has a page for every piece that can drop', () => {
+    const inBook = new Set(
+      PAGES.flatMap((p) =>
+        p.kind === 'equipo'
+          ? Array.from({ length: 9 }, (_, variant) => itemKey({ ...p, variant }, 'mago'))
+          : [],
+      ),
+    );
+    expect(inBook.size).toBe(TOTAL_ITEMS);
+    const rng = new Rng(3);
+    for (const c of CLASS_LIST)
+      for (let i = 0; i < 300; i++)
+        expect(inBook).toContain(itemKey(rollItem(rng, 40, c.id), c.id));
+  });
+
+  it('has different names for every piece of a kind', () => {
+    for (const p of PAGES)
+      if (p.kind === 'equipo') {
+        const names = Array.from({ length: 9 }, (_, v) =>
+          itemName(p.slot, p.rank, v, p.cls ?? 'mago'),
+        );
+        expect(new Set(names).size).toBe(9);
+      }
+  });
+
+  it('makes the worn material agree with its noun', () => {
+    expect(itemName('botas', 0, 0, 'mago')).toBe('Botas gastadas');
+    expect(itemName('arma', 0, 2, 'guerrero')).toBe('Hoja gastada');
+    expect(itemName('arma', 0, 1, 'asesino')).toBe('Colmillos gastados');
+    expect(itemName('casco', 0, 0, 'mago')).toBe('Yelmo gastado');
+  });
+
+  it('draws the same boards for the same day, with nothing out of reach', () => {
+    for (let level = 1; level < 30; level += 4)
+      for (let d = 0; d < 40; d++) {
+        const list = draw('day', 'dia' + d, level).map((id) => DAY_POOL.find((x) => x.id === id)!);
+        expect(list.length).toBe(5);
+        expect(new Set(list.map((x) => x.metric)).size).toBe(5);
+        expect(list.some((x) => x.metric === 'walk')).toBe(true);
+        expect(list.every((x) => (x.min ?? 0) <= level)).toBe(true);
+        expect(draw('day', 'dia' + d, level)).toEqual(list.map((x) => x.id));
+      }
+  });
+
+  it('counts daily goals from midnight and renews them', () => {
+    let s = modernize(save(), monday);
+    const walk = (v: Save) => tasksOf('day', v).find((t) => t.metric === 'walk')!;
+    expect(walk(s).value).toBe(0);
+    s = { ...s, totals: { ...s.totals, walk: s.totals.walk + 700 } };
+    expect(walk(s).value).toBe(700);
+    const tuesday = rolled(s, new Date(2026, 5, 2, 0, 1));
+    expect(walk(tuesday).value).toBe(0);
+    expect(tuesday.rounds!.week).toEqual(s.rounds!.week);
+    expect(rolled(s, new Date(2026, 5, 8, 9)).rounds!.week.id).toBe('2026-06-08');
+    expect(rolled(s, new Date(2026, 5, 7, 23)).rounds!.week.id).toBe('2026-06-01');
+  });
+
+  it('keeps the progress of saves from before the boards', () => {
+    const old = save({ daily: { date: dayId(monday), walk: 900, wins: 3, chests: 1 } });
+    const s = modernize(old, monday);
+    expect(s.daily).toBeUndefined();
+    expect(tasksOf('day', s).find((t) => t.metric === 'walk')!.value).toBe(900);
+    expect(s.codex!.items.length).toBe(3);
+    expect(modernize(s, monday)).toEqual(s);
+  });
+
+  it('opens the story one chapter at a time', () => {
+    const s = save();
+    expect(chapterNow(s)).toBe(0);
+    s.story = STORY[0].quests.map((x) => x.id);
+    expect(chapterNow(s)).toBe(1);
+    s.story = STORY.flatMap((c) => c.quests.map((x) => x.id));
+    expect(chapterNow(s)).toBe(STORY.length);
+    expect(new Set(s.story).size).toBe(36);
+  });
+
+  it('raises the tier of an achievement with its number', () => {
+    const wins = (n: number) =>
+      featsOf(save({ totals: { walk: 0, wins: n, raids: 0, chests: 0 } })).find(
+        (x) => x.id === 'combates',
+      )!;
+    expect([0, 9, 10, 100, 500].map((n) => wins(n).tier)).toEqual([0, 0, 1, 2, 3]);
+    expect(wins(120).ready).toBe(true);
+    expect(new Set(FEATS.map((x) => x.id)).size).toBe(FEATS.length);
+    for (const x of FEATS) expect([...x.goals].sort((a, b) => a - b)).toEqual(x.goals);
+  });
+
+  it('asks for a power that a hunter can reach', () => {
+    const top = Math.min(...CLASS_LIST.map((c) => build(c.id, 45, 5, train(c.id, 45)).power));
+    expect(FEATS.find((x) => x.id === 'poder')!.goals[2]).toBeLessThan(top);
   });
 });

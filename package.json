@@ -17,6 +17,7 @@
     "@angular/forms": "^21.2.0",
     "@angular/platform-browser": "^21.2.0",
     "@angular/router": "^21.2.0",
+    "@fontsource/alegreya": "^6.0.1",
     "@fontsource/barlow": "^6.0.1",
     "@fontsource/chakra-petch": "^6.0.1",
     "@fontsource/dela-gothic-one": "^6.0.0",

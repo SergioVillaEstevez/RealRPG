@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { RANK_COLORS, RANKS } from './core/data';
 import { GameService } from './core/game.service';
@@ -29,6 +29,9 @@ import { Icon } from './ui/icon';
             @if (t.to === '/habilidades' && game.skillPoints()) {
               <b class="dot num">{{ game.skillPoints() }}</b>
             }
+            @if (t.to === '/misiones' && rewards()) {
+              <b class="dot num">{{ rewards() }}</b>
+            }
           </a>
         }
       </nav>
@@ -37,6 +40,16 @@ import { Icon } from './ui/icon';
     @if (game.toast(); as t) {
       <div class="toast head" role="status" [style.color]="t.color ?? 'var(--ink)'">
         {{ t.text }}
+      </div>
+    }
+
+    @if (news(); as n) {
+      <div class="feat" role="status" [style.--c]="n.color">
+        <span class="hex"><app-icon [name]="n.icon" [size]="28" /></span>
+        <div>
+          <p class="over">{{ n.over }}</p>
+          <p class="impact">{{ n.title }}</p>
+        </div>
       </div>
     }
 
@@ -75,7 +88,7 @@ import { Icon } from './ui/icon';
       height: var(--nav);
       padding: 0 6px env(safe-area-inset-bottom);
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(5, 1fr);
       gap: 2px;
       isolation: isolate;
     }
@@ -217,6 +230,60 @@ import { Icon } from './ui/icon';
       animation: rise 0.2s;
       pointer-events: none;
     }
+    .feat {
+      position: absolute;
+      z-index: 58;
+      left: 14px;
+      right: 14px;
+      top: calc(14px + env(safe-area-inset-top));
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 22px 12px 18px;
+      background:
+        linear-gradient(
+          112deg,
+          transparent 72%,
+          rgba(255, 255, 255, 0.14) 72.4% 80%,
+          transparent 80.4%
+        ),
+        linear-gradient(90deg, color-mix(in srgb, var(--c) 42%, #14183a), #10132c 75%);
+      clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+      pointer-events: none;
+      animation: slash 3.4s both;
+    }
+    .feat .over {
+      font: 700 0.9375rem/1.2 var(--head);
+      color: var(--c);
+    }
+    .feat .impact {
+      font-size: 1.125rem;
+      line-height: 1.2;
+    }
+    .hex {
+      flex: none;
+      width: 50px;
+      height: 54px;
+      display: grid;
+      place-items: center;
+      color: #150e06;
+      background: linear-gradient(140deg, #fff, var(--c) 45%);
+      clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    }
+    @keyframes slash {
+      0% {
+        transform: translateX(-110%);
+      }
+      9%,
+      90% {
+        transform: none;
+        opacity: 1;
+      }
+      100% {
+        transform: translateY(-30px);
+        opacity: 0;
+      }
+    }
     .up {
       position: absolute;
       inset: 0;
@@ -279,6 +346,7 @@ export class App {
   protected readonly tabs = [
     { to: '/', label: 'Cazador', icon: 'hunter', kanji: '狩', color: '#58c7ff' },
     { to: '/mapa', label: 'Mapa', icon: 'map', kanji: '地', color: '#4fe08f' },
+    { to: '/misiones', label: 'Misiones', icon: 'scroll', kanji: '任', color: '#ff6b84' },
     { to: '/habilidades', label: 'Habilidades', icon: 'tree', kanji: '技', color: '#a07bff' },
     { to: '/equipo', label: 'Equipo', icon: 'bag', kanji: '装', color: '#ffb84d' },
   ];
@@ -290,7 +358,21 @@ export class App {
     return { name: RANKS[hunterRank(l)], color: RANK_COLORS[hunterRank(l)] };
   });
 
+  protected readonly rewards = computed(() =>
+    Object.values(this.game.waiting()).reduce((a, n) => a + n, 0),
+  );
+  /** One at a time, and never over a fight or another window. */
+  protected readonly news = computed(() =>
+    this.fighting() || this.game.levelUp() || this.game.toast() ? null : this.game.news()[0],
+  );
+
   constructor() {
+    effect((done) => {
+      const n = this.news();
+      if (!n) return;
+      const t = setTimeout(() => this.game.news.update((l) => l.filter((x) => x !== n)), 3400);
+      done(() => clearTimeout(t));
+    });
     // Walking counts on every screen, not only on the map.
     this.geo.onWalk = (m) => {
       const pos = this.geo.pos();

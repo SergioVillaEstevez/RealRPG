@@ -141,9 +141,10 @@ export function drawPortrait(g: G, hero: Hero, gear: Gear, mood: Mood = {}) {
 /* ---------- pictures of single pieces ---------- */
 const pictures = new Map<string, string>();
 /** The piece as it is drawn on the hunter, trimmed and centred for a tile. */
-export function itemArt(item: Item, own: ClassId): string {
+export function itemArt(item: Item, own: ClassId, size = 208): string {
   const cls = item.cls ?? own;
   const key = [
+    size,
     item.slot,
     item.rank,
     item.variant % 3,
@@ -243,7 +244,6 @@ export function itemArt(item: Item, own: ClassId): string {
       b = Math.max(b, y + 1);
     }
   const k = span / n;
-  const size = 208;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d')!;

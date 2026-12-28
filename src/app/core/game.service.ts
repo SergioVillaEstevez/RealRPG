@@ -1,6 +1,6 @@
 import { computed, effect, Injectable, signal } from '@angular/core';
 import { CLASSES } from './data';
-import { Daily, Encounter, Hero, Item, Look, Loot, Save, Slot, Spot, StatId } from './models';
+import { CountId, Encounter, Hero, Item, Look, Loot, Save, Slot, Spot, StatId } from './models';
 import {
   derive,
   infuseCost,
@@ -21,18 +21,26 @@ import {
 import { ElementId, elementOf } from './elements';
 import { bonusOf, canLearn, cleanLearned, equippedSkills, freePoints, TREES } from './skills';
 import { randomSeed, Rng } from './rng';
+import { killKey } from './lore';
+import {
+  ALL,
+  Board,
+  chapterNow,
+  chapterTasks,
+  FEATS,
+  featsOf,
+  measure,
+  modernize,
+  noted,
+  rolled,
+  STORY,
+  tasksOf,
+  tierOf,
+  TIERS,
+} from './quests';
 
 const KEY = 'realrpg.save';
 export const BAG_SIZE = 40;
-
-const today = () => new Date().toLocaleDateString('sv');
-const freshDaily = (): Daily => ({ date: today(), walk: 0, wins: 0, chests: 0, claimed: [] });
-
-export const DAILIES = [
-  { id: 'walk', label: 'Camina 1 km', goal: 1000, unit: 'm' },
-  { id: 'wins', label: 'Gana 5 combates', goal: 5, unit: '' },
-  { id: 'chests', label: 'Abre 3 cofres', goal: 3, unit: '' },
-] as const;
 
 function parse(raw: string | null): Save | null {
   try {
@@ -44,11 +52,10 @@ function parse(raw: string | null): Save | null {
       s.stats &&
       s.equip &&
       s.used &&
-      s.daily &&
       s.totals &&
       Array.isArray(s.bag) &&
       [s.level, s.xp, s.gold, s.essence, s.potions, s.hp].every(Number.isFinite);
-    return ok ? s : null;
+    return ok ? modernize(s) : null;
   } catch {
     return null;
   }
@@ -78,6 +85,9 @@ export class GameService {
   readonly rank = computed(() => hunterRank(this.save()?.level ?? 1));
   readonly xpNeed = computed(() => xpNeeded(this.save()?.level ?? 1));
 
+  /** Achievements and missions just completed, waiting for their banner. */
+  readonly news = signal<{ over: string; title: string; icon: string; color: string }[]>([]);
+
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
@@ -92,7 +102,7 @@ export class GameService {
   }
 
   create(hero: Hero) {
-    this.save.set({
+    const save: Save = {
       v: 1,
       hero,
       level: 1,
@@ -107,9 +117,9 @@ export class GameService {
       bag: [],
       used: {},
       fedUntil: 0,
-      daily: freshDaily(),
       totals: { walk: 0, wins: 0, raids: 0, chests: 0 },
-    });
+    };
+    this.save.set(modernize(save));
   }
 
   setLook(look: Look) {
@@ -134,22 +144,58 @@ export class GameService {
   }
 
   private patch(fn: (s: Save) => Partial<Save>) {
-    this.save.update((s) => (s ? { ...s, ...fn(s) } : s));
+    const old = this.save();
+    if (!old) return;
+    const from = rolled(old);
+    const to = { ...from, ...fn(from) };
+    this.save.set(to);
+    this.announce(from, to);
   }
-  private daily(s: Save): Daily {
-    return s.daily.date === today() ? s.daily : freshDaily();
+  private tally(s: Save, more: Partial<Record<CountId, number>>): Save['counts'] {
+    const counts = { ...s.counts };
+    for (const [k, n] of Object.entries(more) as [CountId, number][])
+      counts[k] = (counts[k] ?? 0) + n;
+    return counts;
+  }
+  /** Compares before and after a change to tell what it completed. */
+  private announce(from: Save, to: Save) {
+    const [a, b] = [measure(from), measure(to)];
+    const news: ReturnType<typeof this.news> = [];
+    for (const x of FEATS) {
+      const t = tierOf(x, b[x.metric]);
+      if (t > tierOf(x, a[x.metric]))
+        news.push({
+          over: `Logro de ${TIERS[t - 1].name}`,
+          title: x.name,
+          icon: x.icon,
+          color: TIERS[t - 1].color,
+        });
+    }
+    const chapter = chapterNow(to);
+    const open = (s: Save, m: typeof a) => [
+      ...tasksOf('day', s, m),
+      ...tasksOf('week', s, m),
+      ...(chapter < STORY.length && chapterNow(s) === chapter ? chapterTasks(chapter, s, m) : []),
+    ];
+    const before = new Set(
+      open(from, a)
+        .filter((t) => t.done)
+        .map((t) => t.id),
+    );
+    // A chapter that has just opened may come with goals met long ago: those stay quiet.
+    const quiet = chapterNow(from) !== chapter;
+    for (const t of open(to, b))
+      if (t.done && !before.has(t.id) && !(quiet && t.id.startsWith('h-')))
+        news.push({ over: 'Misión cumplida', title: t.label, icon: t.icon, color: '#58c7ff' });
+    if (news.length) this.news.update((n) => [...n, ...news].slice(-6));
   }
 
   /** Called from the map as the player moves. */
   walked(meters: number, zone: ZoneId) {
-    this.patch((s) => {
-      const d = this.daily(s);
-      return {
-        daily: { ...d, walk: d.walk + meters },
-        totals: { ...s.totals, walk: s.totals.walk + meters },
-        hp: Math.min(1, s.hp + meters * (zone === 'calma' ? 0.002 : 0.0008)),
-      };
-    });
+    this.patch((s) => ({
+      totals: { ...s.totals, walk: s.totals.walk + meters },
+      hp: Math.min(1, s.hp + meters * (zone === 'calma' ? 0.002 : 0.0008)),
+    }));
   }
 
   addStat(id: StatId) {
@@ -213,6 +259,12 @@ export class GameService {
         essence: s.essence + loot.essence + lost.reduce((a, i) => a + dismantleValue(i), 0),
         potions: s.potions + loot.potions,
         bag: [...loot.items.slice(0, room), ...s.bag],
+        codex: noted(s, loot.items),
+        counts: this.tally(s, {
+          gold: loot.gold,
+          pieces: loot.items.length,
+          legends: loot.items.filter((i) => i.rank === 5).length,
+        }),
       };
     });
     const after = this.save()?.level ?? 1;
@@ -229,62 +281,181 @@ export class GameService {
   }
 
   openedChest() {
-    this.patch((s) => {
-      const d = this.daily(s);
-      return {
-        daily: { ...d, chests: d.chests + 1 },
-        totals: { ...s.totals, chests: s.totals.chests + 1 },
-      };
-    });
+    this.patch((s) => ({ totals: { ...s.totals, chests: s.totals.chests + 1 } }));
   }
 
   finishFight(enc: Encounter, win: boolean, hp: number, potions: number) {
     this.patch((s) => {
-      const d = this.daily(s);
+      const drunk = { potions: Math.max(0, s.potions - potions) };
+      if (!win)
+        return {
+          potions,
+          hp: 0.35,
+          gold: Math.round(s.gold * 0.95),
+          counts: this.tally(s, drunk),
+        };
+      const raid = enc.kind === 'incursion';
+      const kills = { ...s.codex?.kills };
+      for (const f of enc.foes)
+        if (f.monster) {
+          const k = killKey(f.monster, f.boss);
+          kills[k] = (kills[k] ?? 0) + 1;
+        }
+      // The gear of rivals and companions goes into the book too.
+      const people = [...enc.foes.flatMap((f) => (f.hunter ? [f.hunter] : [])), ...enc.allies];
+      const seen = people.flatMap((p) => Object.values(p.equip));
+      const counts = this.tally(s, {
+        ...drunk,
+        duels: enc.kind === 'rival' ? 1 : 0,
+        ambushes: enc.kind === 'emboscada' ? 1 : 0,
+        flawless: hp >= 0.9 ? 1 : 0,
+      })!;
+      if (raid) counts.raidRank = Math.max(counts.raidRank ?? 0, enc.rank + 1);
       return {
         potions,
-        hp: win ? Math.max(0.05, hp) : 0.35,
-        gold: win ? s.gold : Math.round(s.gold * 0.95),
-        daily: win ? { ...d, wins: d.wins + 1 } : d,
-        totals: win
-          ? {
-              ...s.totals,
-              wins: s.totals.wins + 1,
-              raids: s.totals.raids + (enc.kind === 'incursion' ? 1 : 0),
-            }
-          : s.totals,
+        hp: Math.max(0.05, hp),
+        codex: { ...noted(s, seen), kills },
+        counts,
+        totals: {
+          ...s.totals,
+          wins: s.totals.wins + 1,
+          raids: s.totals.raids + (raid ? 1 : 0),
+        },
       };
     });
     if (win && enc.spotKey) this.use(enc.spotKey, enc.spotUntil ?? 0);
   }
 
   retreat(hp: number, potions: number) {
-    this.patch(() => ({ hp: Math.max(0.05, hp), potions }));
+    this.patch((s) => ({
+      hp: Math.max(0.05, hp),
+      potions,
+      counts: this.tally(s, { potions: Math.max(0, s.potions - potions) }),
+    }));
   }
 
-  readonly dailies = computed(() => {
+  /* ---------- missions and achievements ---------- */
+  private readonly today = computed(() => {
     const s = this.save();
-    const d = s ? this.daily(s) : freshDaily();
-    return DAILIES.map((q) => ({
-      ...q,
-      value: Math.min(q.goal, Math.floor(d[q.id])),
-      done: d[q.id] >= q.goal,
-      claimed: d.claimed.includes(q.id),
-    }));
+    return s && rolled(s);
   });
-  claimDaily(id: string) {
+  readonly metrics = computed(() => {
+    const s = this.today();
+    return s && measure(s);
+  });
+  readonly board = computed(() => {
+    const s = this.today();
+    const m = this.metrics();
+    const of = (b: Board) => {
+      const list = s && m ? tasksOf(b, s, m) : [];
+      const all = list.length > 0 && list.every((t) => t.claimed);
+      const paid = !!s?.rounds?.[b].claimed.includes(ALL);
+      return { list, bonus: all && !paid, paid };
+    };
+    return { day: of('day'), week: of('week') };
+  });
+  readonly chapter = computed(() => {
+    const s = this.today();
+    return s ? chapterNow(s) : 0;
+  });
+  readonly story = computed(() => {
+    const s = this.today();
+    const m = this.metrics();
+    return s && m ? STORY.map((_, i) => chapterTasks(i, s, m)) : [];
+  });
+  readonly feats = computed(() => {
+    const s = this.today();
+    const m = this.metrics();
+    return s && m ? featsOf(s, m) : [];
+  });
+  /** Rewards waiting in each tab of the missions screen. */
+  readonly waiting = computed(() => {
+    const { day, week } = this.board();
+    const open = (l: { done: boolean; claimed: boolean }[]) =>
+      l.filter((t) => t.done && !t.claimed).length;
+    return {
+      historia: open(this.story()[this.chapter()] ?? []),
+      dia: open(day.list) + (day.bonus ? 1 : 0),
+      semana: open(week.list) + (week.bonus ? 1 : 0),
+      logros: this.feats().filter((f) => f.ready).length,
+    };
+  });
+  readonly title = computed(() => {
     const s = this.save();
-    if (!s || !this.dailies().some((q) => q.id === id && q.done && !q.claimed)) return;
-    this.patch((v) => ({ daily: { ...this.daily(v), claimed: [...this.daily(v).claimed, id] } }));
-    const gold = 60 + s.level * 12;
-    this.collect({
-      xp: Math.round(xpNeeded(s.level) * 0.15),
-      gold,
-      essence: 5,
-      potions: 1,
-      items: [],
+    const f = s?.title && FEATS.find((x) => x.id === s.title);
+    return f && (s.feats?.[f.id] ?? 0) >= 3 ? f.title : '';
+  });
+
+  private pay(loot: Partial<Loot>, minRank?: number) {
+    const s = this.save()!;
+    const items =
+      minRank === undefined
+        ? []
+        : [rollItem(new Rng(randomSeed()), s.level, s.hero.cls, Math.min(5, minRank))];
+    const full = { xp: 0, gold: 0, essence: 0, potions: 0, items, ...loot };
+    const lost = this.collect(full);
+    this.notify(
+      [
+        full.gold && `+${full.gold} oro`,
+        full.essence && `+${full.essence} esencia`,
+        full.potions && `+${full.potions} ${full.potions > 1 ? 'pociones' : 'poción'}`,
+        ...items.map((i) => (lost ? `${i.name}, convertido en esencia` : i.name)),
+      ]
+        .filter(Boolean)
+        .join(', '),
+      '#f2c14e',
+    );
+  }
+  claimTask(board: Board, id: string) {
+    const b = this.board()[board];
+    const bonus = id === ALL && b.bonus;
+    if (!bonus && !b.list.some((t) => t.id === id && t.done && !t.claimed)) return;
+    this.patch((s) => {
+      const r = s.rounds!;
+      return {
+        rounds: { ...r, [board]: { ...r[board], claimed: [...r[board].claimed, id] } },
+        counts: this.tally(s, { quests: bonus ? 0 : 1 }),
+      };
     });
-    this.notify(`+${gold} oro, +5 esencia, +1 poción`, '#f2c14e');
+    const { level } = this.save()!;
+    const week = board === 'week';
+    if (bonus) return this.pay({ essence: week ? 40 : 10 }, week ? 3 : 1);
+    this.pay({
+      xp: Math.round(xpNeeded(level) * (week ? 0.3 : 0.12)),
+      gold: week ? 160 + level * 30 : 45 + level * 10,
+      essence: week ? 15 : 4,
+      potions: week ? 2 : 1,
+    });
+  }
+  claimStory(id: string) {
+    const c = this.chapter();
+    if (!this.story()[c]?.some((t) => t.id === id && t.done && !t.claimed)) return;
+    this.patch((s) => ({
+      story: [...(s.story ?? []), id],
+      counts: this.tally(s, { quests: 1 }),
+    }));
+    const { level } = this.save()!;
+    this.pay(
+      {
+        xp: Math.round(xpNeeded(level) * 0.25),
+        gold: 80 + level * 18,
+        essence: 8 + c * 2,
+      },
+      // The last one of a chapter brings a piece of its rank.
+      this.chapter() > c ? c : undefined,
+    );
+  }
+  claimFeat(id: string) {
+    const f = this.feats().find((x) => x.id === id);
+    if (!f?.ready) return;
+    this.patch((s) => ({ feats: { ...s.feats, [id]: f.paid + 1 } }));
+    const { level, title } = this.save()!;
+    this.pay({ gold: (f.paid + 1) * (90 + level * 15), essence: [10, 25, 60][f.paid] });
+    if (f.paid === 2 && !title) this.wear(id);
+  }
+  /** Shows the title of an achievement under the name; none takes it off. */
+  wear(id?: string) {
+    this.patch(() => ({ title: id }));
   }
 
   /* ---------- gear ---------- */
@@ -319,7 +490,11 @@ export class GameService {
   dismantle(item: Item) {
     this.patch((s) =>
       s.bag.some((i) => i.id === item.id)
-        ? { bag: s.bag.filter((i) => i.id !== item.id), essence: s.essence + dismantleValue(item) }
+        ? {
+            bag: s.bag.filter((i) => i.id !== item.id),
+            essence: s.essence + dismantleValue(item),
+            counts: this.tally(s, { dismantled: 1 }),
+          }
         : {},
     );
   }
@@ -336,6 +511,10 @@ export class GameService {
       essence: v.essence - cost.essence,
       bag: v.bag.map((i) => (i.id === item.id ? better : i)),
       equip: v.equip[item.slot]?.id === item.id ? { ...v.equip, [item.slot]: better } : v.equip,
+      counts: {
+        ...this.tally(v, { upgrades: ok ? 1 : 0 }),
+        bestPlus: Math.max(v.counts?.bestPlus ?? 0, better.plus),
+      },
     }));
     return ok ? 'ok' : 'fail';
   }
@@ -350,6 +529,7 @@ export class GameService {
       essence: v.essence - cost.essence,
       bag: v.bag.map((i) => (i.id === item.id ? next : i)),
       equip: v.equip.arma?.id === item.id ? { ...v.equip, arma: next } : v.equip,
+      counts: this.tally(v, { infused: 1 }),
     }));
     return true;
   }
@@ -363,6 +543,8 @@ export class GameService {
       gold: v.gold - cost.gold,
       essence: v.essence - cost.essence,
       bag: [item, ...v.bag],
+      codex: noted(v, [item]),
+      counts: this.tally(v, { forged: 1, pieces: 1, legends: item.rank === 5 ? 1 : 0 }),
     }));
     return item;
   }
@@ -374,10 +556,20 @@ export class GameService {
   }
   drinkPotion() {
     this.patch((s) =>
-      s.potions > 0 && s.hp < 1 ? { potions: s.potions - 1, hp: Math.min(1, s.hp + 0.35) } : {},
+      s.potions > 0 && s.hp < 1
+        ? {
+            potions: s.potions - 1,
+            hp: Math.min(1, s.hp + 0.35),
+            counts: this.tally(s, { potions: 1 }),
+          }
+        : {},
     );
   }
   eat() {
-    this.patch(() => ({ hp: 1, fedUntil: Date.now() + 20 * 60_000 }));
+    this.patch((s) => ({
+      hp: 1,
+      fedUntil: Date.now() + 20 * 60_000,
+      counts: this.tally(s, { meals: 1 }),
+    }));
   }
 }

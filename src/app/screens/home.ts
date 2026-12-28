@@ -7,7 +7,7 @@ import { HunterView } from '../ui/hunter-view';
 import { flat, Splash, toggleFlat } from '../ui/portrait-view';
 import { Icon } from '../ui/icon';
 
-type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
+type Panel = 'atributos' | 'ajustes' | null;
 
 @Component({
   selector: 'app-home',
@@ -37,6 +37,9 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
                 <span class="rank" [style.--rc]="rankColor()">{{ rankName() }}</span>{{
                   className()
                 }}, nivel {{ s.level }}
+                @if (game.title(); as t) {
+                  <b class="title clip">{{ t }}</b>
+                }
               </p>
             </div>
             <button class="closer" (click)="panel.set('ajustes')" aria-label="Ajustes">
@@ -76,13 +79,10 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
                 <b class="badge num">{{ s.points }}</b>
               }
             </button>
-            <button class="btn ghost grow" (click)="panel.set('misiones')">
-              <app-icon name="scroll" [size]="20" />
-              Misiones
-              @if (ready()) {
-                <b class="badge num">{{ ready() }}</b>
-              }
-            </button>
+            <a class="btn ghost grow" routerLink="/codice">
+              <app-icon name="book" [size]="20" />
+              Códice
+            </a>
           </div>
           <a class="btn block go" routerLink="/mapa"
             ><app-icon name="portal" [size]="30" /><span class="impact">Salir de caza</span
@@ -94,15 +94,7 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
           <div class="sheet-bg" style="z-index: 40" (click)="close()">
             <div class="sheet win stack" role="dialog" (click)="$event.stopPropagation()">
               <div class="row between">
-                <h2>
-                  {{
-                    p === 'atributos'
-                      ? 'Atributos'
-                      : p === 'misiones'
-                        ? 'Misiones diarias'
-                        : 'Ajustes'
-                  }}
-                </h2>
+                <h2>{{ p === 'atributos' ? 'Atributos' : 'Ajustes' }}</h2>
                 <button class="closer" (click)="close()" aria-label="Cerrar">
                   <app-icon name="close" />
                 </button>
@@ -143,41 +135,6 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
                       >Crítico <b>{{ (d().crit * 100).toFixed(0) }}%</b></span
                     ><span
                       >Velocidad <b>{{ (d().haste * 100).toFixed(0) }}%</b></span
-                    >
-                  </div>
-                }
-                @case ('misiones') {
-                  @for (q of game.dailies(); track q.id) {
-                    <div class="row">
-                      <div class="grow">
-                        <p class="row between">
-                          <span>{{ q.label }}</span><span class="num dim small"
-                            >{{ q.value }} / {{ q.goal }} {{ q.unit }}</span
-                          >
-                        </p>
-                        <div class="bar">
-                          <i [style.transform]="'scaleX(' + q.value / q.goal + ')'"></i>
-                        </div>
-                      </div>
-                      <button
-                        class="btn slim gold"
-                        [disabled]="!q.done || q.claimed"
-                        (click)="game.claimDaily(q.id)"
-                      >
-                        {{ q.claimed ? 'Hecha' : 'Cobrar' }}
-                      </button>
-                    </div>
-                  }
-                  <div class="derived">
-                    <span
-                      >Distancia <b class="num">{{ (s.totals.walk / 1000).toFixed(1) }} km</b></span
-                    ><span
-                      >Victorias <b class="num">{{ s.totals.wins }}</b></span
-                    >
-                    <span
-                      >Incursiones <b class="num">{{ s.totals.raids }}</b></span
-                    ><span
-                      >Cofres <b class="num">{{ s.totals.chests }}</b></span
                     >
                   </div>
                 }
@@ -291,6 +248,10 @@ type Panel = 'atributos' | 'misiones' | 'ajustes' | null;
     h1 {
       font-size: 1.875rem;
     }
+    .title {
+      color: var(--gold);
+      min-width: 0;
+    }
     .who {
       margin-top: 4px;
     }
@@ -395,10 +356,6 @@ export class Home {
   );
   protected readonly rankName = computed(() => RANKS[this.game.rank()]);
   protected readonly rankColor = computed(() => RANK_COLORS[this.game.rank()]);
-  protected readonly ready = computed(
-    () => this.game.dailies().filter((q) => q.done && !q.claimed).length,
-  );
-
   protected close() {
     this.panel.set(null);
     this.confirming.set(false);

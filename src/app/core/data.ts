@@ -390,7 +390,7 @@ export const MONSTERS: Record<
 /** Recommended level for a raid of each rank. */
 export const RAID_LEVEL = [2, 7, 14, 22, 32, 45] as const;
 
-const MATERIAL = [
+export const MATERIAL = [
   ['gastado', 'de hierro', 'de recluta'],
   ['de acero', 'del bosque', 'de vanguardia'],
   ['de escarcha', 'del centinela', 'de cobalto'],
@@ -398,7 +398,7 @@ const MATERIAL = [
   ['del rey dorado', 'del fénix', 'del sol negro'],
   ['del monarca caído', 'del fin de los días', 'del abismo'],
 ];
-const NOUN: Record<Exclude<Slot, 'arma'>, string[]> = {
+export const NOUN: Record<Exclude<Slot, 'arma'>, string[]> = {
   casco: ['Yelmo', 'Casco', 'Corona'],
   pecho: ['Peto', 'Coraza', 'Armadura'],
   guantes: ['Guanteletes', 'Brazales', 'Garras'],
@@ -406,7 +406,7 @@ const NOUN: Record<Exclude<Slot, 'arma'>, string[]> = {
   capa: ['Capa', 'Manto', 'Estandarte'],
   reliquia: ['Orbe', 'Ojo', 'Corazón'],
 };
-const WEAPON_NOUN: Record<ClassId, string[]> = {
+export const WEAPON_NOUN: Record<ClassId, string[]> = {
   guerrero: ['Mandoble', 'Espadón', 'Hoja'],
   asesino: ['Dagas', 'Colmillos', 'Kukris'],
   mago: ['Báculo', 'Vara', 'Bastón'],
@@ -414,9 +414,16 @@ const WEAPON_NOUN: Record<ClassId, string[]> = {
   arquero: ['Arco', 'Arco largo', 'Arco recurvo'],
   sanador: ['Cetro', 'Cetro solar', 'Cayado'],
 };
+const FEMININE = /^(Hoja|Dagas|Vara|Espada|Corona|Coraza|Armadura|Garras|Botas|Grebas|Capa)/;
+const PLURAL = /^(Dagas|Colmillos|Kukris|Guanteletes|Brazales|Garras|Botas|Grebas|Escarpes)/;
+const worn = (noun: string) =>
+  `gastad${FEMININE.test(noun) ? 'a' : 'o'}${PLURAL.test(noun) ? 's' : ''}`;
 export function itemName(slot: Slot, rank: number, variant: number, cls: ClassId): string {
   const nouns = slot === 'arma' ? WEAPON_NOUN[cls] : NOUN[slot];
-  return `${nouns[variant % 3]} ${MATERIAL[rank][Math.floor(variant / 3) % 3]}`;
+  const noun = nouns[variant % 3];
+  const material = MATERIAL[rank][Math.floor(variant / 3) % 3];
+  // The only adjective of the list agrees with the noun; the rest start with "de".
+  return `${noun} ${material === 'gastado' ? worn(noun) : material}`;
 }
 
 export const HUNTER_NAMES = {

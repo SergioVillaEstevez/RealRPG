@@ -45,6 +45,17 @@ export const routes: Routes = [
     loadComponent: () => import('./screens/skills').then((m) => m.Skills),
   },
   {
+    path: 'misiones',
+    canActivate: [hasHero],
+    loadComponent: () => import('./screens/quests').then((m) => m.Quests),
+  },
+  {
+    path: 'codice',
+    canActivate: [hasHero],
+    data: { bare: true },
+    loadComponent: () => import('./screens/codex').then((m) => m.Codex),
+  },
+  {
     path: 'tienda',
     canActivate: [hasHero, hasShop],
     data: { bare: true },

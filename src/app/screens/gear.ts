@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { CLASSES, RANK_COLORS, RANKS, SLOTS } from '../core/data';
 import { ELEMENTS, elementOf } from '../core/elements';
 import { BAG_SIZE, GameService } from '../core/game.service';
+import { SAGAS } from '../core/lore';
 import { Item, Slot } from '../core/models';
 import { dismantleValue, itemPower, itemStats } from '../core/rules';
 import { HunterView } from '../ui/hunter-view';
@@ -104,6 +105,7 @@ import { flat, Splash, toggleFlat } from '../ui/portrait-view';
                   >
                 </p>
               }
+              <p class="lore">{{ lore(i) }}</p>
               <div class="cmp num">
                 @for (r of compare(i); track r.label) {
                   <span class="dim">{{ r.label }}</span><b>{{ r.value }}</b>
@@ -248,6 +250,12 @@ import { flat, Splash, toggleFlat } from '../ui/portrait-view';
     .pic {
       width: 96px;
     }
+    .lore {
+      font:
+        italic 500 1.0625rem/1.35 Alegreya,
+        serif;
+      color: #d9c9a0;
+    }
     .cmp {
       display: grid;
       grid-template-columns: 1fr auto 74px;
@@ -266,6 +274,7 @@ export class Gear {
     const e = elementOf(i);
     return e && ELEMENTS[e];
   }
+  protected lore = (i: Item) => SAGAS[i.rank][Math.floor(i.variant / 3) % 3];
   protected readonly game = inject(GameService);
   protected readonly slots = SLOTS;
   protected readonly ranks = RANKS;
