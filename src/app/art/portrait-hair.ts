@@ -1,21 +1,36 @@
 import { Look } from '../core/models';
 import { CUTS, hairBase } from './hair';
-import { alpha, cel, dusk, G, light, mix, P, pen, rnd } from './ink';
+import { alpha, cel, G, light, mix, P, pen, rnd } from './ink';
 import { shade } from './kit';
 
 /*
- * Hair of the illustrated hunter. A cut is a list of locks, each one a curved spine with a
- * belly and a split tip; every lock carries its own shadow, its strands and its piece of the
- * ring of light that runs around the skull.
+ * Hair of the illustrated hunter, built the way it is inked in anime: few big masses, each one
+ * a single contour with sharp tips. The lines inside are born in the gaps between tips and die
+ * on their way to the crown; shadows are flat shapes with a hard edge.
  * Units of the head: eyes at y = 10, crown at -250, skull half width 118.
  */
-interface Lock {
-  p: P[];
-  w: number;
-  /** Smaller tips that leave the lock near its end. */
-  split?: number;
-  /** Narrow root, for hair gathered at a point. */
-  thin?: boolean;
+
+/**
+ * A smooth stretch: end point and how much it bulges away from the hair. Marked with 1, it is
+ * the short underside of a tip and a strand is born at its inner end.
+ */
+type Bend = [x: number, y: number, bulge: number, under?: 1];
+/** A tip and the gap after it; positive curls hook the tip forward along the contour. */
+type Tooth = [x: number, y: number, gapX: number, gapY: number, curl: number];
+interface Piece {
+  from: P;
+  /** The contour, with the hair always on its left. */
+  edge: (Bend | Tooth)[];
+  /** Where the strands go. */
+  to: P;
+  /** How far along the way the lines reach. */
+  reach?: number;
+  /** Stretches at the end that are not inked: the root melts into the hair below. */
+  open?: number;
+  /** Lines drawn on top of those of the gaps. */
+  lines?: [P, P, P][];
+  /** Hair behind the head. */
+  back?: boolean;
 }
 interface Tone {
   base: string;
@@ -40,387 +55,275 @@ function toneOf(look: Look): Tone {
   };
 }
 
-/* ---------- one lock ---------- */
-const N = 18;
-function spine(p: P[]): P[] {
-  const out: P[] = [];
-  const m = p.length - 1;
-  for (let i = 0; i <= N; i++) {
-    const u = (i / N) * m;
-    const k = Math.min(m - 1, Math.floor(u));
-    const t = u - k;
-    const [a, b, c, d] = [p[k - 1] ?? p[k], p[k], p[k + 1], p[k + 2] ?? p[k + 1]];
-    const f = (j: 0 | 1) =>
-      0.5 *
-      (2 * b[j] +
-        (c[j] - a[j]) * t +
-        (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t +
-        (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3);
-    out.push([f(0), f(1)]);
-  }
-  return out;
-}
+/* ---------- one mass ---------- */
 interface Shape {
-  s: P[];
-  n: P[];
-  h: number[];
-  path: Path2D;
+  d: string;
+  gaps: P[];
+  last: P;
 }
-function build({ p, w, thin }: Lock): Shape {
-  const s = spine(p);
-  const n = s.map((_, i): P => {
-    const a = s[Math.max(0, i - 1)];
-    const b = s[Math.min(N, i + 1)];
-    const m = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return [-(b[1] - a[1]) / m, (b[0] - a[0]) / m];
-  });
-  const h = s.map((_, i) => {
-    const t = i / N;
-    const root = thin ? 0.3 + 0.7 * Math.min(1, t / 0.45) : 0.62 + 0.38 * Math.min(1, t / 0.35);
-    // Full to the middle, then a long sharp tip.
-    return (w / 2) * root * (1 - Math.max(0, (t - 0.28) / 0.72) ** 1.35);
-  });
-  const path = new Path2D();
-  const flow = (q: P[]) => {
-    for (let i = 1; i < N; i++) {
-      const last = i === N - 1;
-      const e: P = last ? q[N] : [(q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2];
-      path.quadraticCurveTo(...q[i], ...e);
-    }
+function trace({ from, edge }: Pick<Piece, 'from' | 'edge'>): Shape {
+  let [x, y] = from;
+  let d = `M${x} ${y}`;
+  const gaps: P[] = [];
+  const go = (nx: number, ny: number, a: number, b: number) => {
+    const [dx, dy] = [nx - x, ny - y];
+    d += ` C${x + dx / 3 - dy * a} ${y + dy / 3 + dx * a} ${x + dx * 0.68 - dy * b} ${y + dy * 0.68 + dx * b} ${nx} ${ny}`;
+    [x, y] = [nx, ny];
   };
-  const l = s.map(([x, y], i): P => [x + n[i][0] * h[i], y + n[i][1] * h[i]]);
-  const r = s.map(([x, y], i): P => [x - n[i][0] * h[i], y - n[i][1] * h[i]]).reverse();
-  path.moveTo(...l[0]);
-  flow(l);
-  path.lineTo(...r[0]);
-  flow(r);
-  path.closePath();
-  return { s, n, h, path };
-}
-/** The tips that open near the end, on alternate sides. */
-function splits(k: Lock, seed: number): Lock[] {
-  const s = spine(k.p);
-  const e = s[N];
-  return Array.from({ length: k.split ?? 0 }, (_, i) => {
-    const from = s[Math.round(N * (0.34 + i * 0.13))];
-    const mid = s[Math.round(N * 0.72)];
-    const side = (i + seed) % 2 ? 1 : -1;
-    const d: P = [e[0] - mid[0], e[1] - mid[1]];
-    const m = Math.hypot(...d) || 1;
-    const q: P = [(-d[1] / m) * side, (d[0] / m) * side];
-    const out = k.w * (0.42 + 0.3 * rnd(seed + i));
-    const back = 0.16 + 0.22 * rnd(seed * 3 + i);
-    return {
-      p: [
-        from,
-        [mid[0] + q[0] * out * 0.55, mid[1] + q[1] * out * 0.55],
-        [e[0] + q[0] * out - d[0] * back, e[1] + q[1] * out - d[1] * back],
-      ],
-      w: k.w * 0.5,
-    };
+  edge.forEach((e, i) => {
+    if (e.length !== 5) {
+      const a: P = [x, y];
+      const b: P = [e[0], e[1]];
+      const far = ([u, v]: P) => Math.hypot(u, v + 60);
+      if (e[3]) gaps.push(far(a) < far(b) ? a : b);
+      return go(e[0], e[1], e[2], e[2]);
+    }
+    const [tx, ty, gx, gy, c] = e;
+    // Full near the root, hollow near the tip.
+    go(tx, ty, c + 0.07, c - 0.02);
+    go(gx, gy, -c - 0.02, -c + 0.07);
+    if (i < edge.length - 1) gaps.push([gx, gy]);
   });
+  return { d, gaps, last: [x, y] };
 }
-/** Height of the ring of light at each side of the head. */
-const ring = (x: number) => -176 + (x / 150) ** 2 * 62;
+/** The line a strand follows from a gap to the crown, over the roundness of the skull. */
+function strand([x, y]: P, to: P): [P, P, P] {
+  const over = y > -150;
+  const side = Math.max(-1, Math.min(1, (x - to[0] * 0.5) / 130));
+  const c: P = over
+    ? [x * 0.55 + side * 66 + to[0] * 0.2, Math.min(-120, to[1] * 0.62 + y * 0.12)]
+    : [(x + to[0]) / 2 + (y - to[1]) * 0.16, (y + to[1]) / 2 + 10];
+  return [[x, y], c, to];
+}
+const cut = ([a, c, b]: [P, P, P], t: number): [P, P, P] => {
+  const l = (p: P, q: P): P => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  const m = l(a, c);
+  return [a, m, l(m, l(c, b))];
+};
 
-function mass(g: G, locks: Lock[], t: Tone, back = false, cap?: Path2D) {
-  const list = locks.flatMap((k, i) => [...splits(k, i + 1), k]);
-  const parts = list.map(build);
-  // Silhouette first: a single heavier line around everything.
+function ink(g: G, piece: Piece, t: Tone, o: { cast?: Piece[]; seed?: number } = {}) {
+  const { d, gaps: all } = trace(piece);
+  const { back, open, to } = piece;
+  // What hangs, when the root is hidden.
+  const hang = open ? trace({ ...piece, edge: piece.edge.slice(0, -open) }).d : d;
+  const line = new Path2D(hang);
+  const gaps = open ? all.slice(0, -1) : all;
+  const body = new Path2D(d + 'Z');
+  const ys = [piece.from, ...piece.edge].map((e) => e[1]);
+  const [top, end] = [Math.min(...ys), Math.max(...ys)];
+  g.lineJoin = 'miter';
+  g.miterLimit = 5;
   g.strokeStyle = t.line;
-  g.lineJoin = 'round';
-  g.lineWidth = 8;
-  if (cap) g.stroke(cap);
-  for (const { path } of parts) g.stroke(path);
-  if (cap) {
-    g.fillStyle = t.base;
-    g.fill(cap);
+  g.lineWidth = open ? 7 : 9;
+  g.stroke(open ? line : body);
+  const base = back ? mix(t.dark, t.soft, 0.35) : t.base;
+  const dim = back ? t.dark : t.soft;
+  g.fillStyle = base;
+  g.fill(body);
+  g.save();
+  g.clip(body);
+  // The lit side is the same shape moved towards the light.
+  const lit = new Path2D(hang + (open ? ' L420 -120 L420 -880 L-420 -880 L-420 -120Z' : 'Z'));
+  const l = g.createLinearGradient(0, back ? top : -290, 0, end);
+  l.addColorStop(0, back ? base : mix(t.base, t.lit, 0.1));
+  l.addColorStop(0.55, base);
+  l.addColorStop(1, mix(base, dim, 0.35));
+  g.fillStyle = l;
+  g.fill(body);
+  const far = new Path2D('M-900 -900 H900 V1200 H-900Z');
+  far.addPath(lit, new DOMMatrix([1, 0, 0, 1, open ? -7 : -11, open ? -9 : -13]));
+  g.fillStyle = dim;
+  g.fill(far, 'evenodd');
+  if (t.tip) {
+    const from = Math.max(top + (end - top) * 0.4, -110);
+    const c = g.createLinearGradient(0, from, 0, end);
+    const col = back ? mix(t.tip, '#1a1030', 0.35) : t.tip;
+    c.addColorStop(0, alpha(col, 0));
+    c.addColorStop(0.8, col);
+    g.fillStyle = c;
+    g.fill(body);
   }
-  parts.forEach(({ s, n, h, path }, i) => {
-    const [a, e] = [s[0], s[N]];
-    const l = g.createLinearGradient(a[0], a[1], e[0], e[1] + 1);
-    l.addColorStop(0, back ? t.dark : t.soft);
-    l.addColorStop(0.3, back ? t.dark : t.base);
-    l.addColorStop(1, back ? mix(t.dark, t.soft, 0.5) : mix(t.base, t.soft, 0.55));
-    g.fillStyle = l;
-    g.fill(path);
-    g.save();
-    g.clip(path);
-    if (t.tip) {
-      const c = g.createLinearGradient(...s[Math.round(N * 0.45)], e[0], e[1] + 1);
-      const col = back ? dusk(t.tip, 0.3) : t.tip;
-      c.addColorStop(0, alpha(col, 0));
-      c.addColorStop(1, col);
-      g.fillStyle = c;
-      g.fill(path);
-    }
-    // Hard shadow on the side away from the light, wavering like a brush.
-    const far = n[9][0] * 0.8 + n[9][1] * 0.6 > 0 ? 1 : -1;
-    const strip = new Path2D();
-    const edge = s.map(([x, y], j): P => {
-      const q = far * h[j] * (0.34 + 0.22 * Math.sin(j * 0.9 + i));
-      return [x + n[j][0] * q, y + n[j][1] * q];
-    });
-    edge.forEach((q, j) => (j ? strip.lineTo(...q) : strip.moveTo(...q)));
-    for (let j = N; j >= 0; j--)
-      strip.lineTo(s[j][0] + n[j][0] * h[j] * far * 1.4, s[j][1] + n[j][1] * h[j] * far * 1.4);
-    g.fillStyle = back ? alpha(t.line, 0.4) : alpha(t.dark, 0.85);
-    g.fill(strip);
-    // Strands.
-    for (const [q, from, to] of [
-      [-0.3, 4, 13],
-      [0.12, 7, 16],
-    ]) {
-      if (h[9] < 9) break;
-      const at = (j: number): P => [
-        s[j][0] + n[j][0] * h[j] * q * far,
-        s[j][1] + n[j][1] * h[j] * q * far,
-      ];
-      const m = Math.round((from + to) / 2);
-      const [u, v, z] = [at(from), at(m), at(to)];
-      pen(
-        g,
-        u,
-        [2 * v[0] - (u[0] + z[0]) / 2, 2 * v[1] - (u[1] + z[1]) / 2],
-        z,
-        2.6,
-        alpha(back ? t.line : t.dark, 0.95),
-      );
-    }
-    // Its piece of the ring of light: a few strokes of uneven length.
-    if (!back) {
-      const hit = s.findIndex(
-        ([x, y], j) => j > 1 && y > ring(x) && s[j - 1][1] <= ring(s[j - 1][0]),
-      );
-      if (hit > 0 && hit < N - 3)
-        for (const [q, grow, wide] of [
-          [-0.42, 1, 0.34],
-          [-0.02, 0.6, 0.2],
-          [0.26, 0.36, 0.12],
-        ]) {
-          const len = (1.6 + rnd(i * 7 + q * 10) * 1.5) * grow;
-          const at = (u: number): P => {
-            const j = Math.max(0, Math.min(N, u));
-            const b = Math.min(N - 1, Math.floor(j));
-            const f = j - b;
-            const mixed = (c: 0 | 1) => {
-              const v = (r: number) => s[r][c] + n[r][c] * h[r] * q * far;
-              return v(b) + (v(b + 1) - v(b)) * f;
-            };
-            return [mixed(0), mixed(1)];
-          };
-          pen(g, at(hit - len), at(hit), at(hit + len * 0.8), h[hit] * wide * 1.5, t.lit);
-        }
-    }
-    g.restore();
-    g.strokeStyle = t.line;
-    g.lineWidth = 2.8;
-    g.stroke(path);
+  const deep = back ? t.line : t.dark;
+  gaps.forEach((q, i) => {
+    const r = (piece.reach ?? 0.62) * (0.72 + 0.4 * rnd(i * 5 + (o.seed ?? 1)));
+    const s = strand(q, to);
+    // A wedge of shadow opens into the gap, with the ink line along one side.
+    const [a, c, b] = cut(s, r * 0.7);
+    g.fillStyle = alpha(deep, back ? 0.5 : 0.9);
+    const w = 7 + 9 * rnd(i + 3 + (o.seed ?? 1));
+    g.beginPath();
+    g.moveTo(a[0], a[1]);
+    g.quadraticCurveTo(c[0], c[1], b[0], b[1]);
+    g.quadraticCurveTo(c[0] + w * 1.2, c[1] + w * 0.4, a[0] + w, a[1] + 5);
+    g.fill();
+    const [u, v, z] = cut(s, r);
+    pen(g, u, v, z, 5, t.line, 1);
   });
+  for (const [a, c, b] of piece.lines ?? []) pen(g, a, c, b, 5, t.line, 0.6);
+  // Shadow of the hair lying on top.
+  for (const k of o.cast ?? []) {
+    g.save();
+    g.translate(8, 17);
+    g.fillStyle = alpha(t.dark, 0.9);
+    g.fill(new Path2D(trace(k).d));
+    g.restore();
+  }
+  g.restore();
+}
+/** The ring of light: a band around the skull with uneven teeth, broken by the shadow. */
+function halo(g: G, t: Tone, clip: Piece[], runs: [number, number][], lift = 0) {
+  const area = new Path2D();
+  for (const k of clip) area.addPath(new Path2D(trace(k).d + 'Z'));
+  g.save();
+  g.clip(area);
+  g.fillStyle = t.lit;
+  runs.forEach(([a, b], n) => {
+    const m = Math.max(3, Math.round(Math.abs(b - a) / 15));
+    const at = (x: number, r: number): P => {
+      const y = -168 - lift + (x / 150) ** 2 * 74;
+      return [x + (x / 210) * r, y + r * (1 - Math.abs(x) / 420)];
+    };
+    const up: P[] = [];
+    const low: P[] = [];
+    for (let i = 0; i <= m * 2; i++) {
+      const u = i / (m * 2);
+      const x = a + (b - a) * u;
+      const swell = Math.sin(Math.PI * Math.min(1, Math.max(0, u))) ** 0.6;
+      const k = i % 2;
+      up.push(at(x, -swell * (k ? 9 + 12 * rnd(i + n * 9) : 5)));
+      low.push(at(x, swell * (k ? 12 + 34 * rnd(i * 3 + n * 5) : 7)));
+    }
+    g.beginPath();
+    [...up, ...low.reverse()].forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q)));
+    g.fill();
+  });
+  g.restore();
 }
 
-/* ---------- fringes ---------- */
-/** Fringes: tip x, tip y, width, bend. Same order as the 3D ones. */
-export const FRINGE: { part: number; c: [number, number, number, number][] }[] = [
+/** Strands that leave the parting over the top of a smooth crown. */
+function crown(g: G, main: Piece, t: Tone, [x, y]: P) {
+  g.save();
+  g.clip(new Path2D(trace(main).d + 'Z'));
+  for (const [dx, top, end, w] of [
+    [-150, -268, -112, 5],
+    [-128, -250, -176, 4],
+    [-84, -262, -214, 3.4],
+    [66, -264, -216, 3.4],
+    [116, -252, -178, 4],
+    [148, -268, -104, 5],
+  ]) {
+    const k = Math.sign(dx);
+    pen(g, [x + k * 8, y - 8], [x * 0.5 + dx * 0.72, top], [dx, end], w, t.line, 0.3);
+  }
+  g.restore();
+}
+
+/* ---------- fringes: same order as the 3D ones ---------- */
+const FRINGE: { part: P; edge: (Bend | Tooth)[]; from?: P }[] = [
+  // Revuelto: uneven locks, the longest one between the eyes.
   {
-    part: 34,
-    c: [
-      [-116, 38, 48, -20],
-      [-88, -14, 56, -20],
-      [-52, -14, 58, -16],
-      [118, 40, 44, 20],
-      [96, -16, 48, 20],
-      [66, -24, 46, 14],
-      [-16, -20, 54, -12],
-      [24, 14, 74, -10],
+    part: [22, -236],
+    edge: [
+      [-122, 46, -101, -40, 0.12],
+      [-86, 6, -72, -52, 0.1],
+      [-30, 14, -34, -46, 0.16],
+      [2, 58, 20, -62, 0.1],
+      [30, -12, 44, -66, -0.06],
+      [92, 6, 92, -44, -0.14],
+      [122, 40, 134, -96, -0.12],
     ],
   },
+  // Cortina: two wings that open from the parting.
   {
-    part: 0,
-    c: [
-      [-126, 112, 54, -46],
-      [-104, 54, 58, -46],
-      [-78, -12, 50, -38],
-      [126, 108, 54, 46],
-      [104, 48, 58, 46],
-      [78, -18, 50, 38],
+    part: [2, -240],
+    edge: [
+      [-140, 118, -112, 38, 0.16],
+      [-106, 66, -84, -22, 0.16],
+      [-74, -2, 2, -178, 0.2],
+      [80, -6, 88, -26, -0.2],
+      [108, 60, 114, 34, -0.16],
+      [140, 112, 140, -96, -0.16],
     ],
   },
+  // De lado: one sweep across the forehead.
   {
-    part: 50,
-    c: [
-      [-122, 74, 52, -44],
-      [-100, 22, 64, -44],
-      [122, 66, 50, 36],
-      [102, -14, 48, 32],
-      [-62, 0, 70, -38],
-      [-16, -10, 64, -28],
-      [22, -44, 48, -16],
+    part: [58, -232],
+    edge: [
+      [-138, 88, -112, 16, 0.18],
+      [-108, 40, -82, -34, 0.2],
+      [-70, 12, -44, -48, 0.2],
+      [-24, -2, 54, -168, 0.2],
+      [104, -8, 106, -36, -0.22],
+      [136, 72, 140, -96, -0.16],
     ],
   },
+  // Recto: a blunt line, opened in three places.
   {
-    part: 0,
-    c: [
-      [-112, 8, 50, -16],
-      [112, 8, 50, 16],
-      [-84, -10, 56, -14],
-      [84, -10, 56, 14],
-      [-50, -6, 58, -8],
-      [52, -8, 58, 8],
-      [18, -4, 56, 2],
-      [-16, -10, 50, -4],
+    part: [6, -240],
+    edge: [
+      [-128, 44, -108, -8, 0.06],
+      [-60, -4, 0.04],
+      [-54, -40, -48, -2, 0.02],
+      [6, 0, 0.04],
+      [12, -46, 18, 0, 0.02],
+      [66, -3, 0.04],
+      [71, -36, 77, -4, 0.02],
+      [108, -9, 0.03],
+      [128, 42, 138, -96, -0.06],
     ],
   },
+  // Sobre un ojo: a heavy curtain on one side.
   {
-    part: 58,
-    c: [
-      [-122, 100, 54, -46],
-      [-98, 66, 66, -48],
-      [122, 60, 50, 36],
-      [104, -16, 48, 32],
-      [-60, 52, 74, -42],
-      [-22, 16, 62, -30],
-      [14, -38, 50, -18],
+    part: [56, -236],
+    edge: [
+      [-140, 128, -114, 58, 0.16],
+      [-104, 96, -78, 22, 0.18],
+      [-44, 78, -36, -10, 0.2],
+      [4, 28, 52, -160, 0.2],
+      [98, -18, 104, -44, -0.2],
+      [134, 66, 140, -96, -0.16],
     ],
   },
+  // Corto: small points high on the forehead.
   {
-    part: 24,
-    c: [
-      [-108, -36, 44, -20],
-      [108, -34, 44, 20],
-      [-78, -54, 48, -18],
-      [82, -52, 46, 18],
-      [-44, -46, 50, -12],
-      [54, -66, 46, 10],
-      [-8, -60, 48, -8],
-      [26, -50, 44, 2],
+    part: [30, -232],
+    edge: [
+      [-116, -18, -98, -72, 0.1],
+      [-70, -34, -58, -82, 0.16],
+      [-14, -26, -8, -84, 0.18],
+      [36, -34, 44, -86, 0.14],
+      [78, -44, 84, -78, 0.08],
+      [116, -22, 132, -110, -0.1],
     ],
   },
 ];
-/** Locks that start behind the crown, ride over it and fall on the forehead. */
-function fringe(look: Look, vol: number): Lock[] {
-  const cut = CUTS[look.hair] ?? CUTS[0];
-  const f = FRINGE[look.fringe ?? cut.fringe] ?? FRINGE[cut.fringe];
-  return f.c.map(([x, y, w, bend], i) => {
-    const top = -214 - vol + Math.abs(x - f.part) * 0.16;
-    const d = x - f.part;
-    return {
-      p: [
-        [f.part * 0.75 + d * 0.06, -240 - vol * 0.7],
-        [f.part + d * 0.34, top],
-        [f.part + d * 0.78 + bend * 0.5, -118 + y * 0.18],
-        [x + bend * 0.36, y * 0.55 - 46],
-        [x, y],
-      ],
-      w: w * 1.42,
-      split: 1 + (i % 2),
-    };
-  });
+function fringe(look: Look): Piece {
+  const own = (CUTS[look.hair] ?? CUTS[0]).fringe;
+  const f = FRINGE[look.fringe ?? own] ?? FRINGE[own];
+  return {
+    from: [-136, -100],
+    edge: [...f.edge, [70, -222, -0.24], [-60, -224, -0.1], [-136, -100, -0.24]],
+    to: f.part,
+    reach: 0.78,
+    open: 3,
+  };
 }
+
 /** Shade the fringe casts on the forehead. */
 export function castShadow(g: G, look: Look) {
-  const cut = CUTS[look.hair] ?? CUTS[0];
-  if (cut.flow === 'back')
+  if ((CUTS[look.hair] ?? CUTS[0]).flow === 'back')
     return g.fill(
       new Path2D(
         'M-120 -40 C-100 -130 -60 -148 6 -126 C60 -146 100 -130 120 -40 L120 -200 L-120 -200Z',
       ),
     );
   g.save();
-  g.translate(9, 17);
-  for (const k of fringe(look, 0)) g.fill(build(k).path);
+  g.translate(9, 18);
+  g.fill(new Path2D(trace(fringe(look)).d));
   g.restore();
 }
 
 /* ---------- cuts ---------- */
-const flip = (l: Lock): Lock => ({ ...l, p: l.p.map(([x, y]): P => [-x, y]) });
-const pair = (l: Lock[]) => l.flatMap((k) => [flip(k), k]);
-/** Tousled locks: they arch over the skull from the crown and fall with the tip kicked out. */
-const tousled = (from: P, tips: [x: number, y: number, w: number, kick?: number][]): Lock[] =>
-  tips.map(([x, y, w, kick = 18]) => {
-    const k = Math.sign(x - from[0]) || 1;
-    const dx = x - from[0];
-    return {
-      p: [
-        [from[0] + dx * 0.08, from[1]],
-        [from[0] + dx * 0.44, Math.min(from[1], y) + 8 + Math.abs(dx) * 0.08],
-        [x - k * kick * 1.1, from[1] * 0.42 + y * 0.58 - 16],
-        [x - k * kick, y - 20],
-        [x, y],
-      ],
-      w,
-      split: 1,
-    };
-  });
-/** Tufts that stand up from the top. */
-const tufts = (tips: [x0: number, x: number, y: number, w: number][]): Lock[] =>
-  tips.map(([x0, x, y, w]) => {
-    const [dx, dy] = [x - x0, y + 140];
-    // All of them bend clockwise, like a flame.
-    const at = (t: number, k: number): P => [x0 + dx * t + dy * k, -140 + dy * t - dx * k];
-    return { p: [[x0, -140], at(0.45, 0.1), at(0.78, 0.09), [x, y]], w };
-  });
-
-/** Hair that hugs the skull and falls beside the face. */
-const curtain = (end: number, out: number, inn: number, w = 1, wave = 0): Lock[] => {
-  const ripple = (y: number, i: number) => Math.sin(y / 46 + i) * wave;
-  const fall = (x: number, i: number, to: number, tip: number): P[] => {
-    const p: P[] = [];
-    for (let j = 1; j <= (wave ? 5 : 3); j++) {
-      const t = j / (wave ? 5 : 3);
-      const y = -60 + (to + 60) * t;
-      p.push([x + (tip - x) * t ** 2 + ripple(y, i), y]);
-    }
-    return p;
-  };
-  return pair([
-    {
-      p: [[-20, -246], [84, -226], [150 * w, -128], ...fall(156 * w, 0, end, out)],
-      w: 84,
-      split: 2,
-    },
-    {
-      p: [
-        [-16, -246],
-        [64, -226],
-        [134 * w, -128],
-        ...fall(142 * w, 1.6, end * 0.9, (out + inn) / 2),
-      ],
-      w: 74,
-      split: 2,
-    },
-    {
-      p: [[-8, -240], [50, -218], [112, -124], ...fall(124 * w, 3, end * 0.72, inn)],
-      w: 54,
-      split: 1,
-    },
-  ]);
-};
-/** Strands combed from the hairline to the point where they are tied. */
-const gathered = (to: P): Lock[] =>
-  (
-    [
-      [-124, 0, 46],
-      [122, 0, 44],
-      [-128, -50, 50],
-      [124, -54, 46],
-      [-120, -100, 54],
-      [118, -104, 48],
-      [-94, -146, 56],
-      [94, -146, 48],
-      [-56, -160, 56],
-      [58, -160, 48],
-      [-10, -162, 54],
-    ] as [number, number, number][]
-  ).map(([x, y, w]) => ({
-    p: [
-      [x, y],
-      [x * 1.16 + to[0] * 0.06, y - 74 - (150 + y) * 0.2],
-      [(x + to[0]) / 2, to[1] - 2],
-      to,
-    ],
-    w,
-  }));
 /** Cropped sides: short strokes over a darker tone. */
 function cropped(g: G, t: Tone) {
   for (const k of [-1, 1]) {
@@ -441,326 +344,723 @@ function cropped(g: G, t: Tone) {
     g.restore();
   }
 }
-interface Style {
-  back: Lock[];
-  main: Lock[];
-  /** Lift of the fringe over the skull. */
-  vol: number;
-  crop?: boolean;
-  /** Nothing falls on the forehead. */
-  bare?: boolean;
+/** Left side of a contour that is the reflection of its right side. */
+function reflect(edge: (Bend | Tooth)[], from: P): (Bend | Tooth)[] {
+  const start = (i: number): P => {
+    const e = edge[i - 1];
+    return !e ? from : e.length !== 5 ? [e[0], e[1]] : [e[2], e[3]];
+  };
+  return edge
+    .map((e, i): Bend | Tooth => {
+      const [x, y] = start(i);
+      return e.length !== 5 ? [-x, y, e[2]] : [-e[0], e[1], -x, y, -e[4]];
+    })
+    .reverse();
 }
-const mane = (end: number, wide: number, n: number, wave = 0): Lock[] =>
-  Array.from({ length: n }, (_, i) => (i / (n - 1)) * 2 - 1)
-    .sort((a, b) => Math.abs(b) - Math.abs(a))
-    .map((k, i) => {
-      const e = end * (1 - Math.abs(k) * 0.16) + (rnd(i + 20) - 0.5) * 60;
-      const x = k * 118;
-      const p: P[] = [[x * 0.7, -190]];
-      for (let j = 1; j <= 5; j++) {
-        const y = -90 + ((e + 90) * j) / 5;
-        p.push([x * (1.15 + (wide - 1.15) * (j / 5)) + Math.sin(j * 1.5 + i) * wave, y]);
-      }
-      return { p, w: 122, split: 2 };
-    });
-const NAPE: Lock[] = [
-  [-124, 74, 70],
-  [124, 72, 70],
-  [-88, 112, 72],
-  [86, 110, 72],
-  [-30, 122, 66],
-  [32, 120, 66],
-].map(([x, y, w]) => ({
-  p: [
-    [x * 0.5, -140],
-    [x * 1.02, -60],
-    [x * 0.98, y - 50],
-    [x * 1.12, y],
-  ],
-  w,
-  split: 1,
-}));
-const STYLES: (() => Style)[] = [
-  // Despeinado: thick locks in every direction, as if just out of a fight.
-  () => ({
-    vol: 24,
-    back: NAPE,
-    main: [
-      ...tufts([
-        [-92, -218, -246, 116],
-        [96, 214, -262, 116],
-        [-62, -142, -330, 124],
-        [58, 136, -340, 122],
-        [-8, -14, -362, 128],
-      ]),
-      ...tousled(
-        [12, -252],
-        [
-          [-204, -170, 92, 34],
-          [212, -164, 92, 36],
-          [-208, -86, 92, 38],
-          [208, -80, 90, 38],
-          [-184, -14, 80, 32],
-          [182, -10, 78, 32],
-          [-132, 46, 58, 8],
-          [130, 42, 56, 8],
-        ],
-      ),
-    ],
-  }),
-  // Largo liso: a sheet of hair with loose ends.
-  () => ({ vol: 10, back: mane(720, 1.62, 9, 10), main: curtain(430, 150, 116, 1.0) }),
-  // Corto: textured top swept to one side, over cropped sides.
-  () => ({
-    vol: 26,
-    crop: true,
-    back: [],
-    main: [
-      ...tufts([
-        [-88, -158, -246, 92],
-        [92, 178, -248, 92],
-        [-54, -92, -300, 100],
-        [56, 118, -302, 100],
-        [0, 14, -326, 104],
-      ]),
-      ...tousled(
-        [24, -250],
-        [
-          [-146, -118, 72, 14],
-          [150, -114, 70, 16],
-        ],
-      ),
-    ],
-  }),
-  // Coleta alta.
-  () => ({
-    vol: 6,
-    back: [],
-    main: [
-      ...gathered([66, -262]),
-      ...pair([
-        {
-          p: [
-            [100, -150],
-            [138, -70],
-            [130, 50],
-            [112, 190],
-          ],
-          w: 36,
-          split: 1,
-        },
-      ]),
-    ],
-  }),
-  // Hacia atras.
-  () => ({
-    vol: 0,
-    crop: true,
-    bare: true,
-    back: [],
-    main: [
-      ...(
-        [
-          [-104, -118, 60],
-          [98, -126, 60],
-          [-84, -146, 68],
-          [78, -150, 66],
-          [-56, -158, 72],
-          [50, -160, 70],
-          [-28, -150, 72],
-          [22, -152, 68],
-          [-2, -144, 62],
-        ] as [number, number, number][]
-      ).map(([x, y, w], i): Lock => ({
-        p: [
-          [x, y + 6],
-          [x * 1.2 - 14, y - 62],
-          [x * 1.16 + 16, y - 132 - (i % 2) * 10],
-          [x * 1.3 + 96, y - 146 + Math.abs(x) * 0.3],
-        ],
-        w,
-        split: 1,
-        thin: true,
-      })),
-      {
-        p: [
-          [8, -156],
-          [-46, -178],
-          [-66, -110],
-          [-36, -26],
-        ],
-        w: 24,
-        split: 1,
-      },
-      {
-        p: [
-          [16, -154],
-          [-6, -168],
-          [-26, -110],
-          [-8, -58],
-        ],
-        w: 14,
-      },
-    ],
-  }),
-  // Ondulado: wide waves over the shoulders.
-  () => ({ vol: 20, back: mane(540, 2.0, 8, 40), main: curtain(380, 214, 134, 1.08, 20) }),
-  // Bob: heavy, turned in under the jaw.
-  () => ({ vol: 14, back: mane(150, 1.0, 7), main: curtain(212, 92, 88, 1.1) }),
-  // Recogido: a bun with loose locks.
-  () => ({
-    vol: 6,
-    back: pair([
-      {
-        p: [
-          [60, 40],
-          [70, 110],
-          [58, 176],
-        ],
-        w: 18,
-      },
-    ]),
-    main: [
-      ...gathered([30, -266]),
-      ...pair([
-        {
-          p: [
-            [96, -156],
-            [140, -80],
-            [126, 50],
-            [144, 200],
-          ],
-          w: 34,
-          split: 1,
-        },
-        {
-          p: [
-            [100, -120],
-            [130, -40],
-            [116, 60],
-            [122, 130],
-          ],
-          w: 18,
-        },
-      ]),
-    ],
-  }),
-  // Raya al medio.
-  () => ({ vol: 26, back: NAPE, main: curtain(92, 176, 126, 1.04) }),
-  // Lobo: short wild crown, long nape.
-  () => ({
-    vol: 24,
-    back: mane(300, 1.9, 7, 14),
-    main: [
-      ...tufts([
-        [-88, -190, -272, 112],
-        [90, 184, -286, 112],
-        [-40, -78, -336, 120],
-        [36, 66, -344, 120],
-      ]),
-      ...tousled(
-        [10, -250],
-        [
-          [-222, 210, 70, 60],
-          [220, 204, 70, 60],
-          [-226, 104, 80, 58],
-          [224, 98, 80, 58],
-          [-220, 6, 86, 48],
-          [220, 0, 86, 48],
-          [-206, -92, 90, 38],
-          [208, -98, 90, 38],
-          [-128, 112, 46, 12],
-          [126, 106, 44, 12],
-        ],
-      ),
-    ],
-  }),
-];
-const styleOf = (look: Look) => (STYLES[look.hair] ?? STYLES[0])();
-const CAP =
-  'M-122 6 C-160 -76 -152 -254 0 -258 C152 -254 160 -76 122 6 L112 -50 C104 -112 62 -138 0 -142 C-62 -138 -104 -112 -112 -50 Z';
+const both = (from: P, edge: (Bend | Tooth)[]) => [...edge, ...reflect(edge, from)];
 
-/** The same cap opened up to the parting. */
-const PARTED =
-  'M-122 6 C-160 -76 -152 -254 0 -258 C152 -254 160 -76 122 6 L112 -50 C106 -104 44 -132 2 -196 C-44 -132 -106 -104 -112 -50 Z';
+/** From the left temple over the forehead: every front mass starts like this. */
+const LINE: Bend[] = [
+  [0, -176, 0.16],
+  [112, -56, 0.16],
+];
+const TEMPLE: P = [-112, -56];
+const CROWN: P = [14, -238];
+/** Strands that rise from the crown into the tips on top. */
+const SWEPT: [P, P, P][] = [
+  [
+    [44, -226],
+    [70, -262],
+    [116, -272],
+  ],
+  [
+    [16, -234],
+    [-16, -276],
+    [14, -304],
+  ],
+  [
+    [-10, -232],
+    [-62, -262],
+    [-20, -290],
+  ],
+  [
+    [-26, -230],
+    [-86, -240],
+    [-88, -276],
+  ],
+  [
+    [-40, -222],
+    [-128, -232],
+    [-168, -120],
+  ],
+  [
+    [-56, -206],
+    [-128, -190],
+    [-150, -90],
+  ],
+  [
+    [66, -214],
+    [140, -196],
+    [164, -96],
+  ],
+];
+
+interface Style {
+  back?: Piece[];
+  main: Piece;
+  /** Loose masses over the main one, under the fringe. */
+  over?: Piece[];
+  crop?: boolean;
+  /** Nothing falls on the forehead but these. */
+  bare?: Piece[];
+  light: [number, number][];
+  lift?: number;
+  /** The crown shows its strands. */
+  smooth?: boolean;
+}
+const STYLES: Style[] = [
+  // Despeinado: soft and wild, the tips flick out all around.
+  {
+    back: [
+      {
+        from: [-120, -60],
+        edge: [
+          [-138, 104, -96, 78, 0.1],
+          [-84, 138, -52, 96, 0.1],
+          [-18, 146, 14, 98, 0.06],
+          [58, 142, 74, 92, -0.08],
+          [130, 116, 120, -60, -0.1],
+        ],
+        to: [0, -100],
+        back: true,
+      },
+    ],
+    main: {
+      from: TEMPLE,
+      edge: [
+        ...LINE,
+        [104, 96, 124, 44, -0.04],
+        [138, 126, 152, 34, -0.08],
+        [196, 78, -0.08, 1],
+        [178, -66, 0.1],
+        [210, -56, -0.1, 1],
+        [98, -248, 0.17],
+        [134, -280, -0.1, 1],
+        [0, -280, 0.13],
+        [26, -318, -0.12, 1],
+        [-92, -246, 0.15],
+        [-84, -292, -0.12, 1],
+        [-208, -66, 0.17],
+        [-176, -66, -0.1, 1],
+        [-214, 70, 0.1],
+        [-154, 34, -0.12, 1],
+        [-146, 122, -126, 44, 0.08],
+        [-114, 84, -112, -56, 0.08],
+      ],
+      to: CROWN,
+      reach: 0.5,
+      lines: SWEPT,
+    },
+    light: [
+      [-130, 26],
+      [58, 104],
+    ],
+  },
+  // Largo liso: a straight fall, cut in long blades.
+  {
+    smooth: true,
+    back: [
+      {
+        from: [-120, -120],
+        edge: [
+          [-172, 160, 0.05],
+          [-196, 560, 0.02],
+          [-214, 716, -146, 640, 0.03],
+          [-128, 764, -74, 668, 0.04],
+          [-30, 790, 22, 676, 0.02],
+          [70, 772, 104, 650, -0.02],
+          [168, 748, 182, 610, -0.04],
+          [218, 690, 190, 480, -0.03],
+          [170, 160, 0.03],
+          [120, -120, 0.05],
+        ],
+        to: [0, -160],
+        reach: 0.8,
+        back: true,
+      },
+    ],
+    main: {
+      from: TEMPLE,
+      edge: [
+        ...LINE,
+        ...both(
+          [112, -56],
+          [
+            [120, 60, -0.05],
+            [106, 330, 128, 236, -0.03],
+            [132, 466, 158, 330, -0.04],
+            [186, 440, 178, 200, -0.03],
+            [158, -80, 0.03],
+            [104, -226, 0.16],
+            [0, -270, 0.1],
+          ],
+        ),
+      ],
+      to: [2, -240],
+      reach: 0.92,
+      lines: [
+        [
+          [138, 180],
+          [134, 20],
+          [116, -110],
+        ],
+        [
+          [-142, 200],
+          [-138, 30],
+          [-120, -110],
+        ],
+      ],
+    },
+    light: [
+      [-132, -30],
+      [40, 78],
+      [92, 128],
+    ],
+  },
+  // Corto: textured top thrown to one side over cropped temples.
+  {
+    crop: true,
+    main: {
+      from: [-116, -76],
+      edge: [
+        [0, -176, 0.16],
+        [116, -78, 0.16],
+        [146, -46, -0.02],
+        [104, -244, 0.15],
+        [146, -272, -0.1, 1],
+        [4, -280, 0.13],
+        [34, -318, -0.12, 1],
+        [-88, -246, 0.15],
+        [-78, -292, -0.12, 1],
+        [-184, -106, 0.15],
+        [-150, -108, -0.1, 1],
+        [-148, -44, 0.04],
+        [-116, -76, 0.1],
+      ],
+      to: [36, -232],
+      reach: 0.55,
+      lines: SWEPT,
+    },
+    light: [
+      [-120, 34],
+      [58, 92],
+    ],
+    lift: 14,
+  },
+  // Coleta alta.
+  {
+    main: {
+      from: TEMPLE,
+      edge: [
+        ...LINE,
+        [122, 20, -0.04],
+        [104, 236, 130, 90, -0.05],
+        [136, 150, 142, -60, -0.05],
+        [112, -226, 0.16],
+        [66, -272, 0.06],
+        [-6, -274, 0.08],
+        [-142, -90, 0.24],
+        [-140, 40, 0.02],
+        [-146, 196, -124, 80, 0.04],
+        [-112, 118, -112, -56, 0.05],
+      ],
+      to: [66, -268],
+      lines: [
+        [
+          [-138, -50],
+          [-126, -190],
+          [40, -262],
+        ],
+        [
+          [-128, -110],
+          [-84, -214],
+          [30, -258],
+        ],
+        [
+          [132, -70],
+          [138, -180],
+          [84, -254],
+        ],
+        [
+          [108, -110],
+          [112, -190],
+          [78, -252],
+        ],
+      ],
+    },
+    light: [
+      [-124, 24],
+      [84, 122],
+    ],
+    lift: 14,
+  },
+  // Hacia atras: combed up and back, two strands loose.
+  {
+    crop: true,
+    main: {
+      from: [-108, -104],
+      edge: [
+        [-60, -156, 0.02],
+        [4, -136, -0.14],
+        [66, -158, -0.06],
+        [108, -108, 0.04],
+        [142, -170, 0.06],
+        [216, -214, 160, -226, -0.12],
+        [250, -286, 158, -276, -0.12],
+        [218, -352, 96, -316, -0.1],
+        [96, -366, 20, -318, 0.02],
+        [-40, -330, 0.06],
+        [-136, -240, 0.16],
+        [-108, -104, 0.16],
+      ],
+      to: [-40, -150],
+      reach: 0.6,
+      lines: [
+        [
+          [-92, -126],
+          [-116, -236],
+          [-22, -312],
+        ],
+        [
+          [-60, -152],
+          [-70, -250],
+          [44, -308],
+        ],
+        [
+          [-24, -142],
+          [-20, -240],
+          [104, -298],
+        ],
+        [
+          [16, -140],
+          [28, -224],
+          [138, -268],
+        ],
+        [
+          [58, -154],
+          [74, -214],
+          [150, -236],
+        ],
+      ],
+    },
+    bare: [
+      {
+        from: [-2, -150],
+        edge: [
+          [-44, -196, 0.2],
+          [-70, 8, 14, -150, 0.26],
+        ],
+        to: [0, -160],
+      },
+      {
+        from: [22, -150],
+        edge: [
+          [-4, -182, 0.2],
+          [-24, -44, 32, -150, 0.22],
+        ],
+        to: [0, -160],
+      },
+    ],
+    light: [
+      [-104, -34],
+      [-8, 60],
+    ],
+    lift: 58,
+  },
+  // Ondulado: heavy waves over the shoulders.
+  {
+    smooth: true,
+    back: [
+      {
+        from: [-120, -140],
+        edge: [
+          [-196, 30, 0.14],
+          [-190, 180, -0.12],
+          [-252, 330, 0.16],
+          [-226, 440, -0.12],
+          [-280, 566, -178, 500, 0.12],
+          [-164, 620, -92, 520, 0.14],
+          [-40, 632, 24, 524, 0.12],
+          [96, 626, 128, 514, -0.12],
+          [214, 612, 206, 460, -0.14],
+          [286, 520, 236, 380, -0.16],
+          [250, 250, 0.16],
+          [192, 130, -0.12],
+          [196, 0, 0.16],
+          [120, -140, 0.14],
+        ],
+        to: [0, -160],
+        reach: 0.7,
+        back: true,
+      },
+    ],
+    main: {
+      from: TEMPLE,
+      edge: [
+        ...LINE,
+        ...both(
+          [112, -56],
+          [
+            [126, 50, -0.12],
+            [112, 150, 0.14],
+            [150, 250, -0.14],
+            [112, 372, 164, 290, -0.24],
+            [190, 420, 208, 280, -0.2],
+            [250, 330, 214, 196, -0.22],
+            [184, 110, -0.14],
+            [196, 0, 0.18],
+            [164, -100, -0.02],
+            [108, -236, 0.16],
+            [0, -282, 0.1],
+          ],
+        ),
+      ],
+      to: [20, -240],
+      reach: 0.8,
+      lines: [
+        [
+          [158, 180],
+          [128, 90],
+          [162, -10],
+        ],
+        [
+          [162, -10],
+          [170, -110],
+          [112, -190],
+        ],
+        [
+          [-158, 180],
+          [-128, 90],
+          [-162, -10],
+        ],
+        [
+          [-162, -10],
+          [-172, -110],
+          [-112, -190],
+        ],
+      ],
+    },
+    light: [
+      [-140, 28],
+      [84, 138],
+    ],
+  },
+  // Bob: a clean bell turned in under the jaw.
+  {
+    smooth: true,
+    back: [
+      {
+        from: [-130, -60],
+        edge: [
+          [-120, 150, 0.08],
+          [120, 150, 0.05],
+          [130, -60, 0.08],
+        ],
+        to: [0, -100],
+        back: true,
+      },
+    ],
+    main: {
+      from: TEMPLE,
+      edge: [
+        ...LINE,
+        ...both(
+          [112, -56],
+          [
+            [118, 60, -0.04],
+            [74, 178, 110, 160, -0.18],
+            [92, 214, 146, 176, -0.24],
+            [118, 226, 178, 120, -0.26],
+            [168, -80, 0.08],
+            [108, -232, 0.15],
+            [0, -278, 0.1],
+          ],
+        ),
+      ],
+      to: [6, -240],
+      reach: 0.84,
+      lines: [
+        [
+          [158, 130],
+          [166, -20],
+          [120, -160],
+        ],
+        [
+          [-160, 120],
+          [-166, -30],
+          [-118, -164],
+        ],
+      ],
+    },
+    light: [
+      [-148, 56],
+      [90, 146],
+    ],
+  },
+  // Recogido: a loose bun, strands down the temples.
+  {
+    main: {
+      from: TEMPLE,
+      edge: [
+        ...LINE,
+        [124, 40, -0.06],
+        [96, 232, 132, 96, -0.1],
+        [152, 168, 144, -50, -0.12],
+        [116, -218, 0.18],
+        [40, -270, 0.06],
+        [-40, -268, 0.05],
+        [-146, -80, 0.24],
+        [-142, 40, 0],
+        [-158, 206, -126, 90, 0.1],
+        [-104, 150, -112, -56, 0.1],
+      ],
+      to: [16, -268],
+      lines: [
+        [
+          [-140, -60],
+          [-132, -190],
+          [-14, -262],
+        ],
+        [
+          [-124, -120],
+          [-92, -210],
+          [-4, -258],
+        ],
+        [
+          [136, -70],
+          [138, -184],
+          [48, -258],
+        ],
+        [
+          [112, -120],
+          [106, -194],
+          [40, -254],
+        ],
+      ],
+    },
+    light: [
+      [-122, -50],
+      [40, 116],
+    ],
+    lift: 12,
+  },
+  // Raya al medio: two wings to the ear, tips turned out.
+  {
+    smooth: true,
+    back: [
+      {
+        from: [-120, -60],
+        edge: [
+          [-150, 122, -92, 92, 0.12],
+          [-60, 150, -10, 104, 0.1],
+          [66, 148, 92, 90, -0.1],
+          [146, 120, 120, -60, -0.12],
+        ],
+        to: [0, -100],
+        back: true,
+      },
+    ],
+    main: {
+      from: TEMPLE,
+      edge: [
+        ...LINE,
+        ...both(
+          [112, -56],
+          [
+            [108, 128, 132, 66, -0.02],
+            [150, 146, 158, 44, -0.1],
+            [200, 104, 168, -40, -0.13],
+            [166, -110, 0.04],
+            [104, -230, 0.15],
+            [0, -272, 0.1],
+          ],
+        ),
+      ],
+      to: [2, -244],
+      reach: 0.72,
+    },
+    light: [
+      [-126, -34],
+      [34, 70],
+      [84, 122],
+    ],
+  },
+  // Lobo: wild crown over a long nape.
+  {
+    back: [
+      {
+        from: [-120, -90],
+        edge: [
+          [-170, 60, 0.05],
+          [-256, 172, -176, 156, 0.2],
+          [-262, 292, -160, 246, 0.2],
+          [-206, 398, -108, 300, 0.16],
+          [-92, 424, -34, 312, 0.1],
+          [18, 436, 58, 308, -0.02],
+          [130, 412, 128, 280, -0.1],
+          [228, 356, 170, 220, -0.18],
+          [262, 226, 168, 60, -0.2],
+          [120, -90, 0.05],
+        ],
+        to: [0, -140],
+        reach: 0.7,
+        back: true,
+      },
+    ],
+    main: {
+      from: TEMPLE,
+      edge: [
+        ...LINE,
+        [96, 204, 126, 96, -0.04],
+        [148, 244, 164, 70, -0.1],
+        [240, 142, -0.1, 1],
+        [188, -36, 0.1],
+        [242, -14, -0.12, 1],
+        [102, -252, 0.18],
+        [148, -294, -0.1, 1],
+        [2, -284, 0.13],
+        [34, -336, -0.12, 1],
+        [-96, -248, 0.15],
+        [-90, -306, -0.12, 1],
+        [-242, -36, 0.17],
+        [-188, -40, -0.12, 1],
+        [-254, 136, 0.1],
+        [-164, 80, -0.14, 1],
+        [-154, 240, -126, 98, 0.08],
+        [-108, 170, -112, -56, 0.08],
+      ],
+      to: [20, -238],
+      reach: 0.5,
+      lines: SWEPT,
+    },
+    light: [
+      [-134, 20],
+      [70, 116],
+    ],
+  },
+];
+const styleOf = (look: Look) => STYLES[look.hair] ?? STYLES[0];
 
 /** Hair behind the neck and shoulders. */
 export function drawBack(g: G, look: Look) {
   const t = toneOf(look);
-  const cut = CUTS[look.hair] ?? CUTS[0];
-  if (cut.flow !== 'back') {
+  const own = CUTS[look.hair] ?? CUTS[0];
+  const s = styleOf(look);
+  if (own.flow === 'fall') {
     // The skull itself, so no light shows between locks.
     g.fillStyle = t.dark;
     g.fill(new Path2D('M-116 -60 C-124 40 -96 96 -62 112 L62 112 C96 96 124 40 116 -60Z'));
   }
-  const s = styleOf(look);
-  if (s.back.length) mass(g, s.back, t, true);
-  if (cut.flow !== 'tie') return;
-  if (cut.bun) {
-    const o: P = [34, -304];
-    const turn = (a: number, r: number): P => [
-      o[0] + Math.cos(a) * r * 1.12,
-      o[1] + Math.sin(a) * r,
-    ];
-    // Pin through the bun.
-    pen(g, [-64, -356], [30, -306], [136, -250], 13, t.line, 1);
-    pen(g, [-60, -354], [30, -306], [132, -252], 7, look.aura, 1);
-    const core = new Path2D();
-    core.ellipse(...o, 74, 62, 0, 0, 7);
-    mass(
-      g,
-      [0.2, 1.4, 2.6, 3.8, 5].map((a) => ({
-        p: [turn(a, 58), turn(a + 0.8, 60), turn(a + 1.7, 48), turn(a + 2.7, 16)],
-        w: 52,
-      })),
-      t,
-      false,
-      core,
-    );
-    return;
-  }
-  // The tail swings to one side and opens in tips.
-  mass(
-    g,
-    (
+  s.back?.forEach((k, i) => ink(g, k, t, { seed: i }));
+  if (own.flow !== 'tie') return;
+  if (own.bun) return bun(g, look, t);
+  // The tail swings to one side and falls in blades.
+  const tail: Piece = {
+    from: [44, -262],
+    edge: [
+      [112, -246, 0.02],
+      [188, -120, -0.2],
+      [176, 120, -0.06],
+      [128, 356, 194, 236, 0.02],
+      [186, 452, 236, 300, -0.02],
+      [288, 418, 284, 210, -0.12],
+      [356, 268, 310, 40, -0.18],
+      [288, -230, 0.16],
+      [150, -356, 0.2],
+      [44, -262, 0.24],
+    ],
+    to: [150, -300],
+    reach: 0.86,
+    lines: [
       [
-        [330, 210, 60, 60],
-        [130, 330, 0, 64],
-        [300, 330, 40, 76],
-        [180, 420, 6, 80],
-        [262, 440, 24, 84],
-        [222, 380, 14, 66],
-      ] as [number, number, number, number][]
-    ).map(([x, y, bow, w]) => ({
-      p: [
-        [66, -262],
-        [150 + bow * 0.6, -330],
-        [226 + bow, -230],
-        [206 + bow, -40],
-        [(214 + bow + x) / 2 - 20, y * 0.45],
-        [x, y],
+        [84, -270],
+        [220, -330],
+        [262, -120],
       ],
-      w,
-      split: 2,
-      thin: true,
-    })),
-    t,
-  );
+      [
+        [92, -256],
+        [206, -270],
+        [222, -60],
+      ],
+    ],
+  };
+  ink(g, tail, t);
+  g.save();
+  g.clip(new Path2D(trace(tail).d));
+  pen(g, [212, -286], [282, -206], [286, -70], 20, t.lit, 0);
+  pen(g, [196, -262], [246, -196], [252, -96], 8, t.lit, 0);
+  g.restore();
+}
+function bun(g: G, look: Look, t: Tone) {
+  // Pin through the bun.
+  pen(g, [-72, -376], [16, -316], [118, -246], 14, t.line, 1);
+  pen(g, [-68, -373], [16, -316], [114, -249], 7, look.aura, 1);
+  const knot: Piece = {
+    from: [-34, -256],
+    edge: [
+      [68, -256, 0.1],
+      [112, -318, 0.2],
+      [146, -352, 88, -362, -0.14],
+      [18, -398, 0.18],
+      [-48, -412, -46, -368, 0.16],
+      [-74, -300, 0.18],
+      [-34, -256, 0.18],
+    ],
+    to: [20, -320],
+    reach: 0.4,
+    lines: [
+      [
+        [-62, -326],
+        [-10, -396],
+        [62, -350],
+      ],
+      [
+        [62, -350],
+        [92, -316],
+        [44, -286],
+      ],
+      [
+        [-54, -290],
+        [-20, -350],
+        [30, -330],
+      ],
+      [
+        [30, -330],
+        [50, -310],
+        [14, -302],
+      ],
+    ],
+  };
+  ink(g, knot, t);
+  pen(g, [-44, -346], [-10, -386], [34, -376], 13, t.lit, 0);
 }
 export function drawFront(g: G, look: Look) {
   const t = toneOf(look);
   const s = styleOf(look);
-  const cut = CUTS[look.hair] ?? CUTS[0];
+  const own = CUTS[look.hair] ?? CUTS[0];
   if (s.crop) cropped(g, t);
-  const cap = s.bare
-    ? new Path2D(
-        'M-104 -110 C-136 -190 -100 -256 0 -258 C100 -256 136 -190 104 -110 C92 -146 60 -158 26 -146 C-14 -164 -84 -156 -104 -110Z',
-      )
-    : new Path2D((look.fringe ?? cut.fringe) === 1 ? PARTED : CAP);
-  mass(g, [...s.main, ...(s.bare ? [] : fringe(look, s.vol))], t, false, cap);
-  if (cut.flow === 'tie' && !cut.bun) {
+  const top = s.bare ? undefined : fringe(look);
+  ink(g, s.main, t, { cast: top ? [top] : s.bare, seed: look.hair + 2 });
+  if (top) {
+    // The root has no line: it melts into the crown.
+    ink(g, top, t, { seed: 4 });
+  }
+  if (top && s.smooth) crown(g, s.main, t, top.to);
+  halo(g, t, top ? [s.main, top] : [s.main], s.light, s.lift);
+  s.bare?.forEach((k) => ink(g, k, t));
+  if (own.flow === 'tie' && !own.bun) {
     // Band of the tail.
-    cel(g, 'M44 -286 L88 -292 L98 -246 L54 -238Z', look.aura, undefined, 4);
-    pen(g, [50, -274], [70, -280], [92, -278], 6, mix(look.aura, '#ffffff', 0.6));
+    cel(g, 'M40 -290 L88 -298 L100 -248 L52 -238Z', look.aura, undefined, 4);
+    pen(g, [48, -276], [70, -283], [94, -281], 6, mix(look.aura, '#ffffff', 0.6));
   }
 }
