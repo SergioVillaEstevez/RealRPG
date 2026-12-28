@@ -112,7 +112,7 @@ export function drawPortrait(g: G, hero: Hero, gear: Gear, mood: Mood = {}) {
   if (cls === 'mago' || cls === 'sanador') body.regalia(s, cls, aura, d.trim);
   body.coatRight(s, d, pose.tails[1]);
   body.coatLeft(s, d, pose.tails[0]);
-  body.hood(s, d);
+  body.collar(s, d);
   if (gear.capa) body.fur(s, gear.capa);
   if (cls === 'asesino') body.scarf(s, scarf, false);
   arm(1);
@@ -172,7 +172,7 @@ export function itemArt(item: Item, own: ClassId): string {
         body.belt(s, d);
         body.coatRight(s, d, tails[1]);
         body.coatLeft(s, d, tails[0]);
-        body.hood(s, d);
+        body.collar(s, d);
         rest.forEach((r) => body.sleeve(s, d, r));
         return body.shoulder(s, d, rest[1][0], 14);
       }

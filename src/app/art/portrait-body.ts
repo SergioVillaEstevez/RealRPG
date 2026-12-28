@@ -124,19 +124,20 @@ export interface Dress {
   shirt: string;
   pants: string;
   trim: string;
-  hood: boolean;
+  /** Tall collar instead of lapels. */
+  tall: boolean;
   item?: Item;
 }
-const STYLE: Record<ClassId, [coat: string, shirt: string, hood: boolean]> = {
-  guerrero: ['#3a4478', '#eef3fa', true],
-  asesino: ['#2e2a44', '#5b5670', true],
-  mago: ['#4b3c92', '#ece8f8', false],
-  sanador: ['#e9ebf5', '#4a5578', false],
-  tanque: ['#56607c', '#d9dde8', false],
-  arquero: ['#35594f', '#eeeadd', true],
+const STYLE: Record<ClassId, [coat: string, shirt: string, tall: boolean]> = {
+  guerrero: ['#3a4478', '#eef3fa', false],
+  asesino: ['#2e2a44', '#5b5670', false],
+  mago: ['#4b3c92', '#ece8f8', true],
+  sanador: ['#e9ebf5', '#4a5578', true],
+  tanque: ['#56607c', '#d9dde8', true],
+  arquero: ['#35594f', '#eeeadd', false],
 };
 export function dress(cls: ClassId, item?: Item): Dress {
-  const [own, shirt, hood] = STYLE[cls];
+  const [own, shirt, tall] = STYLE[cls];
   const c = item && paletteOf(item);
   const r = item?.rank ?? 0;
   return {
@@ -145,7 +146,7 @@ export function dress(cls: ClassId, item?: Item): Dress {
     shirt: c && r ? mix(c.dark, '#3a3850', 0.35) : shirt,
     pants: '#36303f',
     trim: c && r ? c.trim : '#b9a77c',
-    hood,
+    tall,
     item,
   };
 }
@@ -572,28 +573,11 @@ export function sleeve(s: Sheet, d: Dress, [a, b, c]: P[]) {
     if (d.item?.rank) s.trim(`M${t.l[4][0]} ${t.l[4][1]} L${t.r[4][0]} ${t.r[4][1]}`, 8, d.trim);
   });
 }
-export function hood(s: Sheet, d: Dress) {
+/** Open collar: tall for the scholars and the tank, folded lapels for the rest. */
+export function collar(s: Sheet, d: Dress) {
   const c = d.coat;
-  if (d.hood) {
-    s.cloth(
-      'M346 134 C356 126 368 128 378 122 C384 112 397 108 407 114 C426 122 452 134 460 152 C463 174 453 188 431 194 C421 180 407 172 394 166 C378 168 364 178 356 196 C351 176 348 154 346 134Z',
-      c,
-      [
-        'M378 124 C397 132 421 134 439 148 C445 160 439 176 428 190 C434 160 413 150 389 148 C370 148 359 160 354 184 L349 150Z',
-      ],
-      [
-        [383, 118, 413, 124, 448, 156, 5],
-        [357, 136, 373, 142, 392, 164, 4],
-      ],
-    );
-    s.cloth(
-      'M304 138 C284 128 254 134 238 156 C230 170 236 186 250 192 C262 186 272 184 277 200 C282 178 292 164 303 156Z',
-      c,
-      [],
-      [[300, 148, 272, 148, 250, 172, 5]],
-    );
-  } else {
-    // Tall open collar.
+  const line = d.item?.rank ? d.trim : undefined;
+  if (d.tall) {
     s.cloth(
       'M346 156 C350 138 358 124 376 112 C392 124 404 146 408 172 C392 184 372 196 360 222 C354 200 348 178 346 156Z',
       c,
@@ -606,7 +590,32 @@ export function hood(s: Sheet, d: Dress) {
     );
     s.trim('M360 220 C372 194 392 182 406 172 C402 148 392 126 377 115', 5, d.trim);
     s.trim('M275 220 C268 200 258 190 250 184 C250 160 258 140 270 127', 5, d.trim);
+    return;
   }
+  // Lapels first, then the collar that stands around the neck and folds over them.
+  s.cloth(
+    'M356 168 L394 188 L386 206 L398 212 C390 244 380 272 370 296 C370 250 366 206 356 168Z',
+    c,
+    ['M356 168 C368 206 372 250 370 296 L380 270 C380 236 374 204 364 172Z'],
+  );
+  s.cloth(
+    'M292 170 L256 190 L264 207 L252 214 C258 244 264 270 271 292 C272 250 278 208 292 170Z',
+    c,
+    ['M292 170 C278 208 272 250 271 292 L262 262 C264 232 272 200 284 174Z'],
+  );
+  s.cloth(
+    'M341 134 C352 134 364 142 374 154 C384 164 394 174 400 186 L372 204 C366 186 356 172 346 162Z',
+    c,
+    ['M341 134 C346 148 358 166 372 204 L360 196 L340 166Z'],
+  );
+  s.cloth(
+    'M301 138 C288 140 276 148 266 160 C258 170 252 178 248 190 L277 206 C282 188 290 176 301 166Z',
+    c,
+    ['M301 138 C296 154 284 172 277 206 L292 190 L304 166Z'],
+  );
+  if (!line) return;
+  s.trim('M400 186 L372 204 L386 206 L398 212 C390 244 380 272 370 296', 5, line);
+  s.trim('M248 190 L277 206 L264 207 L252 214 C258 244 264 270 271 292', 5, line);
 }
 /** One armoured shoulder over the coat. */
 /** `from` is the joint and `arm` the angle of the upper arm. */
