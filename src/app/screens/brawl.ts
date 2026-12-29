@@ -386,6 +386,9 @@ export class Brawl {
     const kind = fight.dodge;
     const hero = ring.hero();
     if (this.daze > 0) return false;
+    // Where the stick points now, also in the middle of a blow, when the feet do not follow it.
+    const asked = this.wish.l > 0.15;
+    if (asked) face = this.wish.way;
     // Whatever the arm was doing, it stops here, and a blow that had not landed never does.
     const go = (ok: boolean) => {
       if (!ok) return false;
@@ -399,14 +402,14 @@ export class Brawl {
     };
     if (kind === 'rueda') {
       // With the stick still, a hop back without looking away.
-      if (this.on && this.wish.l < 0.15) return go(body.dive(face + Math.PI, 'atras'));
+      if (this.on && !asked) return go(body.dive(face + Math.PI, 'atras'));
       return go(body.dive(face));
     }
     const here = hero.root.position.clone();
     if (kind === 'sombra' || kind === 'clon') {
       // With nowhere to go, the mage steps back from the foe.
       const to = fight.lock ? this.way(fight.lock) : face;
-      if (!go(body.dive(kind === 'clon' ? to + Math.PI : face, kind))) return false;
+      if (!go(body.dive(kind === 'clon' && !asked ? to + Math.PI : face, kind))) return false;
       fight.evade();
       if (kind === 'sombra') {
         hero.play('shade');

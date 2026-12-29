@@ -116,6 +116,20 @@ describe('Movimiento', () => {
     expect(b.feats).toEqual(['para']);
   });
 
+  it('en cualquier instante de un golpe, el dash va hacia donde se pide', () => {
+    for (const dash of ['rueda', 'sombra'] as const)
+      for (let n = 0; n < 30; n++) {
+        const b = new Body(open);
+        b.lunge(0, 0.8, 0.1, 0.15);
+        for (let i = 0; i < n; i++) b.step(1 / 60, still);
+        const from = { ...b.at };
+        expect(b.dive(Math.PI / 2, dash)).toBe(true);
+        run(b, 0.15);
+        expect(b.at.x - from.x, `${dash} ${n}`).toBeGreaterThan(0.8);
+        expect(Math.abs(b.at.z - from.z), `${dash} ${n}`).toBeLessThan(0.05);
+      }
+  });
+
   it('nunca acaba dentro del agua ni fuera del mundo', () => {
     let lake = { x: 0, z: 0 };
     for (let x = -250; x < 250; x += 5)

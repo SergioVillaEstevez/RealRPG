@@ -390,27 +390,35 @@ export abstract class Arena implements Playable {
     spot?.position.setY(0.015 - high);
     spot?.scale.setScalar(1 / (1 + high * 0.25));
   }
-  /** Moves the body as the hand asks. Returns that wish, as seen on the screen. */
-  protected steer(dt: number, busy: boolean, mount = 0): { x: number; l: number } {
+  /** Which way the hand asks to go right now, as seen from the camera. */
+  private heed(busy = false) {
     let { x, y } = this.stick ?? this.lean;
     const on = (...k: string[]) => (k.some((c) => this.keys.has(c)) ? 1 : 0);
     x += on('d', 'arrowright') - on('a', 'arrowleft');
     y += on('s', 'arrowdown') - on('w', 'arrowup');
-    const b = this.body;
     const l = busy ? 0 : Math.hypot(x, y);
     const [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)];
-    const brawl = this.brawl()!;
     const n = Math.max(1, l);
     const [wx, wz] = l ? [(x * c + y * s) / n, (y * c - x * s) / n] : [0, 0];
     const way = Math.atan2(wx, wz);
-    brawl.wish = { l, way };
+    this.brawl()!.wish = { l, way };
+    return { x, l, n, wx, wz, way };
+  }
+  /** Moves the body as the hand asks. Returns that wish, as seen on the screen. */
+  protected steer(dt: number, busy: boolean, mount = 0): { x: number; l: number } {
+    const { x, l, n, wx, wz, way } = this.heed(busy);
+    const b = this.body;
+    const brawl = this.brawl()!;
     // In the middle of a swing the feet are for the blow.
     const free = brawl.loose ? 1 : 0;
     const keys = this.keys.size > 0;
     b.step(dt, {
       x: wx * free,
       z: wz * free,
-      sprint: !brawl.covering && !brawl.sip && (this.dash || on('shift') > 0 || (!keys && l > 1.3)),
+      sprint:
+        !brawl.covering &&
+        !brawl.sip &&
+        (this.dash || this.keys.has('shift') || (!keys && l > 1.3)),
       mount,
       pace: this.shape() ? FORMS[this.shape()!.monster].pace : b.sprinting ? 1 : brawl.pace,
       calm: !this.fight.active,
@@ -858,7 +866,9 @@ export abstract class Arena implements Playable {
   }
   dodge(down: boolean) {
     this.dash = down && !this.busy();
-    if (this.dash && !this.mounted()) this.brawl()!.evade(this.face);
+    if (!this.dash || this.mounted()) return;
+    this.heed();
+    this.brawl()!.evade(this.face);
   }
   /** Takes out another of the weapons one carries, in the middle of anything. */
   swap(cls: ClassId) {

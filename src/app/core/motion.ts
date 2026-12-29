@@ -129,12 +129,12 @@ export class Body {
   /** Rolls where it is going, or where it faces. */
   dive(face: number, dash: Dash = 'rueda'): boolean {
     if (this.aloft || this.roll > 0 || this.stamina <= 0 || this.wish.mount) return false;
-    const { x, z } = this.wish;
-    const l = dash === 'atras' ? 0 : Math.hypot(x, z);
-    const [dx, dz] = l > 0.15 ? [x / l, z / l] : [Math.sin(face), Math.cos(face)];
+    const [dx, dz] = [Math.sin(face), Math.cos(face)];
     const [speed, time] = DASHES[(this.dash = dash)];
     [this.vx, this.vz] = [dx * speed, dz * speed];
     this.roll = time;
+    // The end of a step that was being taken would stop it.
+    this.ended = false;
     // A hop is safe for less time than a roll.
     this.rolled = dash === 'atras' ? 0.2 : 0;
     this.thrust = null;
@@ -153,6 +153,7 @@ export class Body {
   shove(vx: number, vz: number) {
     if (this.aloft || this.roll > 0) return;
     [this.vx, this.vz] = [vx, vz];
+    this.ended = false;
     this.shoved = 0.3;
     this.thrust = null;
   }
