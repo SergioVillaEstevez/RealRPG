@@ -1,3 +1,5 @@
+import { POWER } from '../audio/match';
+import { sound } from '../audio/sound';
 import { boonOf, LOST, MARK, REST, sevenOf } from './legends';
 import { computed, effect, Injectable, signal } from '@angular/core';
 import { CLASSES, itemName, START } from './data';
@@ -303,6 +305,7 @@ export class GameService {
   }
 
   addStat(id: StatId) {
+    sound.fx('recoge');
     this.patch((s) =>
       s.points > 0 ? { points: s.points - 1, stats: { ...s.stats, [id]: s.stats[id] + 1 } } : {},
     );
@@ -323,6 +326,7 @@ export class GameService {
     const l = this.learned();
     if (!s || !node || !canLearn(s.level, node, l)) return false;
     this.patch(() => ({ skills: { ...l, [id]: (l[id] ?? 0) + 1 } }));
+    sound.fx('aprende');
     return true;
   }
   /** Gives every point back. */
@@ -950,6 +954,8 @@ export class GameService {
   }
   /** Same potion as in a fight. */
   sip() {
+    const { potions, hp } = this.save() ?? { potions: 0, hp: 1 };
+    if (potions && hp < 1) sound.fx('pocion');
     this.patch((s) =>
       s.potions < 1 || s.hp >= 1
         ? {}
@@ -1100,6 +1106,7 @@ export class GameService {
 
   /* ---------- gear ---------- */
   equip(item: Item) {
+    sound.fx('equipa');
     this.patch((s) => {
       const old = s.equip[item.slot];
       const bag = s.bag.filter((i) => i.id !== item.id);
@@ -1147,6 +1154,7 @@ export class GameService {
     return true;
   }
   dismantle(item: Item) {
+    sound.fx('rompe');
     this.patch((s) =>
       s.bag.some((i) => i.id === item.id)
         ? {
@@ -1175,6 +1183,8 @@ export class GameService {
         bestPlus: Math.max(v.counts?.bestPlus ?? 0, better.plus),
       },
     }));
+    sound.fx('forja');
+    sound.fx(ok ? 'raro' : 'niega', { late: 0.75 });
     return ok ? 'ok' : 'fail';
   }
   infuse(item: Item, element: ElementId): boolean {
@@ -1190,6 +1200,7 @@ export class GameService {
       equip: v.equip.arma?.id === item.id ? { ...v.equip, arma: next } : v.equip,
       counts: this.tally(v, { infused: 1 }),
     }));
+    sound.fx(POWER[element]);
     return true;
   }
   forge(slot: Slot): Item | null {

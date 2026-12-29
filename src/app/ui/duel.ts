@@ -188,6 +188,7 @@ export class DuelBars {
 /** Around the attack button: jumping, rolling, skills and fixing a foe; and what was won. */
 @Component({
   selector: 'app-duel-pad',
+  host: { 'data-mute': '' },
   imports: [CueKey, Icon, SkillGlyph],
   template: `
     @let a = of();

@@ -9,6 +9,9 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { Air, sound } from '../audio/sound';
+import type { Fx } from '../audio/effects';
+import type { Piece as Tune } from '../audio/score';
 import { Euler, Mesh, MeshBasicMaterial, Quaternion, Sprite, Vector3 } from 'three';
 import { Actor, turn } from '../art/actor';
 import { buildHoard } from '../art/camp';
@@ -111,6 +114,13 @@ import {
   UNIQUES,
   WATER,
   wander,
+  rankOf,
+  GLASS,
+  WOOD,
+  JUNGLE,
+  PINES,
+  VALE,
+  CRATER,
 } from '../core/realm';
 import { randomSeed, Rng } from '../core/rng';
 import { chestLoot, neighbour, pale, rollLoot } from '../core/rules';
@@ -881,6 +891,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (legend === undefined) return;
     this.event = null;
     const { name, color, boon } = LEGENDS[legend];
+    sound.fx('legendario', { late: 1.4 });
     this.later(1400, () =>
       this.announce({
         over: 'Ha caído',
@@ -897,7 +908,53 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     return {
       dust: wet ? '#d9f4ff' : LANDS[this.land()].path,
       bare: wet || roadGap(x, z) < 2.6,
+      step: this.underfoot(wet),
     };
+  }
+  private underfoot(wet: boolean): Fx {
+    if (this.mounted()) return 'casco';
+    if (wet) return 'agua';
+    const { x, z } = this.at;
+    if (townAt(x, z) >= 0) return 'piedra';
+    const land = this.land();
+    const rank = rankOf(land);
+    if (rank === 1) return 'nieve';
+    if (rank === 2 || rank === 4) return 'arena';
+    return rank === 5 || land === GLASS ? 'piedra' : 'hierba';
+  }
+  protected mood(): { piece: Tune; air: Air } {
+    const now = Date.now();
+    const { x, z } = this.at;
+    const land = this.land();
+    const rank = rankOf(land);
+    const dark = isNight(now);
+    const town = townAt(x, z, 6) >= 0;
+    const { kind, k } = weatherAt(this.region(), now);
+    const rain = kind === 'lluvia' ? k : 0;
+    // Only where something grows is there somebody to sing.
+    const green = rank === 0 || rank === 3 ? 1 : rank === 1 ? 0.25 : 0;
+    const wood = land === WOOD || land === JUNGLE || land === PINES;
+    // A shore is heard from a few steps away.
+    const wet = [0, 1, 2, 3, 4, 5].some(
+      (i) => heightAt(x + Math.sin(i * 1.05) * 9, z + Math.cos(i * 1.05) * 9) < WATER,
+    );
+    const air: Air = {
+      viento: (rank === 1 ? 1 : rank === 2 || rank > 3 ? 0.8 : 0.4) + this.body.high * 0.02,
+      lluvia: rain,
+      truenos: rain > 0.6 ? 1 : 0,
+      agua: wet ? 0.8 : land === VALE ? 0.4 : 0,
+      pajaros: dark || rain > 0.4 ? 0 : green * (wood ? 1.6 : 1),
+      grillos: dark && rain < 0.4 ? green : 0,
+      noche: dark && wood ? 1.5 : dark ? green * 0.6 : 0,
+      gente: town && !dark ? 1 : 0,
+      crujidos: rank === 5 || land === CRATER ? 0.8 : 0,
+    };
+    if (this.event) return { piece: 'leyenda', air: { viento: 1.4, crujidos: 1 } };
+    if (town) return { piece: 'ciudad', air };
+    if (rank === 1) return { piece: 'nieve', air };
+    if (rank === 2) return { piece: 'desierto', air };
+    if (rank > 3) return { piece: 'paramo', air };
+    return { piece: dark ? 'noche' : 'campo', air };
   }
   /** Where the phone can, figures also cast their own shadow. */
   protected override settle(a: Actor, size: number) {
@@ -955,6 +1012,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (this.talk() && this.typed() < this.words().length) {
       this.pen += real * 48;
       this.typed.set(Math.floor(this.pen));
+      sound.fx('habla');
     }
     this.walk(dt, busy);
     this.survive(dt, busy);
@@ -1239,6 +1297,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (level() === 'alta' || level() === 'ultra')
       this.stage.rush = b.sprinting && !b.aloft ? Math.max(0, m.gait!.run - 1.2) : 0;
     const beat = Math.floor(before / Math.PI) !== Math.floor(m.gait!.phase / Math.PI);
+    if (beat && !b.aloft)
+      for (const late of [0, 0.09]) sound.fx('casco', { late, k: 0.5 + Math.min(0.6, v / 20) });
     if (beat && !b.aloft && m.gait!.run > 1.3) this.kick(v);
   }
   /** Where the mount was heading. */
@@ -1723,6 +1783,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     });
     this.event = { key, i, t: 0 };
     this.controls.buzz([80, 60, 80, 60, 200]);
+    sound.fx('leyenda');
+    sound.fx('bramido', { late: 2.6 });
     this.stage.shake = 1;
     this.announce({ over: 'Evento legendario', title: name, more: title, color, voice });
     const at = new Vector3(spot.x, heightAt(spot.x, spot.z), spot.z);
@@ -1776,6 +1838,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const l = LEGENDS[i];
     if (this.game.found('e' + i)) {
       this.stage.pillar(this.spot3(steles()[i], 0), l.color, 2);
+      sound.fx('piedras', { rate: 0.6 });
       return this.note.set({
         title: l.name,
         text: `«${l.verse}» ${l.tell}`,
@@ -2115,6 +2178,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         break;
       case 'brecha':
         this.gate.set(a.rift);
+        sound.fx('portal', { k: 0.7 });
         break;
       case 'cristal':
         this.unfold();
@@ -2167,6 +2231,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           const at = this.spot3(c);
           this.stage.burst(at, '#ffd257', 34, 1.4);
           this.stage.flash(at, '#ffe7a0', 2.4);
+          sound.fx('cofre');
+          if (camp) sound.fx('raro', { late: 0.7 });
           debris(this.stage, at, '#ffd257', 14, 0.9, 0.05, true);
           this.later(850, () => {
             this.caught = false;
@@ -2231,6 +2297,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.face = Math.atan2(s.x - this.at.x, s.z - this.at.z);
     if (s.kind === 'pesca') {
       this.fishing = 0;
+      sound.fx('salpica', { k: 0.6 });
       this.line.set({ source: s, at: 0, zone: 50, wide: 26, hits: 0, word: 'Espera…' });
       return;
     }
@@ -2276,7 +2343,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         if (!wood) this.stage.flash(at, '#fff2c0', 0.9);
         this.stage.shake = Math.max(this.stage.shake, 0.22);
         this.controls.buzz(18);
+        sound.fx(wood ? 'hachazo' : 'picazo');
         if (i < blows - 1) return;
+        if (wood) sound.fx('tala');
+        else sound.fx('rompe');
         end();
         this.world.fell(p.key, this.face);
         debris(this.stage, at, color, 18, 1.2, 0.09);
@@ -2320,6 +2390,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       MATS[list[list.length - 1][0]].color,
     );
     this.game.gather(got);
+    sound.fx('recoge');
   }
   /** Moves the cork from side to side. */
   private fish(dt: number) {
@@ -2333,6 +2404,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (!f) return;
     const hit = Math.abs(f.at - f.zone) < f.wide / 2 + 1.5;
     this.controls.buzz(hit ? 25 : [20, 40, 20]);
+    sound.fx(hit ? 'salpica' : 'niega');
     if (hit && f.hits < 2) {
       this.line.set({
         ...f,
@@ -2351,6 +2423,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
   private read(i: number) {
     this.stage.burst(this.spot3(pages()[i]), '#ffe9b0', 24, 1);
+    sound.fx('pagina');
     this.act.set(null);
     this.game.found('n' + i);
     const n = [...this.finds()].filter((f) => f[0] === 'n').length;
@@ -2369,12 +2442,14 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.touched = { key, list };
     this.act.set(null);
     this.world.light(s, list);
+    sound.fx('piedras', { rate: [1, 1.19, 1.5, 1.78][i] ?? 1 });
     this.stage.burst(this.spot3(stonesOf(s)[i], 3.6), SYMBOLS[i].color, 20, 1);
     if (list.length < 4) return;
     this.touched = { key, list: [] };
     if (list.join() !== RIDDLES[s.rank].order.join()) {
       this.stage.shake = 0.6;
       this.say('No era así', '#ff4f6d', 'Las piedras se apagan');
+      sound.fx('niega');
       this.later(500, () => this.world.light(s, []));
       return;
     }
@@ -2382,6 +2457,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.stage.pillar(this.spot3(s, 0), '#ffe08a', 2.4);
     this.stage.shake = 0.8;
     this.game.found(key);
+    sound.fx('seismo');
+    sound.fx('legendario', { late: 0.7 });
     this.later(1300, () => {
       this.caught = false;
       const { level, hero } = this.game.save()!;
@@ -2565,6 +2642,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.mounted.set(true);
     this.mount.a.free();
     this.mount.a.play('roar');
+    sound.fx('silba');
     this.stage.burst(this.spot3(this.at, 0.5), m.hue ?? '#bcd0ff', 26, 1.2);
   }
   protected override dismount() {
@@ -2743,6 +2821,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.leash(true);
     this.stage.paused = true;
     this.atlas.set(true);
+    sound.fx('pagina');
   }
   protected fold() {
     this.atlas.set(false);

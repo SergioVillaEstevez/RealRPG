@@ -1,3 +1,4 @@
+import { sound } from '../audio/sound';
 import { AfterViewInit, Component, computed, OnDestroy, signal } from '@angular/core';
 import { Sprite, Vector3 } from 'three';
 import { Actor } from '../art/actor';
@@ -199,7 +200,10 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
     this.act.set(null);
   }
   protected soil() {
-    return { dust: '#b09a80', bare: false };
+    return { dust: '#b09a80', bare: false, step: 'madera' as const };
+  }
+  protected mood() {
+    return { piece: 'ciudad' as const, air: { gente: this.people.length > 1 ? 0.9 : 0.2 } };
   }
   protected busy() {
     return this.caught || !!this.talk() || this.board() || this.satchel() || !!this.game.levelUp();
@@ -215,7 +219,10 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
     this.steer(dt, busy);
     this.clash(dt, busy);
     const t = this.talk();
-    if (t && this.typed() < this.words().length) this.typed.set(this.typed() + real * 48);
+    if (t && this.typed() < this.words().length) {
+      this.typed.set(this.typed() + real * 48);
+      sound.fx('habla');
+    }
     for (const p of this.people) {
       if (!p.actor) continue;
       const near = this.gap(p) < 3;
@@ -346,8 +353,10 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
       case 'tienda':
         return this.trade();
       case 'tablon':
+        sound.fx('pagina');
         return this.board.set(true);
       case 'leer': {
+        sound.fx('pagina');
         const page = reading(this.room.seed + this.heard++ + Math.floor(Date.now() / 6e4));
         return this.tell(page.title, [page.text]);
       }
@@ -371,6 +380,7 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
         this.vitals();
         this.renew();
         this.hero.play('cast');
+        sound.fx('bendicion');
         this.stage.pillar(this.spot3(this.at, 0), '#9fd8ff', 1.4);
         this.stage.burst(this.spot3(this.at, 1), '#cfeeff', 30, 1.2);
         return this.say(
@@ -396,6 +406,7 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
               ].filter(Boolean)
             : [];
           const at = this.spot3(this.at, 0.9);
+          sound.fx(words.length ? 'recoge' : 'puerta', { k: words.length ? 1 : 0.5 });
           this.stage.burst(at, words.length ? color : '#a89a88', words.length ? 24 : 10, 0.9);
           this.game.notify(
             words.length
@@ -433,6 +444,7 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
     this.caught = true;
     this.release();
     this.veil.set(true);
+    sound.fx('puerta');
     this.later(280, () => void this.router.navigateByUrl('/mundo', { replaceUrl: true }));
   }
 

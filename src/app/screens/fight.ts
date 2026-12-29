@@ -8,6 +8,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { battle, landing, POWER, spellSound, SWING } from '../audio/match';
+import { sound } from '../audio/sound';
 import { Router } from '@angular/router';
 import { Vector3 } from 'three';
 import { Actor } from '../art/actor';
@@ -162,7 +164,7 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
             <div class="bar hp"><i [style.transform]="'scaleX(' + h().party[0] + ')'"></i></div>
             <div class="bar mana"><i [style.transform]="'scaleX(' + h().mana / 100 + ')'"></i></div>
           </div>
-          <div class="pad">
+          <div class="pad" data-mute>
             <button
               class="orb potion"
               [disabled]="!h().potions || h().potionCd > 0"
@@ -895,6 +897,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     warmUp(s);
     this.squad.forEach((p, i) => this.pets.push(this.call(p, DENS[i])));
     this.nextFoe();
+    sound.air({});
     s.onFrame = (dt) => this.update(dt);
     if (this.enc.kind === 'incursion') this.say('Empieza la incursión', this.color);
     if (this.enc.kind === 'rival') {
@@ -924,6 +927,8 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.foe.root.rotation.y = -0.12;
     this.stage.scene.add(this.foe.root);
     this.foe.play('roar');
+    if (f.monster) sound.fx(f.boss ? 'bramido' : 'rugido');
+    sound.score(battle([{ foe: f }]), 0.5);
     if (f.boss) {
       this.say(f.name, this.color);
       this.stage.shake = 1;
@@ -1022,6 +1027,7 @@ export class Fight implements AfterViewInit, OnDestroy {
         const cls = e.who ? this.enc.allies[e.who - 1].hero : this.save.hero;
         const style = STYLES[cls.cls];
         a.play('attack', e.step);
+        sound.fx(SWING[cls.cls], { k: e.who ? 0.4 : 1 });
         const hue = e.who ? blowColor() : this.mine;
         if (CLASSES[cls.cls].basic === 'slash') {
           this.charge(e.who, 0.85);
@@ -1048,6 +1054,8 @@ export class Fight implements AfterViewInit, OnDestroy {
         const wait = e.ultimate ? CUT * 1000 : 0;
         me.play(e.ultimate || !k.mult ? 'guard' : POSE[kind](k.anim, k.hits));
         s.flash(this.chest(me), k.color, e.ultimate ? 4 : 2);
+        if (e.ultimate) sound.fx('definitiva', { late: 0.4 });
+        sound.fx(spellSound(kind), { late: wait / 1000 + 0.1 });
         if (e.ultimate) {
           const c = { text: k.name, color: k.color };
           this.cut.set(c);
@@ -1080,6 +1088,7 @@ export class Fight implements AfterViewInit, OnDestroy {
       }
       case 'damage':
         if (!e.proc) this.foe.hit();
+        if (!e.proc) sound.fx(landing(this.save.hero.cls, false, e.crit), { k: e.who ? 0.4 : 1 });
         // A plain blow needs no more than the number and whoever takes it.
         if (e.proc || e.color || e.who < 0)
           s.burst(
@@ -1110,6 +1119,7 @@ export class Fight implements AfterViewInit, OnDestroy {
         );
         break;
       case 'element': {
+        sound.fx(POWER[e.element], { k: 0.5, rate: 1.15 });
         elemental(
           s,
           e.element,
@@ -1124,16 +1134,19 @@ export class Fight implements AfterViewInit, OnDestroy {
         break;
       case 'revive':
         this.say('Te levantas', '#ffe27a');
+        sound.fx('revive');
         this.slow = 0.6;
         s.pillar(this.team[0].root.position, '#ffe27a', 1.4);
         s.shockwave(this.team[0].root.position, '#ffe27a', 2);
         break;
       case 'windup':
         this.foe.wind(e.heavy ? 'brutal' : 'zarpazo', e.time);
+        sound.fx('aviso', { rate: e.heavy ? 0.75 : 1 });
         s.flash(this.chest(this.foe, 0.85), e.heavy ? '#ff3b4f' : '#ffc94d', 1.6);
         break;
       case 'strike':
         this.foe.strike(e.heavy ? 'brutal' : 'zarpazo');
+        sound.fx(e.heavy ? 'seismo' : 'zarpazo');
         s.shake = Math.max(s.shake, e.heavy ? 0.8 : 0.3);
         if (e.heavy) s.shockwave(this.team[0].root.position, '#ff4f6d', 1.4);
         break;
@@ -1141,6 +1154,7 @@ export class Fight implements AfterViewInit, OnDestroy {
         const a = this.team[e.who];
         a.play('hurt');
         if (!e.absorbed) a.hit();
+        if (!e.who) sound.fx(e.absorbed ? 'bloqueo' : 'dolor');
         s.slash(this.chest(a), e.absorbed ? '#7fd4ff' : '#ff4f6d', 0.8);
         this.number(
           this.chest(a, 0.9),
@@ -1161,6 +1175,7 @@ export class Fight implements AfterViewInit, OnDestroy {
         if (e.perfect && e.kind !== 'parada') {
           this.slow = 0.5;
           this.say('Esquiva perfecta', '#9fe0ff');
+          sound.fx('perfecta');
           s.flash(this.chest(this.team[0]), '#9fe0ff', 3);
           navigator.vibrate?.(15);
         }
@@ -1169,6 +1184,7 @@ export class Fight implements AfterViewInit, OnDestroy {
         const me = this.team[0];
         const at = this.chest(me).add(new Vector3(0, 0, -0.6));
         me.play('deflect');
+        sound.fx('parada');
         this.foe.play('hurt');
         this.slow = 0.5;
         this.say('¡Parry!', '#cfe4ff');
@@ -1186,6 +1202,7 @@ export class Fight implements AfterViewInit, OnDestroy {
         s.puff(at, '#a99bff', 1.2, 0.6, 1);
         s.impact(at, '#a99bff', 2);
         this.say('El clon estalla', '#c9bfff');
+        sound.fx('estallido', { k: 0.7, rate: 1.3 });
         break;
       }
       case 'heal':
@@ -1197,11 +1214,13 @@ export class Fight implements AfterViewInit, OnDestroy {
       case 'enrage':
         this.foe.play('roar');
         this.say('El jefe enfurece', '#ff4f6d');
+        sound.fx('bramido');
         s.shake = 1.2;
         s.shockwave(this.foe.root.position, '#ff4f6d', 2.6);
         break;
       case 'foeDead':
         this.foe.die();
+        sound.fx(this.fight.foe.boss ? 'bramido' : 'muere');
         this.corpses.push(this.foe);
         s.burst(foeAt, this.color, 40, 2);
         s.shockwave(this.foe.root.position, this.color, 1.6);
@@ -1221,6 +1240,14 @@ export class Fight implements AfterViewInit, OnDestroy {
     const s = this.stage;
     const me = this.team[0];
     const at = this.chest(me);
+    const HOW = {
+      sombra: 'sombra',
+      clon: 'parpadeo',
+      parada: 'guardia',
+      destello: 'nova',
+      rueda: 'rueda',
+    } as const;
+    sound.fx(HOW[kind]);
     if (kind === 'sombra') {
       me.play('dodge');
       vanish(s, me, (ms, fn) => this.later(ms, fn), 0.34);
@@ -1253,6 +1280,8 @@ export class Fight implements AfterViewInit, OnDestroy {
     // Saved right away, so closing the app during the animation loses nothing.
     const f = this.fight;
     this.holding = false;
+    sound.fx(win ? 'logro' : 'caes', { late: 0.6 });
+    sound.score('historia');
     this.game.finishFight(this.enc, win, f.party[0].hp / f.party[0].max, f.potions);
     let loot: Loot | undefined;
     let overflow = 0;
@@ -1290,6 +1319,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.later(650, () => {
       if (Math.random() < bindChance(t.s, this.level, this.enc.rank)) {
         this.game.bind(t.s);
+        sound.fx('raro');
         const a = this.call(t.s, at.clone());
         a.root.rotation.y = 0.25;
         a.play('roar');

@@ -1,3 +1,4 @@
+import { sound } from '../audio/sound';
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -9,10 +10,11 @@ import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
 import { Controls, Cue, CUES } from '../ui/controls';
 import { Icon } from '../ui/icon';
 
-type Panel = 'atributos' | 'opciones' | 'controles' | 'codigo' | 'borrar' | null;
+type Panel = 'atributos' | 'opciones' | 'sonido' | 'controles' | 'codigo' | 'borrar' | null;
 const PANELS = {
   atributos: 'Atributos',
   opciones: 'Opciones',
+  sonido: 'Sonido',
   controles: 'Teclado y mando',
   codigo: 'Código',
   borrar: 'Eliminar personaje',
@@ -190,6 +192,39 @@ import { wide } from '../ui/wide';
                     </tr>
                   </table>
                 }
+                @case ('sonido') {
+                  @for (l of mixer; track l.id) {
+                    <div class="knob">
+                      <b>{{ l.name }}</b>
+                      <button
+                        class="btn slim"
+                        [disabled]="!levels()[l.id]"
+                        (click)="louder(l.id, -1)"
+                        [attr.aria-label]="'Bajar ' + l.name.toLowerCase()"
+                      >
+                        −
+                      </button>
+                      <span class="scale" aria-hidden="true">
+                        @for (n of notches; track n) {
+                          <i [class.on]="levels()[l.id] * 10 >= n - 0.5"></i>
+                        }
+                      </span>
+                      <button
+                        class="btn slim"
+                        [disabled]="levels()[l.id] >= 1"
+                        (click)="louder(l.id, 1)"
+                        [attr.aria-label]="'Subir ' + l.name.toLowerCase()"
+                      >
+                        +
+                      </button>
+                      <span class="num" role="status">{{ part(l.id) }}</span>
+                    </div>
+                  }
+                  <p class="dim small">
+                    La música cambia sola según dónde estés y contra quién luches. Se guarda en este
+                    dispositivo.
+                  </p>
+                }
                 @case ('opciones') {
                   <a class="opt" routerLink="/aspecto">
                     <app-icon name="hunter" [size]="28" />
@@ -206,6 +241,14 @@ import { wide } from '../ui/wide';
                       <span>{{
                         controls.plugged() ? 'Mando conectado' : 'Qué hace cada botón'
                       }}</span>
+                    </span>
+                    <app-icon name="next" />
+                  </button>
+                  <button class="opt" (click)="panel.set('sonido')">
+                    <app-icon name="sound" [size]="28" />
+                    <span class="grow">
+                      <b>Sonido</b>
+                      <span>Música {{ part('music') }}, efectos {{ part('noises') }}</span>
                     </span>
                     <app-icon name="next" />
                   </button>
@@ -380,6 +423,48 @@ import { wide } from '../ui/wide';
     .opt.bad b,
     .opt.bad app-icon {
       color: #ff8598;
+    }
+    .knob {
+      display: grid;
+      grid-template-columns: 1fr auto minmax(90px, 1.4fr) auto 3.2em;
+      align-items: center;
+      gap: 10px;
+      min-height: 60px;
+      padding: 8px 14px;
+      background: rgba(120, 150, 255, 0.1);
+    }
+    .knob b {
+      font: 700 1.125rem/1.25 var(--head);
+    }
+    .knob .btn {
+      min-width: 48px;
+      font-size: 1.375rem;
+    }
+    .knob .num {
+      text-align: right;
+    }
+    .scale {
+      display: flex;
+      align-items: end;
+      gap: 3px;
+      height: 26px;
+    }
+    .scale i {
+      flex: 1;
+      height: 100%;
+      background: rgba(140, 165, 255, 0.2);
+      transform: skewX(-14deg);
+    }
+    .scale .on {
+      background: linear-gradient(0deg, var(--system), #fff);
+    }
+    @media (max-width: 420px) {
+      .knob {
+        grid-template-columns: auto 1fr auto 3.2em;
+      }
+      .knob b {
+        grid-column: 1 / -1;
+      }
     }
     .code {
       width: 100%;
@@ -582,6 +667,19 @@ export class Home {
   protected cycle() {
     const all = ['auto', ...LEVELS] as const;
     choose(all[(all.indexOf(wanted()) + 1) % all.length]);
+  }
+  protected readonly levels = sound.levels;
+  protected readonly mixer = [
+    { id: 'music', name: 'Música' },
+    { id: 'noises', name: 'Efectos' },
+  ] as const;
+  protected readonly notches = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  protected part(id: 'music' | 'noises') {
+    return `${Math.round(sound.levels()[id] * 100)} %`;
+  }
+  protected louder(id: 'music' | 'noises', way: 1 | -1) {
+    const v = Math.round(sound.levels()[id] * 10 + way) / 10;
+    sound.set({ [id]: Math.max(0, Math.min(1, v)) });
   }
   protected readonly stats = STATS;
   protected readonly panel = linkedSignal<Panel>(() =>

@@ -1,3 +1,5 @@
+import { sound } from './audio/sound';
+import type { Piece } from './audio/score';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { RANK_COLORS, RANKS } from './core/data';
@@ -8,6 +10,14 @@ import { hunterRank } from './core/rules';
 import { Controls } from './ui/controls';
 import { Icon } from './ui/icon';
 import { SceneView } from './ui/scene';
+
+/** Music of the screens that have no world of their own; those that have one choose theirs. */
+const OWN = /^\/(mundo|dentro|mazmorra|combate|torre)/;
+const PLACES: [RegExp, Piece][] = [
+  [/^\/mapa/, 'campo'],
+  [/^\/tienda/, 'ciudad'],
+  [/^\/(monarca|especialidad)/, 'historia'],
+];
 
 @Component({
   selector: 'app-root',
@@ -493,6 +503,7 @@ export class App {
     { to: '/equipo', label: 'Equipo', icon: 'bag', kanji: '装', color: '#ffb84d' },
   ]);
   protected readonly bare = signal(true);
+  private readonly url = signal('/');
   protected readonly fighting = signal(false);
   protected readonly newRank = computed(() => {
     const l = this.game.levelUp();
@@ -513,6 +524,29 @@ export class App {
   constructor() {
     // From the first moment: a gamepad also starts the game.
     inject(Controls);
+    sound.listen();
+    effect(() => {
+      const t = this.game.toast();
+      if (t) sound.fx('avisa');
+    });
+    effect(() => {
+      if (this.game.levelUp()) sound.fx('nivel');
+    });
+    effect(() => {
+      if (this.news()) sound.fx('logro');
+    });
+    // A scene of the tale has its own music, and afterwards comes back that of the place.
+    effect(() => {
+      const told = !!this.game.scene();
+      const url = this.url();
+      if (told) {
+        sound.air({});
+        sound.score('historia');
+      } else if (!OWN.test(url)) {
+        sound.air({});
+        sound.score(PLACES.find(([r]) => r.test(url))?.[1] ?? 'hogar');
+      }
+    });
     effect((done) => {
       const n = this.news();
       if (!n) return;
@@ -526,6 +560,7 @@ export class App {
     };
     this.router.events.subscribe((e) => {
       if (!(e instanceof NavigationEnd)) return;
+      this.url.set(e.urlAfterRedirects);
       this.bare.set(!!this.router.routerState.snapshot.root.firstChild?.data['bare']);
       this.fighting.set(e.urlAfterRedirects.startsWith('/combate'));
     });

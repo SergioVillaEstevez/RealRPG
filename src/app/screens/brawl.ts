@@ -1,6 +1,9 @@
 import { signal } from '@angular/core';
 import { BufferAttribute, BufferGeometry, CircleGeometry, Group, Mesh, Vector3 } from 'three';
 import { Actor } from '../art/actor';
+import type { Fx } from '../audio/effects';
+import { landing, POWER, spellSound, SWING } from '../audio/match';
+import { Hear, sound } from '../audio/sound';
 import { COVERS, side } from '../art/bearing';
 import { charged } from '../art/combos';
 import { arrow, double, echo, vanish } from '../art/doubles';
@@ -160,11 +163,23 @@ export class Brawl {
     this.last = undefined;
   }
 
+  /* ---------- what is heard ---------- */
+  /** A noise that comes from somebody: farther is softer, and it has its side of the screen. */
+  private hear(n: Fx, from?: Rival | { x: number; z: number }, how: Hear = {}) {
+    if (!from) return sound.fx(n, how);
+    const far = this.far(from);
+    const { camera } = this.ring.stage;
+    const side = new Vector3(from.x, 1, from.z).applyMatrix4(camera.matrixWorldInverse).x;
+    sound.fx(n, { far, pan: far < 1.5 ? 0 : side / 9, ...how });
+  }
+
   /* ---------- the player ---------- */
   lock(r: Rival | null) {
     this.fight.lock = r;
     this.locked.set(!!r);
-    if (r) this.ring.buzz(15);
+    if (!r) return;
+    this.ring.buzz(15);
+    sound.fx('toque', { k: 1.6, rate: 1.3 });
   }
   /** Fixes the closest one, or lets go of the one fixed. */
   toggle() {
@@ -243,6 +258,7 @@ export class Brawl {
     this.want = null;
     ring.draw();
     ring.hero().act(charged(fight.hold));
+    sound.fx('carga', { k: 0.8 });
   }
   private strain(dt: number, t: number) {
     const { ring } = this;
@@ -258,6 +274,7 @@ export class Brawl {
     this.face = to ? this.way(to) : this.wish.l > 0.15 ? this.wish.way : this.face;
     if (t < FULL && t + dt >= FULL) {
       s.gather(this.at(hero, 0.7), '#ffffff', 12, 0.7);
+      sound.fx('listo');
       ring.buzz(25);
     }
     if (this.holding && t < FULL + 0.45) return;
@@ -300,6 +317,15 @@ export class Brawl {
     this.swing = chain.cd;
     this.since = 0;
     this.cut = at;
+    const great = how.charge !== undefined || last;
+    if (beast) sound.fx(fight.melee ? 'zarpazo' : 'grunyido');
+    else
+      for (let i = 0; i < (chain.hits ?? 1); i++)
+        sound.fx(great && fight.hold === 'guerrero' ? 'mandoble' : SWING[fight.hold], {
+          late: Math.max(0, at - (fight.melee ? 0.1 : 0.03)) + i * 0.09,
+          k: great ? 1.15 : 0.9,
+          rate: great ? 0.88 : 1 + step * 0.04,
+        });
     this.due =
       at +
       (fight.melee ? 0.17 * (beast ? 1 : TEMPO[fight.hold]) : 0.1) +
@@ -330,6 +356,7 @@ export class Brawl {
           const p = this.front(hero, 0.8);
           p.y = s.floor(p.x, p.z);
           s.dust(p, '#cbb796', 0.9, 6);
+          sound.fx('caida');
           s.shake = Math.max(s.shake, 0.5);
         });
     } else if (to) {
@@ -431,6 +458,7 @@ export class Brawl {
       const to = fight.lock ? this.way(fight.lock) : face;
       if (!go(body.dive(kind === 'clon' && !asked ? to + Math.PI : face, kind))) return false;
       fight.evade();
+      sound.fx(kind === 'sombra' ? 'sombra' : 'parpadeo');
       if (kind === 'sombra') {
         hero.play('shade');
         vanish(s, hero, ring.later, 0.27);
@@ -446,10 +474,12 @@ export class Brawl {
     fight.evade();
     if (kind === 'parada') {
       hero.play('parry');
+      sound.fx('guardia');
       s.loop(this.front(hero, 0.6), this.front(hero, 4), '#cfe4ff', 0.75, 0.24, true);
       return true;
     }
     hero.play('nova');
+    sound.fx('nova');
     s.gather(this.at(hero), NOVA_HUE, 24, 1.3);
     ring.later(110, () => {
       const at = this.at(hero);
@@ -500,6 +530,11 @@ export class Brawl {
     this.since = 0;
     this.cut = this.due = this.swing;
     s.flash(this.at(hero), k.color, got.ultimate ? 3 : 1.6);
+    // The voice of the spell, and the last word of each of its blows.
+    const voice = spellSound(kind);
+    if (got.ultimate) sound.fx('definitiva');
+    sound.fx(voice, { late: got.ultimate ? 0.4 : 0.12, k: 1.1 });
+    if (k.hits > 2) sound.fx(voice, { late: 0.32 + k.hits * 0.06, k: 0.7, rate: 0.9 });
     if (got.ultimate) {
       this.slow = 0.35;
       ring.say(k.name, k.color);
@@ -552,6 +587,8 @@ export class Brawl {
     s.shake = Math.max(s.shake, 0.7);
     ring.say(boon.name, color, trait === 'todo' ? 'Cinco segundos' : undefined);
     ring.buzz([20, 20, 50]);
+    sound.fx('definitiva');
+    if (trait === 'lluvia') for (const late of [0.2, 0.5, 0.9]) sound.fx('rayo', { late });
     const me = this.at(hero);
     const flat = hero.root.position.clone();
     swirl(s, me, color, 1.6, { n: 3, life: 0.6 });
@@ -779,6 +816,10 @@ export class Brawl {
         const at = this.at(a);
         this.last = e.to;
         if (!e.proc) a.hit();
+        if (!e.proc)
+          this.hear(landing(fight.shape ? 'guerrero' : fight.hold, !!e.last, e.crit), e.to, {
+            k: e.pet ? 0.4 : e.color ? 0.7 : 1,
+          });
         const heavy = e.crit || !!e.last;
         if (!e.proc) a.jar(heavy ? 1.7 : 1, this.way(e.to));
         // Unless it is busy with a blow of its own, it feels this one.
@@ -824,17 +865,21 @@ export class Brawl {
         const a = ring.view(e.to);
         if (!a) break;
         ember(s, e.element, this.at(a), a.root.position, Math.min(1.8, a.tall / 1.9));
+        this.hear(POWER[e.element], e.to, { k: 0.5, rate: 1.15 });
         break;
       }
       case 'windup': {
         const a = ring.view(e.by);
         a?.wind(e.by.blow, e.by.t);
+        this.hear('aviso', e.by, { k: e.by.foe.boss ? 1.2 : 0.8, rate: e.by.foe.boss ? 0.75 : 1 });
+        if (e.by.blow !== 'zarpazo') this.hear('grunyido', e.by, { rate: 2 / (a?.tall ?? 2) });
         if (e.by.blow === 'onda') ring.say('¡Salta!', '#ffd21f');
         if (a) s.flash(this.at(a, 0.85), '#ff7a1f', 1.2);
         break;
       }
       case 'spit': {
         const a = ring.view(e.by);
+        this.hear('escupe', e.by);
         const { x, z } = e.by.spot;
         if (a)
           s.bolt(
@@ -850,6 +895,12 @@ export class Brawl {
         const a = ring.view(e.by);
         if (!a) break;
         a.strike(e.by.blow);
+        const { blow } = e.by;
+        this.hear(
+          blow === 'pisoton' || blow === 'onda' ? 'seismo' : aimed(blow) ? 'veneno' : 'zarpazo',
+          e.by,
+          { k: blow === 'brutal' ? 1.3 : 1, rate: blow === 'brutal' ? 0.75 : 1 },
+        );
         if (e.by.blow === 'pisoton') {
           s.shockwave(a.root.position, '#ff4f6d', 1.5);
           debris(s, this.at(a, 0.15), '#a89a80', 18, 1.1, 0.1);
@@ -890,6 +941,7 @@ export class Brawl {
         a.free();
         a.play('hurt');
         a.jar(3, this.way(e.to));
+        this.hear('postura', e.to);
         s.loop(this.at(a, 0.6), s.camera.position, '#ffe07a', 1.3, 0.35);
         s.burst(this.at(a), '#ffe07a', 16, 1.3);
         this.stop = Math.max(this.stop, 0.1);
@@ -901,6 +953,7 @@ export class Brawl {
         const a = ring.view(e.to);
         if (!a) break;
         s.punch(this.at(a), '#ffe07a', { smear: 0.5, lines: 0.7 });
+        this.hear('mazazo', e.to, { k: 1.2, rate: 0.85 });
         this.stop = Math.max(this.stop, 0.14);
         this.slow = Math.max(this.slow, 0.25);
         this.number(this.at(a, 1.1), 'Golpe crítico', '#ffe07a', true);
@@ -908,6 +961,9 @@ export class Brawl {
       }
       case 'hurt': {
         if (!e.absorbed) hero.hit();
+        sound.fx(e.held || e.absorbed ? 'bloqueo' : e.heavy ? 'derribo' : 'dolor', {
+          k: e.held && e.heavy ? 1.3 : 1,
+        });
         const from = this.way(e.by) - hero.root.rotation.y;
         const wood = fight.hold === 'tanque' ? 1 : 1.35;
         if (e.held) {
@@ -951,6 +1007,7 @@ export class Brawl {
       case 'parry': {
         const at = this.front(hero, 0.8);
         hero.play('deflect');
+        sound.fx('parada');
         this.stop = 0.12;
         this.slow = 0.5;
         ring.say('¡Parry!', '#cfe4ff', this.open);
@@ -975,6 +1032,7 @@ export class Brawl {
       case 'pop': {
         const at = new Vector3(e.at.x, s.floor(e.at.x, e.at.z) + 1, e.at.z);
         s.puff(at, TWIN, 1.1, 0.6, 1);
+        this.hear('estallido', e.at, { k: 0.7, rate: 1.3 });
         s.impact(at, TWIN, 2.2);
         s.shockwave(at, TWIN, 1.3);
         debris(s, at, '#d9d0ff', 12, 1.1, 0.06, true);
@@ -984,15 +1042,18 @@ export class Brawl {
       case 'dodge':
         this.slow = 0.2;
         ring.say('Esquiva perfecta', '#9fe0ff', this.open);
+        sound.fx('perfecta');
         s.flash(this.at(hero), '#9fe0ff', 3);
         this.ring.buzz(15);
         break;
       case 'fuse':
         this.fuse(e.at.x, e.at.z);
+        this.hear('mecha', e.at);
         break;
       case 'blast': {
         const at = new Vector3(e.at.x, s.floor(e.at.x, e.at.z) + 0.5, e.at.z);
         s.puff(at, '#ff8a3c', 1.8, 0.6, 1);
+        this.hear('estallido', e.at);
         s.impact(at, '#ff8a3c', 2.6);
         s.shockwave(at, '#ff6a2e', BLAST * 0.55);
         debris(s, at, '#ffb347', 14, 1.3, 0.08, true);
@@ -1003,6 +1064,8 @@ export class Brawl {
         const a = ring.view(e.by);
         a?.play('roar');
         ring.say('No ha muerto', '#ffab2e', 'Se levanta otra vez');
+        this.hear('bramido', e.by);
+        sound.fx('leyenda', { k: 0.8 });
         this.slow = 0.7;
         s.shake = 1.4;
         ring.buzz([60, 40, 90]);
@@ -1027,6 +1090,7 @@ export class Brawl {
           s.burst(at, '#7d6bff', 16, 1.4);
         }
         ring.say('¡Detrás de ti!', '#a99bff');
+        this.hear('sombra', e.by);
         ring.buzz(30);
         break;
       }
@@ -1041,12 +1105,14 @@ export class Brawl {
         break;
       case 'heal':
         this.number(this.at(hero, 1), `+${e.amount}`, '#4fe08f', false);
+        sound.fx('cura', { k: 0.7 });
         break;
       case 'echo':
         this.number(this.at(hero, 1.1), 'Eco', '#d59bff', false);
         break;
       case 'revive':
         ring.say('Te levantas', '#ffe27a');
+        sound.fx('revive');
         this.slow = 0.5;
         s.pillar(hero.root.position, '#ffe27a', 1.4);
         s.shockwave(hero.root.position, '#ffe27a', 2);
@@ -1055,6 +1121,7 @@ export class Brawl {
         const a = ring.view(e.by);
         a?.play('roar');
         const angry = e.by.phase === 2;
+        this.hear('bramido', e.by, { rate: angry ? 0.9 : 1.05 });
         const c = angry ? '#ff2f4f' : '#ffb02e';
         ring.say(
           angry ? 'Se enfurece' : 'Ahora va en serio',
@@ -1075,6 +1142,7 @@ export class Brawl {
         const a = ring.view(e.who);
         if (!a) break;
         a.die();
+        this.hear(e.who.foe.boss ? 'bramido' : 'muere', e.who, { rate: Math.min(1.3, 2 / a.tall) });
         s.burst(this.at(a), '#ffe7a0', 34, 1.8);
         s.shockwave(a.root.position, '#ffd257', 1.4);
         this.stop = Math.max(this.stop, 0.08);
@@ -1087,6 +1155,7 @@ export class Brawl {
       case 'fallen':
         this.holding = false;
         hero.die();
+        sound.fx('caes');
         this.slow = 0.9;
         ring.fallen(e.by);
     }
@@ -1231,7 +1300,7 @@ export class Brawl {
   view(r: Rival) {
     return this.ring.view(r);
   }
-  far(r: Rival) {
+  far(r: { x: number; z: number }) {
     const { x, z } = this.ring.body.at;
     return Math.hypot(r.x - x, r.z - z);
   }

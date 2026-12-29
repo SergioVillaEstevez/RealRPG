@@ -9,6 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { sound } from '../audio/sound';
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three';
 import { DungeonWorld, THEMES } from '../art/dungeon-world';
 import { buildMonster } from '../art/monsters';
@@ -32,6 +33,9 @@ type Act = { kind: 'alma'; soul: Soul } | { kind: 'espiritu'; w: Wisp } | { kind
 const ROUNDS = ['Primera ronda', 'Segunda ronda', 'El Guardián del Trono'];
 
 /** A floor of the tower after another, or the exam to become a monarch. */
+/** What is heard so high up. */
+const MOOD = { piece: 'torre' as const, air: { viento: 0.8, crujidos: 0.4 } };
+
 @Component({
   selector: 'app-climb',
   imports: [CueKey, DuelBars, DuelPad, Icon, LootList, Satchel],
@@ -321,6 +325,7 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
     const p = this.spot3(at, 0.05);
     this.stage.pillar(p, THEMES[this.theme()].lamp, f.boss ? 1.8 : 0.9);
     this.stage.shockwave(p, THEMES[this.theme()].lamp, f.boss ? 2.4 : 1);
+    sound.fx('portal', { k: f.boss ? 1 : 0.6, rate: f.boss ? 0.8 : 1.4 });
     if (b.actors.length < b.enc.foes.length) return;
     b.foes = this.fight.add(
       key,
@@ -347,6 +352,7 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
       const p = this.spot3(this.at, 0.1);
       this.stage.pillar(p, '#ffd257', 2.4);
       this.stage.shockwave(p, '#ffd257', 4);
+      sound.fx('legendario');
       this.say('Has superado el examen', '#ffd257', 'El trono espera un nombre');
       this.later(2600, () => this.over.emit('trono'));
       return;
@@ -359,6 +365,7 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
       this.open.set(true);
       this.world.setPortal(true);
       this.stage.pillar(this.spot3(this.map.portal, 0), '#ffd257', 1.6);
+      sound.fx('logro');
       this.say(`Piso ${n} superado`, '#ffd257', n > best ? 'Nuevo récord' : undefined);
     });
     if (got) this.later(2100, () => this.found.set(got));
@@ -369,6 +376,7 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
     this.release();
     this.open.set(false);
     this.stage.pillar(this.spot3(this.at, 0), '#ffd257', 2);
+    sound.fx('portal', { rate: 1.3 });
     this.later(260, () => this.veil.set(true));
     this.later(620, () => {
       const next = this.floor() + 1;
@@ -457,7 +465,10 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
     if (!this.trial()) this.game.descend();
   }
   protected soil() {
-    return { dust: '#8b84a6', bare: true };
+    return { dust: '#8b84a6', bare: true, step: 'piedra' as const };
+  }
+  protected mood() {
+    return MOOD;
   }
   protected busy() {
     return (

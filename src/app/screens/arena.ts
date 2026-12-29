@@ -4,6 +4,10 @@ import { Color, IcosahedronGeometry, Mesh, MeshBasicMaterial, Sprite, Vector3 } 
 import { Actor, strideOf, turn } from '../art/actor';
 import { Controls, Cue, CUES, PadState, Playable } from '../ui/controls';
 import { bound } from '../art/bound';
+import type { Fx } from '../audio/effects';
+import { battle, heatOf } from '../audio/match';
+import type { Piece } from '../audio/score';
+import { Air, sound } from '../audio/sound';
 import { alarm, glow, shadow } from '../art/dungeon-world';
 import { buildHunter, Poise, poise } from '../art/hunter';
 import { buildRegalia, Regalia } from '../art/monarch';
@@ -216,11 +220,14 @@ export abstract class Arena implements Playable {
     this.game.finishFight(enc, false, 0, this.game.save()!.potions);
   }
   /** What the feet raise, and whether they raise it at each step. */
-  protected abstract soil(): { dust: string; bare: boolean };
+  protected abstract soil(): { dust: string; bare: boolean; step: Fx };
+  /** What is heard here while nothing happens. */
+  protected abstract mood(): { piece: Piece; air: Air };
 
   /* ---------- beginning and end ---------- */
   /** The hunter and everything needed to fight, on a stage that already has a place. */
   protected begin() {
+    sound.soon('combate', 'jefe');
     const save = this.game.save()!;
     this.stage.floor = this.ground.height;
     this.dress();
@@ -372,6 +379,7 @@ export abstract class Arena implements Playable {
     if (!busy) this.hammer();
     if (!busy) brawl.update(dt, this.face);
     this.leash(busy);
+    this.tune(dt);
     if (brawl.pain()) this.dismount();
     this.wane(busy ? 0 : dt);
     this.haunt(dt);
@@ -384,6 +392,21 @@ export abstract class Arena implements Playable {
       m.s.material.dispose();
       return false;
     });
+  }
+  private ear = 0;
+  /** Seconds since the last foe: the music of the fight does not stop at once. */
+  private peace = 99;
+  private tune(dt: number) {
+    this.ear += dt;
+    if (this.ear < 0.3) return;
+    const up = this.fight.rivals.filter((r) => r.awake && r.hp > 0);
+    this.peace = up.length ? 0 : this.peace + this.ear;
+    this.ear = 0;
+    const { piece, air } = this.mood();
+    sound.air(air);
+    if (this.fallen()) sound.score('historia');
+    else if (up.length) sound.score(battle(up), heatOf(up.length, this.hp()));
+    else if (this.peace > 3.2) sound.score(piece);
   }
   /** Ties a figure to the ground with a dark spot below. */
   protected settle(a: Actor, size: number): Mesh {
@@ -504,6 +527,7 @@ export abstract class Arena implements Playable {
   protected unsheathe() {
     this.brawl()!.wake();
     if (this.hero !== this.human || !this.human.away) return;
+    sound.fx('arma');
     poise(this.human, this.grip(), 'guardia');
     this.stage.loop(this.spot3(this.at, 1.1), this.stage.camera.position, '#ffffff', 0.5, 0.18);
     this.glint();
@@ -562,7 +586,9 @@ export abstract class Arena implements Playable {
   private trace(step: boolean) {
     const b = this.body;
     const at = new Vector3(this.at.x, b.y + 0.12, this.at.z);
-    const { dust, bare } = this.soil();
+    const { dust, bare, step: floor } = this.soil();
+    if (step && !b.aloft && b.speed > 0.5)
+      sound.fx(floor, { k: 0.45 + 0.6 * Math.min(1, b.speed / RUN), rate: this.shape() ? 0.7 : 1 });
     if (step && bare && !b.aloft && b.speed > RUN * 0.8) {
       this.steps++;
       if (b.speed > RUN * 1.1 || this.steps % 2) this.puff(at, dust, b.sprinting ? 0.55 : 0.32);
@@ -582,19 +608,23 @@ export abstract class Arena implements Playable {
       const own = !this.mounted() && !this.shape();
       if (this.mounted() && f !== 'aterriza' && f !== 'golpe') continue;
       if (f === 'salta') {
+        sound.fx('salto');
         if (own) this.hero.play('leap');
         ring(4, 0.35);
       } else if (f === 'rueda') {
+        sound.fx('rueda');
         if (own) this.hero.play('roll');
         else this.stage.burst(at, GHOST, 18, 1.2);
         ring(5, 0.45);
       } else if (f === 'atras') {
+        sound.fx('rueda', { rate: 1.3, k: 0.8 });
         if (own) this.hero.play('backstep');
         ring(3, 0.35);
       } else if (f === 'sombra' || f === 'clon') {
         // The fight draws them.
         ring(3, 0.35);
       } else if (f === 'frena') {
+        sound.fx('frena');
         if (own) this.hero.play('skid');
         ring(4, 0.5);
       } else if (f === 'para') {
@@ -603,10 +633,12 @@ export abstract class Arena implements Playable {
       } else if (f === 'gira') {
         ring(3, 0.4);
       } else if (f === 'planea') {
+        sound.fx('planea');
         this.hero.free();
         this.stage.burst(at, this.game.save()!.hero.look.aura, 18, 0.9);
       } else {
         const hard = f === 'golpe';
+        sound.fx(hard ? 'caida' : 'aterriza');
         if (own && this.brawl()!.loose && (hard || b.speed < RUN * 0.6)) this.hero.play('land');
         ring(hard ? 9 : 4, hard ? 0.75 : 0.35);
         if (hard) {
@@ -766,6 +798,8 @@ export abstract class Arena implements Playable {
     this.stage.scene.add(s);
     this.marks.push({ s, t: 0 });
     this.controls.buzz(30);
+    const boss = b.enc.foes.some((f) => f.boss);
+    sound.fx(boss ? 'bramido' : 'rugido', { far: this.gap(b), rate: Math.min(1.3, 2 / a.tall) });
   }
   /** They lose interest and go back. */
   protected tire(key: string, b: Band) {
@@ -858,6 +892,7 @@ export abstract class Arena implements Playable {
     this.unhold();
     this.vitals();
     this.satchel.set(true);
+    sound.fx('abre');
   }
   protected stow() {
     this.satchel.set(false);
@@ -1128,6 +1163,7 @@ export abstract class Arena implements Playable {
     const overflow = this.game.collect(loot, b.enc.pack === undefined ? 5 : b.enc.rank);
     this.renew();
     const h = { loot, overflow };
+    sound.fx('monedas', { late: 0.5 });
     this.later(500, () => {
       this.haul.set(h);
       this.later(loot.items.length ? 5000 : 3200, () => this.haul() === h && this.haul.set(null));
@@ -1198,6 +1234,7 @@ export abstract class Arena implements Playable {
     w.until = Infinity;
     w.taken = 0.01;
     this.controls.buzz(30);
+    sound.fx('captura');
     this.later(640, () => {
       this.caught = false;
       const first = !this.game.save()!.spirits?.length;
@@ -1248,6 +1285,8 @@ export abstract class Arena implements Playable {
     a.play('roar');
     this.say(formName(s), f.element ? ELEMENTS[f.element].color : GHOST, `${total} segundos`);
     this.controls.buzz([30, 30, 70]);
+    sound.fx('forma');
+    sound.fx('rugido', { late: 0.6 });
   }
   /** The hunter again. */
   protected unshape(quiet = false) {
@@ -1264,7 +1303,9 @@ export abstract class Arena implements Playable {
     old.dispose();
     this.renew();
     this.span.set({ left: 0, total: 1, rest: FORM_REST, full: FORM_REST });
-    if (!quiet) this.puffs(GHOST, 1.5);
+    if (quiet) return;
+    this.puffs(GHOST, 1.5);
+    sound.fx('sombra');
   }
   /** One keeps the body and the weapon, and everything else changes. */
   private enthrone(m: Monarch) {
@@ -1290,6 +1331,8 @@ export abstract class Arena implements Playable {
     this.hero.play('guard');
     this.say(m.name, m.color, `${total} segundos`);
     this.controls.buzz([40, 30, 110]);
+    sound.fx('definitiva');
+    sound.fx('legendario', { late: 0.4 });
   }
   /** Down from the throne. */
   private abdicate(quiet = false) {
@@ -1344,6 +1387,7 @@ export abstract class Arena implements Playable {
     this.stage.pillar(at, color, 1.5);
     this.stage.shake = 0.7;
     this.controls.buzz(40);
+    sound.fx('vacio');
     this.later(650, () => {
       this.caught = false;
       o.left--;
@@ -1354,6 +1398,7 @@ export abstract class Arena implements Playable {
         this.renew();
         this.stage.shockwave(at, color, 2.6);
         this.stage.burst(this.spot3(o, 1), color, 50, 2);
+        sound.fx('raro');
         this.say(pets?.kind === 'sombra' ? 'Ahora te sirve' : 'Domado', color, o.s.name);
       } else if (o.left > 0)
         this.say(

@@ -7,6 +7,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { sound } from '../audio/sound';
 import { Vector3 } from 'three';
 import { turn } from '../art/actor';
 import { DungeonWorld, THEMES } from '../art/dungeon-world';
@@ -55,6 +56,9 @@ type Act =
   | { kind: 'fuente' | 'puerta' | 'salir' | 'portal' };
 
 /** Exploring a dungeon: walking, fighting its monsters, chests, the key and the boss. */
+/** What is heard under the ground. */
+const MOOD = { piece: 'mazmorra' as const, air: { cueva: 1, gotas: 0.8, crujidos: 1 } };
+
 @Component({
   selector: 'app-delve',
   imports: [CueKey, DuelBars, DuelPad, Icon, LootList, Satchel],
@@ -328,10 +332,14 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
   protected override won(b: Band) {
     if (!this.map.packs[(b as Group).i].boss) return;
     this.world.setPortal(true);
+    sound.fx('portal', { late: 1 });
     this.later(1600, () => this.say('Jefe derrotado', '#ffd257', 'Abre su cofre'));
   }
   protected soil() {
-    return { dust: '#8b84a6', bare: true };
+    return { dust: '#8b84a6', bare: true, step: 'piedra' as const };
+  }
+  protected mood() {
+    return MOOD;
   }
   protected busy() {
     return (
@@ -544,6 +552,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
         this.hero.play('open');
         this.later(430, () => {
           this.world.setChest(a.i, true);
+          sound.fx('cofre');
           const at = new Vector3(c.x, 0.6, c.z);
           s.burst(at, '#ffd257', 34, 1.4);
           s.pillar(at, '#ffd257', 0.8);
@@ -562,6 +571,8 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
         break;
       case 'fuente':
         this.game.drinkSpring();
+        sound.fx('salpica');
+        sound.fx('cura', { late: 0.2 });
         this.world.setSpring(false);
         s.pillar(this.hero.root.position, '#7dffb8', 1.1);
         this.say('Vida al máximo', '#4fe08f');
@@ -574,6 +585,8 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
         }
         this.game.explore({ door: true });
         this.world.setDoor(true);
+        sound.fx('seismo', { rate: 0.8 });
+        sound.fx('puerta', { rate: 0.6 });
         s.shake = 1;
         s.shockwave(
           new Vector3(this.map.door.x, 0, this.map.door.z),
@@ -610,6 +623,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
       this.later(k * 620 + 330, () => {
         this.stage.burst(at, color, 14, 0.8);
         debris(this.stage, at, '#aab2c8', 7, 0.7, 0.05);
+        sound.fx('picazo');
       });
     }
     this.later(1720, () => {
@@ -618,6 +632,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
       const got = this.game.mine(i);
       if (!got) return;
       this.world.setVein(i, false);
+      sound.fx('recoge');
       debris(this.stage, at, color, 16, 1, 0.07);
       this.game.notify(
         (Object.entries(got) as [MatId, number][])
