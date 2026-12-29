@@ -46,7 +46,9 @@ export type Spell =
   | 'pierce'
   | 'wind'
   | 'souls'
-  | 'breath';
+  | 'breath'
+  | 'fists'
+  | 'palm';
 
 const BY_NAME: Record<string, Spell> = {
   'Tajo sísmico': 'quake',
@@ -125,6 +127,10 @@ const BY_NAME: Record<string, Spell> = {
   'Caída del sol': 'meteor',
   'Cláusula de fuego': 'meteor',
   'Fin del contrato': 'void',
+  // Those of the bare hands.
+  'Mil puños': 'fists',
+  'Palma del dragón': 'palm',
+  'Puño que parte la tierra': 'quake',
   // Those of the monarchs.
   Levantaos: 'souls',
   'Era glacial': 'ice',
@@ -574,6 +580,8 @@ export const POSE: Record<Spell, (anim: Skill['anim'], hits: number) => Anim> = 
   wind: () => 'shoot',
   souls: (anim) => (anim === 'slash' ? 'spin' : anim),
   breath: () => 'cast',
+  fists: () => 'spin',
+  palm: () => 'thrust',
 };
 
 export interface Cast {
@@ -661,6 +669,32 @@ function shape(s: Stage, c: Cast): (i: number) => void {
         for (let n = 0; n < 4; n++) s.gash(off(0.5), color, 5 * w, n * 0.79 + rand(0.3), 0.45);
         s.burst(foe, color, 26, 1.8);
         s.shake = Math.max(s.shake, 0.8);
+      };
+    // Every fist opens the air: rings that stand before the foe, and a last one that goes through.
+    case 'fists':
+      return (i) => {
+        const at = last(i) ? foe : off(1);
+        s.loop(at, me, color, (last(i) ? 2.6 : 0.85) * w, last(i) ? 0.42 : 0.2);
+        s.strew(at, color, last(i) ? 16 : 4, last(i) ? 1.7 : 0.9, 1, 0.6);
+        if (!last(i)) return void (s.shake = Math.max(s.shake, 0.22));
+        s.loop(foe, me, '#ffffff', 1.5 * w, 0.3);
+        s.dust(base, '#b9a58f', 1.2 * w, 6);
+        s.shake = Math.max(s.shake, 0.85);
+      };
+    // The breath goes through and comes out behind: three rings, one after the other.
+    case 'palm':
+      swirl(s, me, color, 0.8, { n: 3, life: 0.4 });
+      return () => {
+        const out = foe.clone().sub(me).setY(0).normalize();
+        for (let n = 0; n < 3; n++)
+          setTimeout(() => {
+            const at = foe.clone().addScaledVector(out, n * 0.9);
+            s.loop(at, me, n % 2 ? '#ffffff' : color, (1.5 + n * 0.9) * w, 0.45);
+            s.strew(at, color, 9, 1.4, 1.1, 0.8);
+          }, n * 70);
+        s.burst(foe, color, 26, 2);
+        s.dust(base, '#b9a58f', 1.4 * w, 7);
+        s.shake = Math.max(s.shake, 0.9);
       };
     case 'cut':
       return (i) => {

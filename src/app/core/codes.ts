@@ -1,5 +1,6 @@
 import { MAP, TOWNS, UNIQUES } from './realm';
 import { itemName, MONSTERS, RANKS, SLOTS } from './data';
+import { LEGENDS, SECRET } from './legends';
 import { itemKey, PAGES } from './lore';
 import { CountId, Item, Save, Slot, StatId } from './models';
 import { FEATS, modernize, STORY, weekId } from './quests';
@@ -12,6 +13,12 @@ import { SELF, shadowKey } from './specs';
 
 /** Words typed in the options, in lower case, and what each one does to the save. */
 export const CODES: Record<string, { text: string; apply: (s: Save) => Save }> = {
+  // The letters of the seven steles.
+  [SECRET.toLowerCase()]: {
+    text: 'El eclipse ha empezado. Ella ya sabe tu nombre.',
+    apply: (s) =>
+      s.finds?.includes('eclipse') ? s : { ...s, finds: [...(s.finds ?? []), 'eclipse'] },
+  },
   desarrollador: { text: 'Modo desarrollador: todo desbloqueado', apply: unlockAll },
 };
 
@@ -138,6 +145,7 @@ function unlockAll(s: Save): Save {
     tower: { week: weekId(), top: 0, paid: [], ...s.tower, best: Math.max(s.tower?.best ?? 0, 60) },
     // The choice of the throne is left to the player.
     monarch: { xp: 0, paths: {}, ...s.monarch, level: Math.max(s.monarch?.level ?? 0, 30) },
+    seven: { won: LEGENDS.map((_, i) => i), boon: s.seven?.boon },
     home: s.home ?? { stands: [null, null, null, null], store: [] },
     story: STORY.flatMap((c) => c.quests.map((q) => q.id)),
     feats: Object.fromEntries(FEATS.map((f) => [f.id, 3])),

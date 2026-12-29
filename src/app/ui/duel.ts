@@ -288,6 +288,25 @@ export class DuelBars {
         ><app-cue k="lock" />
       </button>
     }
+    @if (a.boon(); as g) {
+      @let rest = a.duel()?.boonCd ?? 0;
+      <button
+        class="orb boon"
+        [class.ready]="!rest"
+        [style.--c]="g.color"
+        [disabled]="rest > 0"
+        (pointerdown)="a.grace()"
+        [attr.aria-label]="g.name"
+      >
+        <span class="gem" [style.--k]="1 - rest / g.rest">
+          <app-icon [name]="g.icon" [size]="26" />
+          @if (rest > 0) {
+            <b class="cost num">{{ secs(rest) }}</b>
+          }
+        </span>
+        <app-cue k="boon" />
+      </button>
+    }
     @if (a.gift(); as s) {
       @let t = a.span();
       @let on = !!a.shape() || !!a.reign();

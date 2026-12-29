@@ -26,6 +26,8 @@ import { buildMonster } from '../art/monsters';
 import { chartOf, label, RealmWorld, SYMBOLS } from '../art/realm-world';
 import { debris, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
+import { aura } from '../art/aura';
+import { buildStele } from '../art/stele';
 import { buildTool, buildWings, Tool, Wings } from '../art/tools';
 import { RAID_LEVEL, RANK_COLORS, RANKS } from '../core/data';
 import {
@@ -43,7 +45,8 @@ import { Estate } from '../art/build';
 import { Body, RUN, SPRINT, WALK } from '../core/motion';
 import { canEnter, CAVES, DUNGEONS } from '../core/dungeon';
 import { canMake, felled, gathered, MAT_IDS, MATS } from '../core/craft';
-import { Loot, MatId, Rank } from '../core/models';
+import { away, FROM, LAST, legendFight, LEGENDS, markOf, ready, whoComes } from '../core/legends';
+import { Encounter, Loot, MatId, Rank } from '../core/models';
 import { mountOf } from '../core/mounts';
 import { hourAt, isNight, WEATHER, weatherAt } from '../core/sky';
 import {
@@ -95,6 +98,7 @@ import {
   roamers,
   Site,
   siteKey,
+  steles,
   SIZES,
   sites,
   Source,
@@ -162,6 +166,7 @@ type Act =
   | { kind: 'tienda'; house: House; town: number }
   | { kind: 'hablar'; who: Person }
   | { kind: 'cristal' }
+  | { kind: 'estela'; i: number }
   | { kind: 'obra'; piece: Piece; i: number };
 
 const ZOOM = 'realrpg.zoom';
@@ -308,6 +313,17 @@ const CHART = 1024;
         }
       </div>
 
+      @if (omen(); as o) {
+        <div class="omen" role="alert" [style.--c]="o.color">
+          <i aria-hidden="true"></i>
+          <p class="fore">{{ o.over }}</p>
+          <h2 class="impact">{{ o.title }}</h2>
+          <p class="more">{{ o.more }}</p>
+          @if (o.voice) {
+            <p class="voice">«{{ o.voice }}»</p>
+          }
+        </div>
+      }
       @if (banner(); as b) {
         <div class="banner" [style.--c]="b.color">
           <p class="impact">{{ b.text }}</p>
@@ -407,13 +423,22 @@ const CHART = 1024;
         <div class="over">
           <div class="win stack" role="dialog" aria-label="Has caído">
             <h1>Has caído</h1>
+            @if (curse(); as c) {
+              <p class="curse" [style.--c]="c.color">
+                <b>La marca de {{ c.name }}</b> Durante 45 minutos ninguno de los Siete se cruzará
+                contigo. Mientras la llevas, los monstruos de tu nivel o menos no se atreven a
+                atacarte.
+              </p>
+            }
             <p>
               Pierdes un 5% de tu oro y despiertas, ya curado, en la ciudad más cercana que conoces.
             </p>
-            <p class="dim">
-              Lo rojo del suelo es donde va a caer el golpe. Sal de ahí o rueda justo antes: evitas
-              el daño y tu siguiente ataque es crítico.
-            </p>
+            @if (!curse()) {
+              <p class="dim">
+                Lo rojo del suelo es donde va a caer el golpe. Sal de ahí o rueda justo antes:
+                evitas el daño y tu siguiente ataque es crítico.
+              </p>
+            }
             <button class="btn block" (click)="awaken()">Despertar</button>
           </div>
         </div>
@@ -473,6 +498,11 @@ const CHART = 1024;
                   Tienes otra mazmorra a medias. Si entras aquí, la pierdes.
                 </p>
               }
+              <p>
+                Suelta equipo de rango <b [style.color]="colors[g.rank]">{{ ranks[g.rank] }}</b>{{
+                  g.rank < 5 ? '. Dicen que alguna vez, casi nunca, aparece algo de rango S.' : '.'
+                }}
+              </p>
               <p class="dim small">
                 {{
                   cave(g)
@@ -827,6 +857,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (this.building()) return this.settleDown();
     this.show('equipo');
   }
+  override awaken() {
+    super.awaken();
+    this.later(400, () => this.curse.set(null));
+  }
   protected override extra(c: Cue) {
     if (c === 'mount') this.saddle();
     if (c === 'map') this.unfold();
@@ -843,6 +877,18 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
   protected override won(b: Band) {
     (b as Beast).tag?.removeFromParent();
+    const { legend } = (b as Beast).g;
+    if (legend === undefined) return;
+    this.event = null;
+    const { name, color, boon } = LEGENDS[legend];
+    this.later(1400, () =>
+      this.announce({
+        over: 'Ha caído',
+        title: name,
+        more: `Su poder es tuyo: ${boon.name}`,
+        color,
+      }),
+    );
   }
   protected soil() {
     const { x, z } = this.at;
@@ -915,9 +961,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.clash(dt, busy);
     this.slow += dt;
     if (this.slow > 0.8) {
+      this.omens(this.slow, busy);
       this.slow = 0;
       this.survey();
     }
+    this.haunted(dt);
     // One heavy thing per frame: a town, a monster or a person.
     const made = this.frames > 4 && this.raise();
     for (const b of this.beasts.values()) this.think(b, dt, busy);
@@ -1261,7 +1309,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           a.root.visible = false;
           a.rise();
           // Made to look like the player as dressed that time.
-          if (b.g.unique === SELF) return a.dispose();
+          if (b.g.unique === SELF || b.g.legend !== undefined) return a.dispose();
           const id = b.g.monster + (this.lord(b.g) ? '*' : '');
           const kept = this.spare.get(id) ?? [];
           if (kept.length < 2) this.spare.set(id, [...kept, a]);
@@ -1288,6 +1336,30 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       down.forEach((k) => GONE.add(k));
       this.world.replant();
     }
+    steles().forEach((s, i) => {
+      const own = this.stones.get(i);
+      if (this.gap(s) > 74) {
+        if (own) {
+          own.rig.dispose();
+          own.halo.removeFromParent();
+          this.stones.delete(i);
+        }
+        return;
+      }
+      if (own || this.gap(s) > 64) return;
+      const { color } = LEGENDS[i];
+      const rig = buildStele(color);
+      const y = heightAt(s.x, s.z) - 0.05;
+      rig.root.position.set(s.x, y, s.z);
+      rig.root.rotation.y = s.face;
+      casts(rig.root, rig.skin.ink);
+      const halo = glow(color, 3.4);
+      halo.position.set(s.x, y + 0.14, s.z);
+      this.stage.scene.add(rig.root, halo);
+      rig.skin.outdoors(this.world.haze);
+      rig.skin.u.uFade.value = 0;
+      this.stones.set(i, { rig, halo });
+    });
     this.near = sources(this.at, 58, now).filter((s) => !this.used(s.key));
     this.world.setLitter(
       this.near,
@@ -1439,7 +1511,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const unique = need.g.unique !== undefined;
     const lord = this.lord(need.g);
     const mirror = need.g.unique === SELF;
-    const pool = mirror ? undefined : this.spare.get(need.g.monster + (lord ? '*' : ''));
+    const seven = need.g.legend;
+    const pool =
+      mirror || seven !== undefined
+        ? undefined
+        : this.spare.get(need.g.monster + (lord ? '*' : ''));
     const old = pool?.pop();
     const a =
       old ?? patiently(() => (mirror ? this.reflection() : buildMonster(need.g.monster, lord)));
@@ -1461,6 +1537,14 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         need.enc,
         need.actors.map((_, k) => this.beside(need, k)),
       );
+    if (seven !== undefined) {
+      const { size, color } = LEGENDS[seven];
+      a.root.scale.setScalar(a.size * size);
+      const { u } = a.rig.skin;
+      u.uRimA.value.set(color);
+      u.uHue.value.set(color);
+      u.uTinge.value = 0.3;
+    }
     if (unique && !need.tag) {
       need.tag = label(UNIQUES[need.g.unique!].name, '#ff8094', 1.25);
       this.stage.scene.add(need.tag);
@@ -1480,13 +1564,18 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
   /** Built as the lord of its kind. */
   private lord(g: Roamer) {
-    return g.unique !== undefined || !!g.chief;
+    return g.unique !== undefined || g.legend !== undefined || !!g.chief;
   }
   private think(b: Beast, dt: number, busy: boolean) {
     const far = this.gap(b);
-    const unique = b.g.unique !== undefined;
-    const sight = unique ? 12 : 7.5;
+    const seven = b.g.legend !== undefined;
+    const unique = b.g.unique !== undefined || seven;
+    // The mark of one of the Seven frightens whatever is weaker than its bearer.
+    const shy = this.marked && !unique && (b.enc.foes[0]?.level ?? 99) <= this.level();
+    const sight = seven ? 40 : unique ? 12 : shy ? 0 : 7.5;
     b.daze -= dt;
+    // Nobody else dares to come in while one of them is here.
+    if (this.event && !seven) b.daze = Math.max(b.daze, 1.5);
     let speed = 0;
     if (!busy && b.foes.length && !b.gone) {
       // Those that have been hit join the fight, wherever they were.
@@ -1496,7 +1585,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const safe = townAt(this.at.x, this.at.z, 3) >= 0;
       if (b.state !== 'caza' && b.daze <= 0 && far < sight && home < 10 && !safe) {
         this.rouse(b.g.key, b);
-      } else if (b.state === 'caza' && (home > 30 || far > 24 || safe)) {
+      } else if (seven && (far > 46 || safe)) {
+        return this.fade(b);
+      } else if (b.state === 'caza' && !seven && (home > 30 || far > 24 || safe)) {
         this.tire(b.g.key, b);
         b.daze = 2.5;
       }
@@ -1549,6 +1640,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
   protected override shout(b: Beast) {
     super.shout(b);
+    if (b.g.legend !== undefined) return void (this.stage.shake = 1.2);
     if (b.g.unique !== undefined) {
       const { name, huge } = UNIQUES[b.g.unique];
       this.say(
@@ -1558,6 +1650,157 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       );
       this.stage.shake = 0.9;
     }
+  }
+
+  /* ---------- the Seven ---------- */
+  /** The great words that cross the screen when one of them is about. */
+  protected readonly omen = signal<{
+    over: string;
+    title: string;
+    more: string;
+    color: string;
+    voice?: string;
+  } | null>(null);
+  /** The one that is here now. */
+  private event: { key: string; i: number; t: number } | null = null;
+  private readonly stones = new Map<number, { rig: Rig; halo: Mesh }>();
+  /** Seconds walking about since the last time that they could have come. */
+  private stroll = 0;
+  private marked = false;
+  /** What is said to whoever has just fallen before one of them. */
+  protected readonly curse = signal<{ name: string; color: string } | null>(null);
+  private announce(o: {
+    over: string;
+    title: string;
+    more: string;
+    color: string;
+    voice?: string;
+  }) {
+    this.omen.set(o);
+    this.later(4600, () => this.omen() === o && this.omen.set(null));
+  }
+  /** Now and then, when least expected, one of them comes. */
+  private omens(dt: number, busy: boolean) {
+    const now = Date.now();
+    const save = this.game.save()!;
+    this.marked = markOf(save, now) !== null;
+    if (this.event && !this.beasts.has(this.event.key)) this.event = null;
+    if (busy || this.event || this.fight.active || this.shape() || this.building()) return;
+    if (townAt(this.at.x, this.at.z, 24) >= 0 || this.body.aloft) return;
+    this.stroll += dt;
+    if (this.stroll < 100 || Math.random() > dt / 360) return;
+    const i = whoComes(save, now, isNight(now), new Rng(randomSeed()));
+    this.stroll = 0;
+    if (i !== null) this.summon(i);
+  }
+  /** One of the Seven, before the hunter. */
+  private summon(i: number) {
+    const spot = [0, 0.5, -0.5, 1.1, -1.1, 1.8, -1.8, 3.1]
+      .flatMap((a) => [13, 10].map((d) => [this.yaw + Math.PI + a, d]))
+      .map(([a, d]) => ({ x: this.at.x + Math.sin(a) * d, z: this.at.z + Math.cos(a) * d }))
+      .find((p) => {
+        const free = wander(p, 0.01, 0, 1.4);
+        return Math.hypot(free.x - p.x, free.z - p.z) < 0.3 && townAt(p.x, p.z, 6) < 0;
+      });
+    if (!spot) return false;
+    const { name, title, voice, color, monster } = LEGENDS[i];
+    const key = 'lg:' + i;
+    const until = Date.now() + 60_000;
+    const g: Roamer = { ...spot, key, until: until + 9e8, monster, count: 1, rank: 5, legend: i };
+    this.dismount();
+    this.beasts.set(key, {
+      g,
+      actors: [],
+      ...spot,
+      face: Math.atan2(this.at.x - spot.x, this.at.z - spot.z),
+      state: 'calma',
+      goal: { ...spot },
+      wait: 99,
+      daze: 4.2,
+      enc: legendFight(i, this.level(), randomSeed(), key, until),
+      foes: [],
+      gone: 0,
+    });
+    this.event = { key, i, t: 0 };
+    this.controls.buzz([80, 60, 80, 60, 200]);
+    this.stage.shake = 1;
+    this.announce({ over: 'Evento legendario', title: name, more: title, color, voice });
+    const at = new Vector3(spot.x, heightAt(spot.x, spot.z), spot.z);
+    for (let n = 0; n < 4; n++)
+      this.later(300 + n * 620, () => {
+        this.stage.pillar(at, color, 1.6 + n * 0.7);
+        this.stage.shockwave(at, color, 1.4 + n * 0.6);
+        this.stage.shake = Math.max(this.stage.shake, 0.5 + n * 0.2);
+      });
+    return true;
+  }
+  /** The air around while one of them is here, and the light of the steles. */
+  private haunted(dt: number) {
+    const e = this.event;
+    this.world.omen(e ? LEGENDS[e.i].color : null);
+    for (const [i, s] of this.stones) {
+      const { u } = s.rig.skin;
+      u.uFade.value = Math.min(1, u.uFade.value + dt * 1.4);
+      const t = performance.now() / 1000 + i;
+      s.rig.bones['orb'].rotation.y = t * 0.8;
+      s.rig.bones['orb'].position.y = 2.75 + Math.sin(t * 1.3) * 0.09;
+      s.halo.scale.setScalar(u.uFade.value * (0.85 + Math.sin(t * 1.7) * 0.12));
+    }
+    if (!e) return;
+    const b = this.beasts.get(e.key);
+    if (!b?.actors.length || b.gone) return;
+    e.t -= dt;
+    if (e.t > 0) return;
+    e.t = 0.55;
+    const { color, size } = LEGENDS[e.i];
+    aura(this.stage, b.actors[0].root.position, color, size * 0.95, 0.8);
+  }
+  /** It loses interest: it will not be back for some time. */
+  private fade(b: Beast) {
+    const { color, name } = LEGENDS[b.g.legend!];
+    this.fight.remove(b.g.key);
+    const here = !!this.event;
+    b.actors.forEach((a) => {
+      this.stage.burst(a.root.position.clone().setY(a.root.position.y + 1), color, 40, 2);
+      a.dispose();
+    });
+    this.beasts.delete(b.g.key);
+    this.event = null;
+    // After a defeat it is only going back to wherever it sleeps.
+    if (!here) return;
+    this.game.lostLegend();
+    this.say(`${name} se desvanece`, color, 'Te ha perdido el rastro');
+  }
+  /** Reads it the first time; from then on, whoever is written there can be called. */
+  private stele(i: number) {
+    const l = LEGENDS[i];
+    if (this.game.found('e' + i)) {
+      this.stage.pillar(this.spot3(steles()[i], 0), l.color, 2);
+      return this.note.set({
+        title: l.name,
+        text: `«${l.verse}» ${l.tell}`,
+        more: `Al pie hay una letra grabada: ${l.letter}. Vuelve a tocar la estela para desafiarle.`,
+      });
+    }
+    const save = this.game.save()!;
+    const wait = Math.ceil(away(save, Date.now()) / 60_000);
+    if (this.level() < FROM)
+      return this.say('La piedra calla', l.color, `Vuelve con nivel ${FROM}`);
+    if (i === LAST && !ready(save))
+      return this.say('Falta algo', l.color, 'Vence a los otros seis, o di la palabra');
+    if (wait)
+      return this.say(
+        this.marked ? 'Llevas su marca' : 'La piedra está fría',
+        l.color,
+        `Ninguno de los Siete acudirá en ${wait} min`,
+      );
+    if (!this.summon(i)) this.say('Aquí no cabe', l.color, 'Busca un claro');
+  }
+  protected override lose(enc: Encounter) {
+    super.lose(enc);
+    if (enc.legend === undefined) return;
+    this.curse.set(LEGENDS[enc.legend]);
+    this.event = null;
   }
 
   /** What is within reach, and what this place is called. */
@@ -1611,13 +1854,15 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
                       ? a.prop.key
                       : a.kind === 'pagina'
                         ? a.page
-                        : 'site' in a
-                          ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
-                          : a.kind === 'obra'
-                            ? a.i + a.piece.k
-                            : a.kind === 'tienda'
-                              ? a.house.x
-                              : '');
+                        : a.kind === 'estela'
+                          ? a.i + '' + this.finds().has('e' + a.i)
+                          : 'site' in a
+                            ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
+                            : a.kind === 'obra'
+                              ? a.i + a.piece.k
+                              : a.kind === 'tienda'
+                                ? a.house.x
+                                : '');
     if (id(this.act()) !== id(act)) this.act.set(act);
 
     const region = regionAt(this.at.x, this.at.z);
@@ -1696,6 +1941,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (who) return { kind: 'hablar', who };
     const page = pages().findIndex((p, i) => by(p, 1.7) && !this.finds().has('n' + i));
     if (page >= 0) return { kind: 'pagina', page };
+    const stele = steles().findIndex((s) => by(s, 2.4));
+    if (stele >= 0) return { kind: 'estela', i: stele };
     const site = sites().find((s) => by(s, 8));
     if (site) {
       const key = siteKey(site);
@@ -1807,6 +2054,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           : { icon: 'rock', label: 'Picar' };
       case 'pagina':
         return { icon: 'scroll', label: 'Leer' };
+      case 'estela':
+        return this.finds().has('e' + a.i)
+          ? { icon: 'crown', label: 'Desafiar' }
+          : { icon: 'book', label: 'Leer' };
       case 'tablilla':
         return { icon: 'book', label: 'Leer' };
       case 'mirador':
@@ -1835,6 +2086,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         break;
       case 'pagina':
         this.read(a.page);
+        break;
+      case 'estela':
+        this.stele(a.i);
         break;
       case 'tablilla':
         this.note.set({
@@ -2561,6 +2815,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       (a) => a?.dispose(),
     );
     this.chests.forEach((c) => c.rig.dispose());
+    this.stones.forEach((s) => s.rig.dispose());
     this.wings?.dispose();
     this.estate?.dispose();
     this.world?.dispose();

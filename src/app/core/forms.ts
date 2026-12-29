@@ -392,7 +392,7 @@ export const formTime = (save: Pick<Save, 'skills'>, s: Pick<Spirit, 'n'>) =>
 /** The spirit a group leaves behind, if it would add anything. Lords always leave theirs. */
 export function spiritOf(save: Save, enc: Encounter, luck: number): Omit<Spirit, 'n'> | null {
   const foe = enc.foes[enc.foes.length - 1];
-  if (!foe?.monster || enc.unique === SELF) return null;
+  if (!foe?.monster || enc.unique === SELF || enc.legend !== undefined) return null;
   const key = shadowKey(foe.monster, foe.boss, enc.unique);
   const own = save.spirits?.find((s) => s.key === key);
   if (own && own.n >= MAX_BOND && own.rank >= enc.rank) return null;

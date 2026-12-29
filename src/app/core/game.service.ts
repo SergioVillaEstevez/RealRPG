@@ -1,3 +1,4 @@
+import { boonOf, LOST, MARK, REST, sevenOf } from './legends';
 import { computed, effect, Injectable, signal } from '@angular/core';
 import { CLASSES, itemName, START } from './data';
 import {
@@ -412,7 +413,8 @@ export class GameService {
   }
 
   /** Adds loot and returns whatever was turned into essence because the bag was full. */
-  collect(loot: Loot): number {
+  /** `own` is the rank of the dungeon it comes from: a piece of the highest from any other is news. */
+  collect(loot: Loot, own: Rank = 5): number {
     let overflow = 0;
     const before = this.save()?.level ?? 1;
     const crown = this.save()?.monarch?.level ?? 0;
@@ -445,6 +447,12 @@ export class GameService {
     });
     const after = this.save()?.level ?? 1;
     if (after > before) this.levelUp.set(after);
+    const jewel = own < 5 && loot.items.find((i) => i.rank === 5);
+    if (jewel)
+      this.news.update((n) => [
+        ...n,
+        { over: 'Un botín entre mil: rango S', title: jewel.name, icon: 'gem', color: '#ff4f6d' },
+      ]);
     const m = this.save()?.monarch;
     if (m && m.level > crown) this.notify(`Monarca de nivel ${m.level}`, this.monarch()?.color);
     return overflow;
@@ -513,8 +521,34 @@ export class GameService {
         if (mount) this.tame(mount);
       }
     }
+    if (enc.legend !== undefined) this.afterLegend(enc.legend, win);
     // Falling in the virtual world means waking up in the last town, rested.
     if (enc.world && !win) this.wake();
+  }
+
+  /* ---------- the Seven ---------- */
+  /** The power won from one of them that is at hand. */
+  readonly boon = computed(() => {
+    const s = this.save();
+    return s ? boonOf(s) : null;
+  });
+  choose(boon: number) {
+    this.patch((s) => (sevenOf(s).won.includes(boon) ? { seven: { ...sevenOf(s), boon } } : {}));
+  }
+  private afterLegend(i: number, win: boolean) {
+    const now = Date.now();
+    this.patch((s) => {
+      const old = sevenOf(s);
+      if (!win) return { seven: { ...old, next: now + MARK, mark: { by: i, until: now + MARK } } };
+      const won = old.won.includes(i) ? old.won : [...old.won, i];
+      return { seven: { won, boon: old.won.includes(i) ? old.boon : i, next: now + REST } };
+    });
+  }
+  /** It went away, or was left behind. */
+  lostLegend() {
+    this.patch((s) => ({
+      seven: { ...sevenOf(s), next: Math.max(sevenOf(s).next ?? 0, Date.now() + LOST) },
+    }));
   }
 
   /* ---------- virtual world ---------- */
@@ -898,7 +932,7 @@ export class GameService {
       key: run.key || map.chests[i].kind === 'llave',
     });
     this.openedChest();
-    return { loot, overflow: this.collect(loot) };
+    return { loot, overflow: this.collect(loot, run.rank) };
   }
   /** Breaks a vein of the cave and gives what was in it. */
   mine(i: number): Partial<Record<MatId, number>> | null {
@@ -1108,7 +1142,7 @@ export class GameService {
   /** Takes out the best weapon of a role. */
   wield(cls: ClassId): boolean {
     const item = this.arms()[cls];
-    if (!item || cls === this.save()?.hero.cls) return false;
+    if (!item || item.id === this.save()?.equip.arma?.id) return false;
     this.equip(item);
     return true;
   }

@@ -1,5 +1,11 @@
 import { CLASSES } from './data';
-import { ClassId } from './models';
+import type { Skill } from './data';
+import { ClassId, Item } from './models';
+
+/** What one fights with: the weapon of a role, or nothing but the hands. */
+export type Hold = ClassId | 'punos';
+export const holdOf = (s: { hero: { cls: ClassId }; equip: { arma?: Item } }): Hold =>
+  s.equip.arma ? s.hero.cls : 'punos';
 
 /** How one gets out of the way of a blow: it comes with the weapon. */
 export type Evasion = 'rueda' | 'sombra' | 'clon' | 'parada' | 'destello';
@@ -60,7 +66,7 @@ export const EVASIONS: Record<
   },
 };
 
-export const STYLES: Record<ClassId, Style> = {
+export const STYLES: Record<Hold, Style> = {
   guerrero: {
     icon: 'sword',
     arm: 'Espada',
@@ -137,33 +143,89 @@ export const STYLES: Record<ClassId, Style> = {
     ],
     dodge: 'destello',
   },
+  punos: {
+    icon: 'fist',
+    arm: 'Puños',
+    text: 'Puñetazos, codos, rodillas y patadas. Cinco golpes por cadena, y el gancho aturde.',
+    color: '#ff9d4a',
+    steps: [
+      { cd: 0.25, mult: 0.44, reach: 2, half: 0.8, at: 0.09 },
+      { cd: 0.27, mult: 0.52, reach: 2, half: 0.8, at: 0.1 },
+      { cd: 0.33, mult: 0.66, reach: 2, half: 1, at: 0.12 },
+      { cd: 0.42, mult: 0.86, reach: 2, half: 0.9, stun: 0.4, at: 0.15 },
+      { cd: 0.66, mult: 1.5, reach: 2.4, half: 1.5, at: 0.24 },
+    ],
+    dodge: 'rueda',
+  },
 };
+/** What the hands know without any weapon: nobody has to teach it. */
+const FISTS: Skill[] = [
+  {
+    name: 'Mil puños',
+    text: 'Ocho golpes en un suspiro, y el último lleva los otros siete dentro.',
+    mult: 3,
+    hits: 8,
+    cd: 9,
+    mana: 26,
+    level: 1,
+    color: '#ff9d4a',
+    anim: 'slash',
+  },
+  {
+    name: 'Palma del dragón',
+    text: 'La mano abierta contra el pecho. Lo que atraviesa ya no es la mano. Aturde.',
+    mult: 2.4,
+    hits: 1,
+    cd: 11,
+    mana: 32,
+    level: 1,
+    stun: 1.2,
+    color: '#ffd76b',
+    anim: 'slash',
+  },
+  {
+    name: 'Puño que parte la tierra',
+    text: 'Salta, cae con el puño por delante, y el suelo se rinde antes que el enemigo.',
+    mult: 7.2,
+    hits: 1,
+    cd: 0,
+    mana: 0,
+    level: 1,
+    stun: 1.2,
+    color: '#ff7a3c',
+    anim: 'slash',
+  },
+];
+export const FIST_SKILLS: [Skill, Skill] = [FISTS[0], FISTS[1]];
+export const FIST_ULTIMATE = FISTS[2];
 /**
  * Out in the world weapons weigh: every blow takes this many times longer, and hits as much harder
  * and a little more, so that fights with a lord do not drag on.
  */
-export const TEMPO: Record<ClassId, number> = {
+export const TEMPO: Record<Hold, number> = {
   guerrero: 1.2,
   asesino: 1,
   tanque: 1.14,
   mago: 1.05,
   arquero: 1.05,
   sanador: 1.05,
+  punos: 1.08,
 };
 /** Breath that a blow takes from a hundred. */
-const EFFORT: Record<ClassId, number> = {
+const EFFORT: Record<Hold, number> = {
   guerrero: 15,
   asesino: 7,
   tanque: 11,
   mago: 9,
   arquero: 9,
   sanador: 8,
+  punos: 6,
 };
 /** The last of a chain, or one that has been charged, takes more. */
-export const effortOf = (cls: ClassId, great: boolean) => EFFORT[cls] * (great ? 1.6 : 1);
-const slowed = new Map<ClassId, Step[]>();
+export const effortOf = (cls: Hold, great: boolean) => EFFORT[cls] * (great ? 1.6 : 1);
+const slowed = new Map<Hold, Step[]>();
 /** The chain of a weapon as it is in the world. */
-export function weighty(cls: ClassId): Step[] {
+export function weighty(cls: Hold): Step[] {
   let l = slowed.get(cls);
   if (!l) {
     const k = TEMPO[cls];

@@ -127,13 +127,24 @@ export class Sky {
       if (grey) c.lerp(new Color(grey), heavy * more);
       return c;
     };
-    u['top'].value.lerp(mist(l.sky, 0.55).lerp(new Color('#050a1c'), night * 0.93), k);
-    u['puff'].value.lerp(mist(l.cloud, 0.5).lerp(new Color('#27324f'), night * 0.88), k);
+    this.doom += ((this.dread ? 1 : 0) - this.doom) * k;
+    // The sky goes dark and only the edge of the clouds keeps the colour.
+    const ill = (c: Color, how: number, deep: number) =>
+      this.dread ? c.lerp(this.dread.clone().multiplyScalar(deep), how) : c;
+    u['top'].value.lerp(
+      ill(mist(l.sky, 0.55).lerp(new Color('#050a1c'), night * 0.93), 0.9, 0.07),
+      k,
+    );
+    u['puff'].value.lerp(
+      ill(mist(l.cloud, 0.5).lerp(new Color('#27324f'), night * 0.88), 0.85, 0.5),
+      k,
+    );
     const low = mist(l.haze, 0.7).lerp(new Color('#f0a074'), dusk * 0.45);
-    this.haze.lerp(low.lerp(new Color('#1b2747'), night * 0.9), k);
+    this.haze.lerp(ill(low.lerp(new Color('#1b2747'), night * 0.9), 0.75, 0.26), k);
     const tone = new Color(1, 1, 1).lerp(new Color(1.02, 0.8, 0.64), dusk * 0.8);
     tone.lerp(new Color(0.3, 0.39, 0.6), night);
     if (grey) tone.multiplyScalar(1 - heavy * (1 - night) * 0.16);
+    tone.multiplyScalar(1 - this.doom * 0.34);
     TONE.value.lerp(tone, k);
     const thick = this.thick * (1 + heavy * (THICK[kind] ?? 0));
     AIR.value += (thick - AIR.value) * k;
@@ -143,6 +154,9 @@ export class Sky {
     this.fall.update(dt, kind, heavy);
     this.dome.position.copy(this.stage.camera.position);
   }
+  /** Colour that the sky takes while something that should not exist is near. */
+  dread: Color | null = null;
+  private doom = 0;
   /** Sets the light at once in the next frame. */
   fresh = true;
   /** Colour overhead, for the water to mirror. */
@@ -267,6 +281,11 @@ export class RealmWorld {
   /** Colour of the distance. */
   get haze() {
     return this.sky.haze;
+  }
+  /** The sky closes, of that colour, or opens again. */
+  omen(color: string | null) {
+    if (!color === !this.sky.dread) return;
+    this.sky.dread = color ? new Color(color) : null;
   }
   private readonly tents = camps().map((c) => ({ c, rig: undefined as Rig | undefined }));
   private readonly spots = sites().map((s) => ({ s, rig: undefined as Rig | undefined }));

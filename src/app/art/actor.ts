@@ -46,6 +46,8 @@ export interface Clip {
   hold?: number;
   /** Head over heels: one even turn through all its poses, and the floor is wherever they say. */
   tumble?: boolean;
+  /** One curve through all its poses. Those with a snap below zero only move what they name. */
+  fluid?: boolean;
 }
 /** Several clips are the steps of a combo. */
 export type Clips = Partial<Record<Anim, Clip | Clip[]>>;
@@ -202,7 +204,7 @@ export class Actor {
     if (k === 1) return c;
     let s = this.slowed.get(c);
     if (!s) {
-      s = { keys: c.keys.map(([d, p, n]) => [d * k, p, n] as Clip['keys'][number]) };
+      s = { ...c, keys: c.keys.map(([d, p, n]) => [d * k, p, n] as Clip['keys'][number]) };
       this.slowed.set(c, s);
     }
     return s;
@@ -309,11 +311,12 @@ export class Actor {
       const key = this.clip.keys.find(([d]) => (t -= d) < 0);
       if (key) {
         pose = this.flow.aim(this.clip, this.t, this.idle);
-        speed = Math.max(20, key[2] ?? 18);
+        // A curve that is already smooth has to be followed closely, or half the gesture is lost.
+        speed = Math.max(this.clip.fluid ? 34 : 20, Math.abs(key[2] ?? 18));
         // The light starts and ends with the cut, not with the arm that is drawn back.
-        const cut = this.clip.keys.findIndex(([, , n]) => (n ?? 0) >= 34);
+        const cut = this.clip.keys.findIndex(([, , n]) => Math.abs(n ?? 0) >= 34);
         const from = this.clip.keys.slice(0, cut).reduce((n, [d]) => n + d, 0);
-        const own = this.clip.keys.filter(([, , n]) => (n ?? 0) >= 34);
+        const own = this.clip.keys.filter(([, , n]) => Math.abs(n ?? 0) >= 34);
         const long = own.reduce((n, [d]) => n + d, 0);
         this.cutting =
           this.swinging && cut >= 0 && this.t > from - 0.03 && this.t < from + long + 0.07;

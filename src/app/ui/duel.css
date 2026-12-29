@@ -63,8 +63,13 @@
   right: 106px;
   bottom: calc(272px + env(safe-area-inset-bottom));
 }
-.orb.form .gem {
+.orb.form .gem,
+.orb.boon .gem {
   color: #fff;
+}
+.orb.boon {
+  right: 105px;
+  bottom: calc(266px + env(safe-area-inset-bottom));
 }
 .move.dash.urge {
   color: #06101c;
@@ -183,6 +188,10 @@
   .orb.form {
     right: calc(276px + env(safe-area-inset-right));
     bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  .orb.boon {
+    right: calc(290px + env(safe-area-inset-right));
+    bottom: calc(24px + env(safe-area-inset-bottom));
   }
   .rack {
     right: calc(30px + env(safe-area-inset-right));

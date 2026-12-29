@@ -11,7 +11,7 @@ import {
   OctahedronGeometry,
   Vector3,
 } from 'three';
-import { ClassId } from '../core/models';
+import { Hold } from '../core/styles';
 import { Actor } from './actor';
 import { Stage } from './stage';
 import { facet, loft, Paint, Rig, Skin } from './kit';
@@ -85,23 +85,27 @@ export function buildTool(kind: Tool): Rig {
   return rig.bake();
 }
 
-const EDGE: Partial<Record<ClassId, [string, number, number][]>> = {
+const EDGE: Partial<Record<Hold, [string, number, number][]>> = {
   guerrero: [['armsR', 0.72, 1.27]],
   tanque: [['armsR', 0.42, 0.84]],
   asesino: [
     ['armsR', 0.24, 0.5],
     ['armsL', 0.24, 0.5],
   ],
+  punos: [
+    ['handR', -0.12, 0],
+    ['handL', -0.12, 0],
+  ],
 };
 /** The light a blade leaves behind. What comes back takes it away. */
-export function edgeTrail(s: Stage, a: Actor, cls: ClassId, color: string): () => void {
+export function edgeTrail(s: Stage, a: Actor, cls: Hold, color: string): () => void {
   const all = (EDGE[cls] ?? []).map(([bone, y0, y1]) =>
     s.trail(a.rig.bones[bone], y0, y1, color, () => a.cutting),
   );
   return () => all.forEach((f) => f());
 }
 /** Somewhere along the edge of each blade, in the world. */
-export function edges(a: Actor, cls: ClassId): Vector3[] {
+export function edges(a: Actor, cls: Hold): Vector3[] {
   return (EDGE[cls] ?? []).map(([bone, y0, y1]) =>
     a.rig.bones[bone].localToWorld(new Vector3(0, y0 + (y1 - y0) * Math.random(), 0)),
   );

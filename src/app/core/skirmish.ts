@@ -6,7 +6,8 @@ import { Monarch, REIGN_TAKEN } from './monarch';
 import { At, Ground, LAND, UNIQUES } from './realm';
 import { Rng } from './rng';
 import { Kit } from './skills';
-import { BEAST, Evasion, EVASIONS, STYLES, weighty } from './styles';
+import { LEGENDS, Trait } from './legends';
+import { BEAST, Evasion, EVASIONS, Hold, STYLES, weighty } from './styles';
 import type { LawId } from './tower';
 
 export type Blow =
@@ -92,6 +93,8 @@ const LORDS: Record<MonsterId, Blow[]> = {
   momia: ['lluvia', 'furia'],
   gusano: ['onda', 'lluvia'],
 };
+/** What comes with the sea. */
+const TIDE: Blow[] = ['onda', 'onda', 'zarpazo', 'embestida', 'escupe'];
 const heavy = (b: Blow) => b === 'brutal' || b === 'pisoton' || b === 'onda';
 /** Lands on a spot instead of around the monster. */
 export const aimed = (b: Blow) => b === 'escupe' || b === 'lluvia';
@@ -128,6 +131,9 @@ export interface Rival extends At {
   /** How firm it stands, from 1 to 0: then it falls open, and the next blow is a great one. */
   poise: number;
   open: boolean;
+  /** Of the Seven: the rule that each one bends, and times it hits harder than when it began. */
+  trait?: Trait;
+  heat: number;
 }
 /** How a blow of the hand is given, when it is not one more of the chain. */
 export interface Swing {
@@ -152,12 +158,17 @@ interface Mind {
   struck: boolean;
   /** Seconds since it last lost some of its footing. */
   firmed: number;
+  /** Of the Seven: when it may vanish or call the sky again, and whether it has already come back. */
+  trick: number;
+  rained: boolean;
+  reborn: boolean;
 }
 
 /** What is left of a monster when the week makes them burst. */
 export interface Bomb extends At {
   t: number;
   by: Rival;
+  power?: number;
 }
 export const FUSE = 1.15;
 export const BLAST = 2.6;
@@ -223,6 +234,9 @@ export type Event =
   | { t: 'echo' }
   | { t: 'revive' }
   | { t: 'phase'; by: Rival }
+  /** Of the Seven: comes back to life, hits harder, or is somewhere else; and a blow given back. */
+  | { t: 'reborn' | 'heat' | 'oath'; by: Rival }
+  | { t: 'vanish'; by: Rival; from: At }
   | { t: 'foeDead'; who: Rival }
   | { t: 'cleared'; group: string; last: Rival }
   | { t: 'fallen'; by: Rival };
@@ -240,7 +254,7 @@ const BODY = 0.35;
 const SAFE = 0.45;
 const PERFECT = 0.3;
 /** Damage, in attacks, that knocks someone off its feet; and seconds that it stays like that. */
-const FOOTING = { one: 4.6, lord: 13 };
+const FOOTING = { one: 4.6, lord: 13, seven: 24 };
 const OPEN = 2.3;
 
 const gap = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -293,6 +307,8 @@ export class Skirmish {
     stun?: number;
     /** Of the double. */
     twin?: boolean;
+    /** Touches nobody else. */
+    alone?: boolean;
     /** Times it shakes the footing. */
     weight?: number;
   }[] = [];
@@ -306,7 +322,7 @@ export class Skirmish {
   private slip = 0;
   private cut = new Set<Rival>();
   /** Skills still resting with the other weapons. */
-  private readonly racks: Partial<Record<ClassId, { cd: number[]; at: number }>> = {};
+  private readonly racks: Partial<Record<Hold, { cd: number[]; at: number }>> = {};
   private counter = false;
   /** Rules of the week in the tower. */
   laws: ReadonlySet<LawId> = new Set();
@@ -336,30 +352,37 @@ export class Skirmish {
   }
   /** After a change of gear, of level or of powers. */
   renew(me: Derived, level: number, hp: number, kit: Kit, cls = this.cls) {
-    if (cls !== this.cls) {
-      this.racks[this.cls] = { cd: this.skillCd, at: this.time };
-      const old = this.racks[cls];
+    const hold: Hold = kit.fists ? 'punos' : cls;
+    if (hold !== this.hold) {
+      this.racks[this.hold] = { cd: this.skillCd, at: this.time };
+      const old = this.racks[hold];
       this.skillCd = old ? old.cd.map((c) => Math.max(0, c - this.time + old.at)) : [0, 0];
-      this.cls = cls;
       this.step = this.parry = this.slip = 0;
       this.last = -9;
       this.dodgeCd = Math.min(this.dodgeCd, 1);
       this.queue = this.queue.filter((q) => q.from !== 'basic');
     }
-    [this.me, this.level, this.kit] = [me, level, kit];
+    [this.me, this.level, this.kit, this.cls] = [me, level, kit, cls];
     this.hp = Math.max(1, me.hp * hp);
   }
   /** Turned into a monster, one fights as it does. */
   shape: { melee: boolean; reach: number; taken: number } | null = null;
   get melee() {
-    return this.shape?.melee ?? CLASSES[this.cls].basic === 'slash';
+    return this.shape?.melee ?? (this.fists || CLASSES[this.cls].basic === 'slash');
+  }
+  private get fists() {
+    return !this.shape && !!this.kit.fists;
+  }
+  /** What it fights with. */
+  get hold(): Hold {
+    return this.kit.fists ? 'punos' : this.cls;
   }
   get steps() {
-    return this.shape ? BEAST : weighty(this.cls);
+    return this.shape ? BEAST : weighty(this.hold);
   }
   /** How it gets out of the way now. */
   get dodge(): Evasion {
-    return this.shape ? 'rueda' : STYLES[this.cls].dodge;
+    return this.shape ? 'rueda' : STYLES[this.hold].dodge;
   }
   get active() {
     return this.rivals.some((r) => r.awake);
@@ -369,7 +392,7 @@ export class Skirmish {
   }
   /** Whether blows go through its armour, in the weeks that have one. */
   exposed(r: Rival) {
-    return !this.laws.has('coraza') || r.stun > 0 || this.bare > 0;
+    return !(this.laws.has('coraza') || r.trait === 'guardia') || r.stun > 0 || this.bare > 0;
   }
   /** Nothing solid between the hunter and it. */
   sees(r: At, from: At = this.hero) {
@@ -406,6 +429,8 @@ export class Skirmish {
         moved: 0,
         poise: 1,
         open: false,
+        trait: enc.legend === undefined ? undefined : LEGENDS[enc.legend].trait,
+        heat: 1,
       };
       this.minds.set(r, {
         idle: 0.5 + i * 0.8,
@@ -418,6 +443,9 @@ export class Skirmish {
         clear: 0,
         struck: false,
         firmed: 9,
+        trick: 4,
+        rained: false,
+        reborn: false,
       });
       return r;
     });
@@ -443,7 +471,7 @@ export class Skirmish {
       if (r.hp > 0 && (!group || r.group === group)) {
         r.awake = r.enraged = false;
         r.phase = r.again = 0;
-        r.poise = 1;
+        r.poise = r.heat = 1;
         r.open = false;
         r.state = 'acecha';
         r.stun = r.frozen = r.burn = r.poison = 0;
@@ -549,7 +577,7 @@ export class Skirmish {
     if (this.time < m.clear) return;
     r.stun = Math.max(r.stun, time * (1 + this.kit.bonus.stun) * (r.foe.boss ? 0.55 : 1));
     this.bare = Math.max(this.bare, 3);
-    m.clear = this.time + r.stun + 1.2;
+    m.clear = this.time + r.stun + (r.trait ? 5 : 1.2);
     this.events.push({ t: 'dazed', to: r });
   }
   /** The double bursts, by itself or because it was hit. */
@@ -623,6 +651,10 @@ export class Skirmish {
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.parry -= dt;
     this.slip -= dt;
+    this.boonCd = Math.max(0, this.boonCd - dt);
+    this.wrath -= dt;
+    this.oath -= dt;
+    this.still -= dt;
     if (this.decoy && (this.decoy.t -= dt) <= 0) this.burst();
     if (this.slip > 0)
       for (const r of [...this.rivals])
@@ -642,7 +674,10 @@ export class Skirmish {
       if (r.hp <= 0) continue;
       if (r.awake) {
         this.ailments(r, dt);
-        if (r.hp > 0 && !this.down) this.foeTurn(r, dt);
+        if (r.hp > 0 && !this.down) {
+          this.bend(r, this.minds.get(r)!, dt);
+          if (this.still <= 0) this.foeTurn(r, dt);
+        }
       } else r.hp = Math.min(r.foe.hp, r.hp + r.foe.hp * 0.12 * dt);
     }
     if (this.lock && this.lock.hp <= 0) this.lock = null;
@@ -674,7 +709,7 @@ export class Skirmish {
       if (b.t > 0) continue;
       this.events.push({ t: 'blast', at: { x: b.x, z: b.z } });
       if (gap(b, h) < BLAST && h.rolled > SAFE && h.high < 1.25 && this.mercy <= 0 && !this.down)
-        this.hurt(b.by, 1.3);
+        this.hurt(b.by, b.power ?? 1.3);
     }
     this.bombs = this.bombs.filter((b) => b.t > 0);
   }
@@ -683,9 +718,9 @@ export class Skirmish {
     if (q.to) {
       if (q.to.hp > 0) this.hit(q.to, q.mult, q.color, q.from, q.sure, q.twin, q);
       // The light of the healer comes back.
-      if (q.last && this.cls === 'sanador' && !this.shape)
+      if (q.last && this.hold === 'sanador' && !this.shape)
         this.hp = Math.min(this.me.hp, this.hp + this.me.hp * 0.012 * (1 + this.kit.bonus.heal));
-      if (q.from !== 'basic')
+      if (q.from !== 'basic' && !q.alone)
         for (const r of this.around(q.to))
           if (r !== q.to) this.hit(r, q.mult * 0.5, q.color, q.from);
       return;
@@ -748,7 +783,8 @@ export class Skirmish {
       }
     }
     if (this.laws.has('cristal')) k *= 1.6;
-    if (!this.exposed(r)) k *= 0.25;
+    if (!this.exposed(r)) k *= r.trait ? 0.4 : 0.25;
+    if (this.wrath > 0 && !pet) k *= 1.45;
     const amount = Math.max(1, Math.round(this.me.atk * k)) + (surprise ? r.foe.hp * 0.1 : 0);
     r.hp = Math.max(0, r.hp - Math.round(amount));
     if (surprise) this.events.push({ t: 'surprise', to: r });
@@ -765,6 +801,15 @@ export class Skirmish {
       last: blow?.last,
     });
     if (!pet && b.leech) this.hp = Math.min(this.me.hp, this.hp + amount * b.leech);
+    if (r.hp <= 0 && (r.trait === 'renace' || r.trait === 'todo') && !m.reborn) {
+      m.reborn = true;
+      r.hp = Math.round(r.foe.hp * (r.trait === 'todo' ? 0.3 : 0.4));
+      r.state = 'repone';
+      r.t = r.total = 1.6;
+      r.again = r.burn = r.poison = 0;
+      this.events.push({ t: 'reborn', by: r });
+      return;
+    }
     if (r.hp <= 0) return this.fell(r);
     if (!proc && !pet) this.shake(r, m, mult * (blow?.weight ?? 1) * (from === 'basic' ? 1 : 0.7));
     if (!proc) {
@@ -801,7 +846,7 @@ export class Skirmish {
   private shake(r: Rival, m: Mind, by: number) {
     if (r.stun > 0 || r.open) return;
     m.firmed = 0;
-    r.poise -= by / (r.foe.boss ? FOOTING.lord : FOOTING.one);
+    r.poise -= by / (r.trait ? FOOTING.seven : r.foe.boss ? FOOTING.lord : FOOTING.one);
     if (r.poise > 0) return;
     r.poise = 1;
     if (r.state === 'carga' || r.state === 'golpe') this.breakOff(r);
@@ -866,6 +911,92 @@ export class Skirmish {
     if (e === 'sombra')
       this.hit(r, (crit ? 0.6 : 0.4) * power * (sure ? 0.6 : 1), ELEMENTS.sombra.color, 'proc');
   }
+  /** What the Seven do besides their blows. */
+  private bend(r: Rival, m: Mind, dt: number) {
+    const { trait } = r;
+    if (!trait || this.still > 0) return;
+    m.trick -= dt;
+    if (trait === 'crece') {
+      const was = r.heat;
+      r.heat = Math.min(2, r.heat + dt * 0.012);
+      if (Math.floor(was * 4) !== Math.floor(r.heat * 4)) this.events.push({ t: 'heat', by: r });
+    }
+    if (m.trick > 0) return;
+    if (trait === 'lluvia' || (trait === 'todo' && !m.rained)) {
+      // The last one takes turns: the sky first, and then her.
+      m.rained = true;
+      m.trick = trait === 'todo' ? 2.6 : r.phase ? 1.7 : 2.4;
+      const h = this.decoy ?? this.hero;
+      const n = trait === 'lluvia' && r.phase === 2 ? 3 : 1;
+      for (let i = 0; i < n; i++) {
+        const a = this.rng.range(0, 6.28);
+        const at = { x: h.x + Math.cos(a) * i * 2.4, z: h.z + Math.sin(a) * i * 2.4 };
+        this.bombs.push({ ...at, t: FUSE, by: r, power: 0.85 });
+        this.events.push({ t: 'fuse', at });
+      }
+    }
+  }
+  /** Out of sight, and behind the hunter before the blow. */
+  private vanish(r: Rival, m: Mind) {
+    m.trick = r.phase ? 3.4 : 5.5;
+    m.rained = false;
+    const from = { x: r.x, z: r.z };
+    const a = this.hero.face + Math.PI;
+    const d = r.r + BODY + 0.9;
+    const to = { x: this.hero.x + Math.sin(a) * d, z: this.hero.z + Math.cos(a) * d };
+    this.go(r, to.x - r.x, to.z - r.z, true);
+    r.face = way(r, this.hero);
+    this.events.push({ t: 'vanish', by: r, from });
+  }
+
+  /* ---------- the powers of the Seven ---------- */
+  /** Seconds until the power can be asked for again. */
+  boonCd = 0;
+  /** Seconds left of hitting harder, of giving blows back, and of the world standing still. */
+  wrath = 0;
+  private oath = 0;
+  still = 0;
+  /** Calls the power won from one of the Seven. */
+  boon(i: number): { to: Rival[] } | 'lejos' | null {
+    if (this.down || this.boonCd > 0) return null;
+    const { trait, boon } = LEGENDS[i];
+    const near = (d: number) =>
+      this.rivals
+        .filter((r) => r.hp > 0 && gap(this.hero, r) - r.r < d && this.sees(r))
+        .sort((a, b) => gap(this.hero, a) - gap(this.hero, b));
+    const main = this.aim(RANGE);
+    const to = trait === 'acecho' ? (main ? [main] : []) : near(trait === 'marea' ? 7 : 12);
+    if (!to.length && trait !== 'renace' && trait !== 'crece') return 'lejos';
+    this.boonCd = boon.rest * (1 - this.kit.bonus.cdr);
+    const wound = (r: Rival, mult: number, wait: number) =>
+      this.queue.push({
+        at: this.time + wait,
+        mult,
+        from: 'skill',
+        to: r,
+        alone: true,
+        color: LEGENDS[i].color,
+      });
+    this.mercy = Math.max(this.mercy, 0.5);
+    if (trait === 'acecho') wound(to[0], 4.2, 0.22);
+    if (trait === 'guardia') this.oath = 4;
+    if (trait === 'crece') this.wrath = 10;
+    if (trait === 'todo') this.still = 5;
+    if (trait === 'renace') {
+      this.heal(0.45);
+      for (const r of to) if (gap(this.hero, r) < 7) r.burn = 6;
+    }
+    for (const r of to) {
+      if (!r.awake) this.wake(r.group);
+      if (trait === 'marea') {
+        this.daze(r, 2);
+        wound(r, 2, 0.15);
+      }
+      if (trait === 'renace' && gap(this.hero, r) < 7) wound(r, 1.4, 0.2);
+      if (trait === 'lluvia') for (let n = 0; n < 6; n++) wound(r, 0.6, 0.25 + n * 0.16);
+    }
+    return { to };
+  }
   /** Burn and poison bite twice a second. */
   private ailments(r: Rival, dt: number) {
     const m = this.minds.get(r)!;
@@ -915,12 +1046,15 @@ export class Skirmish {
         m.idle -= dt * pace;
         if (m.idle <= 0 && this.turn <= 0) {
           const id = r.foe.monster ?? 'goblin';
-          const can = [...STYLE[id], ...(r.phase ? LORDS[id] : [])].filter(
+          const own = r.trait === 'marea' ? TIDE : STYLE[id];
+          const can = [...own, ...(r.phase || r.trait ? LORDS[id] : [])].filter(
             (b) => far >= BLOWS[b].from && far <= BLOWS[b].to,
           );
           if (can.length && seen) {
             r.blow = this.rng.pick(can);
-            r.again = BLOWS[r.blow].again ?? 0;
+            r.again = r.trait === 'marea' && r.blow === 'onda' ? 1 : (BLOWS[r.blow].again ?? 0);
+            if ((r.trait === 'acecho' || r.trait === 'todo') && m.trick <= 0 && !aimed(r.blow))
+              this.vanish(r, m);
             this.wind(r, m, (BLOWS[r.blow].wind * Math.sqrt(tempo)) / pace);
             return;
           }
@@ -988,7 +1122,7 @@ export class Skirmish {
         r.t -= dt;
         if (r.t > 0) return;
         r.state = 'acecha';
-        m.idle = this.rng.range(0.5, 1.4) * tempo;
+        m.idle = this.rng.range(0.5, 1.4) * tempo * (r.trait ? 0.6 : 1);
         if (this.rng.next() < 0.4) m.side *= -1;
     }
   }
@@ -1055,8 +1189,14 @@ export class Skirmish {
   }
   private hurt(r: Rival, power = BLOWS[r.blow].power) {
     const b = this.kit.bonus;
+    if (this.oath > 0) {
+      this.mercy = 0.4;
+      this.events.push({ t: 'oath', by: r });
+      return this.hit(r, 1.6, '#ff8a6a', 'proc');
+    }
     let dmg =
       r.foe.atk *
+      r.heat *
       power *
       mitigation(this.me.def) *
       (this.shape?.taken ?? CLASSES[this.cls].taken * (this.reign ? REIGN_TAKEN : 1)) *
@@ -1074,7 +1214,8 @@ export class Skirmish {
     const firm =
       dmg <= 0 ||
       held ||
-      (!great && this.cls === 'guerrero' && this.queue.some((q) => q.from === 'basic'));
+      this.wrath > 0 ||
+      (!great && this.hold === 'guerrero' && this.queue.some((q) => q.from === 'basic'));
     this.mercy = great && !firm ? 0.95 : 0.5;
     if (!firm) {
       this.recall();

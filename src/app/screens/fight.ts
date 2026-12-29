@@ -1265,7 +1265,7 @@ export class Fight implements AfterViewInit, OnDestroy {
         pos ? zoneAt(pos) : 'calma',
         randomSeed(),
       );
-      overflow = this.game.collect(loot);
+      overflow = this.game.collect(loot, this.enc.kind === 'incursion' ? this.enc.rank : 5);
     }
     this.spoils = { win, loot, overflow };
     const soul = win ? prey(this.save, this.enc) : null;

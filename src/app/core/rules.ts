@@ -95,6 +95,13 @@ export function derive(
     d.hp += s.hp;
     d.crit += s.crit;
   }
+  // Bare hands harden with the levels, and the body puts the rest. A good weapon still wins.
+  if (!equip.arma) {
+    const rank = hunterRank(level) as Rank;
+    d.atk =
+      Math.max(stats.fuerza, stats.agilidad) * 1.5 +
+      itemStats({ slot: 'arma', rank, level, plus: 0 } as Item).atk;
+  }
   d.atk *= 1 + bonus.atk;
   d.def *= 1 + bonus.def;
   d.hp *= 1 + bonus.hp;
@@ -143,6 +150,22 @@ export function rollLoot(rng: Rng, level: number, cls: ClassId, minRank = 0, slo
   if (item.slot !== 'arma' || rng.next() < 0.4) return item;
   const other = rng.pick(Object.keys(CLASSES) as ClassId[]);
   return { ...item, cls: other, name: itemName('arma', item.rank, item.variant, other) };
+}
+
+/** Out of a dungeon come pieces of its rank. Very, very seldom, one of the highest. */
+export const MIRACLE = [0.0008, 0.0015, 0.003, 0.006, 0.02, 1] as const;
+export function dungeonPiece(
+  rng: Rng,
+  level: number,
+  cls: ClassId,
+  own: Rank,
+  lord = false,
+  slot?: Slot,
+): Item {
+  const item = rollLoot(rng, level, cls, 0, slot);
+  // Whoever rules the place keeps the best.
+  const rank: Rank = rng.next() < MIRACLE[own] * (lord ? 4 : 1) ? 5 : own;
+  return { ...item, rank, name: itemName(item.slot, rank, item.variant, item.cls ?? cls) };
 }
 
 /** One weapon of each kind, as good as what someone of that level would have at hand. */
@@ -368,10 +391,21 @@ export function rewards(
   const top = enc.foes[enc.foes.length - 1].level;
   if (enc.kind === 'incursion') {
     loot.items.push(
-      rollLoot(rng, top, cls, Math.min(5, enc.rank + 1)),
-      rollLoot(rng, top, cls, enc.rank),
+      dungeonPiece(rng, top, cls, enc.rank, true),
+      dungeonPiece(rng, top, cls, enc.rank, true),
     );
     loot.potions += 1;
+  } else if (enc.pack !== undefined) {
+    const lord = enc.foes.some((f) => f.boss);
+    if (lord || rng.next() < 0.4) loot.items.push(dungeonPiece(rng, top, cls, enc.rank, lord));
+  } else if (enc.legend !== undefined) {
+    // Of each of the Seven, two pieces of the highest.
+    loot.items.push(
+      dungeonPiece(rng, top, cls, 5, true, 'arma'),
+      dungeonPiece(rng, top, cls, 5, true),
+    );
+    loot.gold *= 6;
+    loot.essence += 120;
   } else if (enc.unique !== undefined) {
     loot.items.push(rollLoot(rng, top, cls, Math.min(5, enc.rank + 1)));
   } else if (rng.next() < (enc.kind === 'rival' ? 0.8 : enc.night ? 0.5 : 0.32)) {

@@ -66,6 +66,7 @@ const WAYS = {
   one: { key: '1', hold: 'lb', pad: 'x', text: 'Primera habilidad' },
   two: { key: '2', hold: 'lb', pad: 'y', text: 'Segunda habilidad' },
   ult: { key: '3', hold: 'lb', pad: 'b', text: 'Definitiva' },
+  boon: { key: '4', pad: 'lt', text: 'Poder de los Siete' },
   arms: { key: 'R', pad: 'down', text: 'Cambiar de arma' },
   form: { key: 'F', pad: 'left', text: 'Transformarse' },
   potion: { key: 'H', pad: 'x', text: 'Beber poción' },

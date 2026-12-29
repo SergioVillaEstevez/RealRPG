@@ -2,7 +2,7 @@ import { MONSTERS, RAID_LEVEL } from './data';
 import { Encounter, Loot, MonsterId, Rank, Run } from './models';
 import type { Ground } from './realm';
 import { Rng } from './rng';
-import { chestLoot, monsterFoe } from './rules';
+import { chestLoot, dungeonPiece, monsterFoe } from './rules';
 
 /** Bumped when the same seed starts giving a different map, so half finished runs are dropped. */
 export const RUN_VERSION = 2;
@@ -405,6 +405,8 @@ export function chestIn(
   const loot = of(0);
   // The last one never comes without a piece.
   for (let n = 1; best && !loot.items.length; n++) loot.items = of(n).items;
+  const rng = new Rng(run.seed + i * 131 + 17);
+  loot.items = loot.items.map((p) => dungeonPiece(rng, run.level, cls, run.rank, best, p.slot));
   if (best) loot.gold *= 3;
   return loot;
 }

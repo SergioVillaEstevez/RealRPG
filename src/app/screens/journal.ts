@@ -1,6 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { GameService } from '../core/game.service';
-import { REGIONS } from '../core/realm';
+import { away, LEGENDS, markOf, sevenOf } from '../core/legends';
+import { REGIONS, rumour, steles } from '../core/realm';
 import {
   CHAPTERS,
   DIARY,
@@ -46,6 +47,46 @@ import { Icon } from '../ui/icon';
         </section>
 
         <app-album />
+
+        <section>
+          <h2 class="impact">Los Siete</h2>
+          <p>
+            @if (wait(); as m) {
+              {{ mark() ? 'Llevas la marca de ' + mark() + '.' : 'Ahora guardan silencio.' }}
+              Ninguno vendrá en {{ m }} min.
+            } @else {
+              Aparecen cuando menos lo esperas. Cada uno tiene una estela escondida que cuenta cómo
+              vencerle y permite desafiarle.
+            }
+          </p>
+          @for (l of seven(); track l.i) {
+            <div class="seven" [class.won]="l.won" [style.--c]="l.color">
+              <app-icon [name]="l.won ? l.boon.icon : l.read ? 'crown' : 'lock'" [size]="26" />
+              <p class="grow">
+                <b>{{ l.known ? l.name + ', ' + l.title : '¿…?' }}</b>
+                <span class="small">{{
+                  l.won
+                    ? l.boon.name + ': ' + l.boon.text
+                    : l.read
+                      ? l.tell
+                      : 'Dicen que hay una estela ' + l.rumour + '.'
+                }}</span>
+              </p>
+              @if (l.won) {
+                <button
+                  class="btn slim"
+                  [disabled]="l.i === game.boon()"
+                  (click)="game.choose(l.i)"
+                  [attr.aria-label]="'Llevar ' + l.boon.name"
+                >
+                  {{ l.i === game.boon() ? 'Puesto' : 'Llevar' }}
+                </button>
+              } @else if (l.read) {
+                <b class="impact letter">{{ l.letter }}</b>
+              }
+            </div>
+          }
+        </section>
 
         <section>
           <h2 class="impact">Encargos de hoy</h2>
@@ -137,6 +178,32 @@ import { Icon } from '../ui/icon';
     .line.done {
       background: linear-gradient(90deg, #6a4c10, #161b38);
     }
+    .seven {
+      break-inside: avoid;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      color: #aeb6d6;
+      background: #12142b;
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+    }
+    .seven p {
+      display: grid;
+      line-height: 1.25;
+    }
+    .seven app-icon,
+    .letter {
+      color: var(--c);
+      font-size: 1.5rem;
+    }
+    .seven.won {
+      color: #fff;
+      background: linear-gradient(90deg, color-mix(in srgb, var(--c) 38%, #12142b), #12142b);
+    }
+    .seven.won app-icon {
+      color: #fff;
+    }
     details {
       background: #f3e6c4;
       color: #38260f;
@@ -202,6 +269,27 @@ export class Journal {
       })),
   );
   protected readonly paid = computed(() => this.list().filter((e) => e.n === -1).length);
+  protected readonly mark = computed(() => {
+    const by = markOf(this.game.save()!, Date.now());
+    return by === null ? null : LEGENDS[by].name;
+  });
+  protected readonly wait = computed(() => Math.ceil(away(this.game.save()!, Date.now()) / 60_000));
+  protected readonly seven = computed(() => {
+    const s = this.game.save()!;
+    const { won, mark } = sevenOf(s);
+    return LEGENDS.map((l, i) => {
+      const read = !!s.finds?.includes('e' + i);
+      const beaten = won.includes(i);
+      return {
+        ...l,
+        i,
+        read,
+        won: beaten,
+        known: beaten || read || mark?.by === i,
+        rumour: rumour(steles()[i]),
+      };
+    });
+  });
   protected readonly found = computed(() =>
     DIARY.map((_, i) => i).filter((i) => this.game.save()?.finds?.includes('n' + i)),
   );

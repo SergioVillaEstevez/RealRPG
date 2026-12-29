@@ -715,6 +715,37 @@ export function pages(): (At & { rank: Rank })[] {
   });
   return (sheets = out);
 }
+let stones: (At & { rank: Rank; face: number })[] | undefined;
+/** The seven steles: one hidden in each region, and the last one not far from where all begins. */
+export function steles(): (At & { rank: Rank; face: number })[] {
+  if (stones) return stones;
+  const out: (At & { rank: Rank; face: number })[] = [];
+  for (let i = 0; i < 7; i++) {
+    const rank = (i < 6 ? i : 0) as Rank;
+    const [r, rng] = [REGIONS[rank], new Rng(seedOf('st', i))];
+    for (let t = 0; t < 8000; t++) {
+      const [a, d] = [rng.range(0, Math.PI * 2), rng.range(90, 245)];
+      const [x, z] = [r.x + Math.cos(a) * d, r.z + Math.sin(a) * d];
+      if (regionAt(x, z) !== rank || !wild(x, z, 16) || !bare(x, z)) continue;
+      if (taken(x, z, 20) || pages().some((o) => Math.hypot(o.x - x, o.z - z) < 25)) continue;
+      if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 90)) continue;
+      out.push({ x, z, rank, face: rng.range(0, 6.28) });
+      break;
+    }
+  }
+  return (stones = out);
+}
+const WINDS = ['norte', 'noreste', 'este', 'sureste', 'sur', 'suroeste', 'oeste', 'noroeste'];
+/** Where a place is, as someone from the nearest town would tell it. */
+export function rumour(p: At): string {
+  const near = [...TOWNS].sort(
+    (a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z),
+  )[0];
+  const [dx, dz] = [p.x - near.x, p.z - near.z];
+  // On the map the north is up, and that is where z goes down.
+  const wind = WINDS[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8];
+  return `a unos ${Math.round(Math.hypot(dx, dz) / 10) * 10} metros al ${wind} de ${near.name}`;
+}
 /** Someone lost in a region today. */
 export function lostIn(rank: Rank, day: number): At {
   const rng = new Rng(seedOf('l', rank, day));
@@ -1062,6 +1093,8 @@ export interface Roamer extends At {
   /** Watches over a camp: which one, and whether it is its captain. */
   camp?: number;
   chief?: boolean;
+  /** One of the Seven. */
+  legend?: number;
 }
 export interface Rift extends At {
   key: string;

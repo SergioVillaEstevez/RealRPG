@@ -1,5 +1,6 @@
 import { isHere, Puppet } from './vroid';
 import { ClassId, Hero, Item, Slot } from '../core/models';
+import { Hold, holdOf } from '../core/styles';
 import { clipsOf } from './combos';
 import { Actor, Clip, Clips, Pose, strideOf } from './actor';
 import { addWeapon, GEAR_SLOTS, paletteOf } from './gear';
@@ -228,7 +229,7 @@ export function humanBody(rig: Rig, suit: Paint, skin: Paint, strap = '#4a3a2c',
 }
 
 /* ---------- poses ---------- */
-const STAND: Record<ClassId, Pose> = {
+const STAND: Record<Hold, Pose> = {
   guerrero: {
     torso: [0.02, -0.12, 0],
     head: [-0.02, 0.12, 0],
@@ -306,6 +307,19 @@ const STAND: Record<ClassId, Pose> = {
     thighL: [-0.02, 0.12, 0.05],
     thighR: [0.05, -0.1, -0.04],
   },
+  /** Thumbs by the belt, in no hurry. */
+  punos: {
+    torso: [0.03, -0.1, 0],
+    head: [-0.03, 0.1, 0],
+    armR: [-0.12, 0, -0.3],
+    foreR: [-0.62, 0, 0],
+    armL: [-0.18, 0, 0.3],
+    foreL: [-0.72, 0, 0],
+    thighL: [-0.12, 0.16, 0.1],
+    thighR: [0.08, -0.2, -0.12],
+    shinL: [0.14, 0, 0],
+    shinR: [0.12, 0, 0],
+  },
 };
 /** Knees bent and one foot ahead: ready to go anywhere. */
 const READY: Pose = {
@@ -315,7 +329,7 @@ const READY: Pose = {
   shinR: [0.56, 0, 0],
 };
 /** With a foe near, each weapon has its own guard. */
-const GUARD: Record<ClassId, Pose> = {
+const GUARD: Record<Hold, Pose> = {
   guerrero: {
     ...READY,
     torso: [0.16, -0.42, 0],
@@ -377,6 +391,15 @@ const GUARD: Record<ClassId, Pose> = {
     armL: [-0.45, 0, 0.3],
     foreL: [-1.35, 0.4, 0],
   },
+  punos: {
+    ...READY,
+    torso: [0.2, -0.5, 0],
+    head: [-0.16, 0.46, 0],
+    armL: [-0.95, 0, 0.05],
+    foreL: [-1.65, 0, 0],
+    armR: [-0.72, 0, -0.12],
+    foreR: [-2.1, 0, 0],
+  },
 };
 /** With nothing in the hands. */
 const LOOSE: Pose = {
@@ -392,7 +415,7 @@ const LOOSE: Pose = {
   shinR: [0.04, 0, 0],
 };
 /** Where each weapon goes on the back: the place of the hand, and which way it points. */
-const BACK: Record<ClassId, Record<string, [V3, V3]>> = {
+const BACK: Record<Hold, Record<string, [V3, V3]>> = {
   guerrero: {
     armsR: [
       [-0.2, 0.56, -0.2],
@@ -433,19 +456,21 @@ const BACK: Record<ClassId, Record<string, [V3, V3]>> = {
       [0, 0, -0.62],
     ],
   },
+  punos: {},
 };
 /** At a run blades trail behind, low, and staffs lie along the way. */
-const CARRY: Record<ClassId, { R?: number; L?: number }> = {
+const CARRY: Record<Hold, { R?: number; L?: number }> = {
   guerrero: { R: 4.25 },
   asesino: { R: 4.1, L: 4.1 },
   tanque: { R: 4.15 },
   mago: { R: 1.3 },
   arquero: {},
   sanador: { R: 1.3 },
+  punos: {},
 };
 /** At ease with the weapon in the hand, on guard, or with it on the back. */
 export type Poise = 'calma' | 'guardia' | 'libre';
-export function poise(a: Actor, cls: ClassId, how: Poise) {
+export function poise(a: Actor, cls: Hold, how: Poise) {
   const { bones } = a.rig;
   const away = how === 'libre';
   a.alert = how === 'guardia';
@@ -1922,14 +1947,15 @@ function arm(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>) {
 }
 function finish(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>, bare = true): Actor {
   if (bare) arm(rig, hero, equip);
+  const hold = holdOf({ hero, equip });
   const a = new Actor(
     rig.bake(),
     1.88,
-    STAND[hero.cls],
-    { ...HUMAN_CLIPS, ...clipsOf(hero.cls) },
+    STAND[hold],
+    { ...HUMAN_CLIPS, ...clipsOf(hold) },
     humanMotion,
   );
   a.laden = !!equip.arma && (hero.cls === 'arquero' || hero.cls === 'tanque');
-  a.carry = CARRY[hero.cls];
+  a.carry = CARRY[hold];
   return a;
 }

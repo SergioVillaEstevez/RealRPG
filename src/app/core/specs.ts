@@ -237,7 +237,7 @@ export const follows = (spec: Spec | undefined, s: Pick<Shadow, 'monster'>) =>
 
 /** The monster that can be bound after a victory, if it would add anything. */
 export function prey(save: Save, enc: Encounter): Shadow | null {
-  if (enc.unique === SELF) return null;
+  if (enc.unique === SELF || enc.legend !== undefined) return null;
   const spec = specOf(save.hero.cls, save.specs);
   const foe = enc.foes[enc.foes.length - 1];
   if (!spec?.pets || !foe.monster) return null;

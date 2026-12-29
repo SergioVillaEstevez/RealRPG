@@ -178,6 +178,9 @@ export interface Save {
   home?: { stands: (Item | null)[]; store: Item[] };
   /** Highest floor ever and this week, lords already paid this week, and the climb left halfway. */
   tower?: { best: number; week: string; top: number; paid: number[]; floor?: number };
+  /** Of the Seven: those beaten, the power at hand, when the next one may come and whose mark one
+   * carries since the last defeat. */
+  seven?: { won: number[]; boon?: number; next?: number; mark?: { by: number; until: number } };
   /** Passed the exam; the rest comes once the monarch has been chosen. */
   monarch?: { id?: string; level: number; xp: number; paths: Record<string, number> };
   totals: { walk: number; wins: number; raids: number; chests: number };
@@ -264,6 +267,8 @@ export interface Encounter {
   unique?: number;
   /** After dark there is more to win. */
   night?: boolean;
+  /** One of the Seven. */
+  legend?: number;
 }
 export type MatId =
   | 'madera'

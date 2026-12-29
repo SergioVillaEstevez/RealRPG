@@ -1,6 +1,7 @@
 import { CLASSES, Skill } from './data';
 import { ElementId, elementOf } from './elements';
 import { ClassId, Item, Save, Slot } from './models';
+import { FIST_SKILLS, FIST_ULTIMATE } from './styles';
 import { crownFx } from './monarch';
 import { specOf, squadOf, worth } from './specs';
 
@@ -751,6 +752,8 @@ export interface Kit {
   ultimate?: Skill;
   /** Strength of each creature that fights along, as a part of the player's attack. */
   pets?: number[];
+  /** Nothing in the hands. */
+  fists?: boolean;
 }
 export function kitOf(s: {
   hero: { cls: ClassId };
@@ -764,15 +767,17 @@ export function kitOf(s: {
   monarch?: Save['monarch'];
 }): Kit {
   const { cls } = s.hero;
+  const bare = !s.equip.arma;
   const spec = specOf(cls, s.specs);
   const [a, b] = equippedSkills(cls, s.skills, s.loadouts?.[cls]);
   const bonus = bonusOf(s);
   if ((s.brews?.ward ?? 0) > Date.now()) bonus.barrier += 0.2;
   return {
     bonus,
-    ultimate: spec?.ultimate,
+    ultimate: bare ? FIST_ULTIMATE : spec?.ultimate,
     pets: squadOf(s).map((p) => spec!.pets!.power * worth(p)),
-    skills: [a.skill, b.skill],
+    skills: bare ? FIST_SKILLS : [a.skill, b.skill],
     element: elementOf(s.equip.arma),
+    ...(bare && { fists: true }),
   };
 }

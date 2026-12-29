@@ -70,9 +70,48 @@ function sweep(clip: Clip, name: string, t: number, from: V3, rest: V3): V3 {
   ) as V3;
 }
 
+/** The same, but it never goes past a pose: it slows down only where it has to turn back. */
+function glide(clip: Clip, name: string, t: number, from: V3, rest: V3): V3 {
+  const at: [number, V3][] = [[0, from]];
+  let end = 0;
+  for (const [d, pose, snap] of clip.keys) {
+    end += d;
+    // Poses in between only speak of the joints that they name.
+    if (snap && snap < 0 && !pose[name]) continue;
+    at.push([end, pose[name] ?? rest]);
+  }
+  const n = at.length - 1;
+  let i = 0;
+  while (i < n - 1 && t > at[i + 1][0]) i++;
+  const [[t0, p], [t1, q]] = [at[i], at[i + 1]];
+  const d = t1 - t0;
+  const u = Math.max(0, Math.min(1, (t - t0) / d));
+  const [u2, u3] = [u * u, u * u * u];
+  const slope = (j: number, a: number) =>
+    (at[j + 1][1][a] - at[j][1][a]) / (at[j + 1][0] - at[j][0]);
+  const speed = (j: number, a: number) => {
+    if (j <= 0 || j >= n) return 0;
+    const [x, y] = [slope(j - 1, a), slope(j, a)];
+    return x * y <= 0 ? 0 : (2 * x * y) / (x + y);
+  };
+  const v = [0, 1, 2].map(
+    (a) =>
+      (2 * u3 - 3 * u2 + 1) * p[a] +
+      (u3 - 2 * u2 + u) * d * speed(i, a) +
+      (3 * u2 - 2 * u3) * q[a] +
+      (u3 - u2) * d * speed(i + 1, a),
+  ) as V3;
+  if (name === 'body') return v;
+  // Before it is over the body is already on its way back to its guard.
+  const last = clip.keys[clip.keys.length - 1][0];
+  const back = smooth(Math.max(0, Math.min(1, ((t - end + last) / last) * 1.7 - 0.7))) * 0.5;
+  return v.map((x, a) => x + (rest[a] - x) * back) as V3;
+}
+
 /** Where a joint should be at `t` seconds of a clip that began at `from`. */
 export function between(clip: Clip, name: string, t: number, from: V3, rest: V3): V3 {
   if (clip.tumble) return sweep(clip, name, t, from, rest);
+  if (clip.fluid) return glide(clip, name, t, from, rest);
   const v: V3 = [...from];
   let start = 0;
   clip.keys.forEach(([d, pose, snap = 18], i) => {
