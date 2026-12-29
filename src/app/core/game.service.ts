@@ -47,6 +47,7 @@ import { itemKey, killKey } from './lore';
 import { MOUNT_OF, stableOf } from './mounts';
 import { added, BREW, canMake, RECIPES } from './craft';
 import { advance, Chat, chatWith, Deed, DIARY, Errand, errandDay } from './tales';
+import { sceneNow } from './scenes';
 import { CODES } from './codes';
 import {
   ALL,
@@ -127,6 +128,9 @@ export class GameService {
   /** Achievements and missions just completed, waiting for their banner. */
   readonly news = signal<{ over: string; title: string; icon: string; color: string }[]>([]);
 
+  /** Scene of the tale on screen. */
+  readonly scene = signal<string | null>(null);
+
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
@@ -159,6 +163,7 @@ export class GameService {
       totals: { walk: 0, wins: 0, raids: 0, chests: 0 },
     };
     this.save.set(modernize(save));
+    this.cue();
   }
 
   setLook(look: Look) {
@@ -537,6 +542,19 @@ export class GameService {
         { over: 'Historia', title: step.text, icon: 'scroll', color: '#ffd257' },
       ]);
     }
+  }
+  /** Starts the scene that is due now. True when there is one. */
+  cue(): boolean {
+    const id = this.save() && sceneNow(this.save()!);
+    if (id) this.scene.set(id);
+    return !!id;
+  }
+  /** The scene is over; the answer, if there was something to decide, has its own. */
+  told(answer?: string) {
+    const id = this.scene();
+    if (!id) return;
+    this.patch((s) => ({ finds: [...new Set([...(s.finds ?? []), 'h:' + id])] }));
+    this.scene.set(answer ?? null);
   }
   chat(who: string, usual: string[]): Chat {
     return chatWith(this.save()!, who, usual);

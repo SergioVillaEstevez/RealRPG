@@ -482,6 +482,10 @@ export class Stage {
     step(0, 0);
     this.fx.push({ o, life, t: 0, step, drawn, n: 0, at: 0 });
   }
+  /** Takes away every effect that is still on. */
+  wipe() {
+    for (const f of this.fx) f.life = 1e-3;
+  }
   /** Where effects go while they are being got ready. */
   private sample?: Group;
   private readonly kept: Object3D[] = [];

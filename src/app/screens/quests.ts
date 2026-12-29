@@ -1,6 +1,9 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { GameService } from '../core/game.service';
 import { ALL, Board, STORY, Task, TIERS } from '../core/quests';
+import { CHAPTERS, needOf, SIGNS, stepOf, taleOf } from '../core/tales';
+import { Album } from '../ui/album';
 import { Icon } from '../ui/icon';
 
 type Tab = 'historia' | 'dia' | 'semana' | 'logros';
@@ -8,7 +11,7 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
 @Component({
   selector: 'app-quests',
-  imports: [Icon],
+  imports: [Album, Icon, RouterLink],
   template: `
     @if (game.save(); as s) {
       <div class="screen page">
@@ -35,6 +38,30 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
         <div class="scroll">
           @switch (tab()) {
             @case ('historia') {
+              <h2 class="part">La corona partida <span class="small">Mundo virtual</span></h2>
+              <a class="card saga" routerLink="/mundo">
+                <span class="seal" aria-hidden="true">{{
+                  step() ? signs[step()!.chapter] : '扉'
+                }}</span>
+                <p class="over">
+                  {{
+                    step()
+                      ? 'Capítulo ' + (step()!.chapter + 1) + ' de ' + chapters.length
+                      : 'Historia terminada'
+                  }}
+                </p>
+                <h2 class="impact">
+                  {{ step() ? chapters[step()!.chapter] : 'La puerta es tuya' }}
+                </h2>
+                <p>
+                  {{ step()?.text ?? 'Los encargos, las brechas y los colosos siguen ahí.' }}
+                  @if (need() > 1) {
+                    <b class="num">{{ done() }}/{{ need() }}</b>
+                  }
+                </p>
+              </a>
+              <app-album />
+              <h2 class="part">Las grietas de tu calle <span class="small">Vida real</span></h2>
               <div class="path">
                 @for (c of story; track c.name; let i = $index) {
                   <button
@@ -231,6 +258,19 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
     }
   `,
   styles: `
+    .part {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 1.1875rem;
+    }
+    .card.saga {
+      display: block;
+      color: inherit;
+      text-decoration: none;
+      background: linear-gradient(135deg, #6a1236, #15102c 78%);
+    }
     .page {
       display: grid;
       grid-template-rows: auto minmax(0, 1fr);
@@ -599,6 +639,11 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
   `,
 })
 export class Quests {
+  protected readonly chapters = CHAPTERS;
+  protected readonly signs = SIGNS;
+  protected readonly step = computed(() => stepOf(this.game.save()!));
+  protected readonly need = computed(() => (this.step() ? needOf(this.step()!.goal) : 1));
+  protected readonly done = computed(() => taleOf(this.game.save()!).n);
   protected readonly game = inject(GameService);
   protected readonly story = STORY;
   protected readonly roman = ROMAN;

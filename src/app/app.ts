@@ -7,15 +7,16 @@ import { zoneAt } from './core/world';
 import { hunterRank } from './core/rules';
 import { Controls } from './ui/controls';
 import { Icon } from './ui/icon';
+import { SceneView } from './ui/scene';
 
 @Component({
   selector: 'app-root',
-  host: { '[class.railed]': '!bare()' },
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon],
+  host: { '[class.railed]': '!bare() && !game.scene()' },
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, SceneView],
   template: `
     <router-outlet />
 
-    @if (!bare()) {
+    @if (!bare() && !game.scene()) {
       <nav>
         @for (t of tabs(); track t.to) {
           <a
@@ -55,8 +56,23 @@ import { Icon } from './ui/icon';
       </div>
     }
 
+    @if (game.scene(); as id) {
+      @defer (on immediate) {
+        <app-scene [id]="id" (done)="game.told($event)" />
+      } @placeholder {
+        <div class="dark"></div>
+      } @loading {
+        <div class="dark"></div>
+      } @error {
+        <div class="dark">
+          <p>No se ha podido cargar la escena. Revisa la conexión.</p>
+          <button class="btn" (click)="game.told()">Seguir jugando</button>
+        </div>
+      }
+    }
+
     @if (game.levelUp(); as l) {
-      @if (!fighting()) {
+      @if (!fighting() && !game.scene()) {
         <div class="up" (click)="game.levelUp.set(null)">
           <i class="rush"></i>
           <span class="kanji" aria-hidden="true">覚醒</span>
@@ -216,6 +232,18 @@ import { Icon } from './ui/icon';
     .on .dot {
       top: 2px;
       left: calc(50% + 18px);
+    }
+    .dark {
+      position: absolute;
+      inset: 0;
+      z-index: 72;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 16px;
+      padding: 24px;
+      text-align: center;
+      background: #04040c;
     }
     .toast {
       position: absolute;
@@ -477,7 +505,9 @@ export class App {
   );
   /** One at a time, and never over a fight or another window. */
   protected readonly news = computed(() =>
-    this.fighting() || this.game.levelUp() || this.game.toast() ? null : this.game.news()[0],
+    this.fighting() || this.game.scene() || this.game.levelUp() || this.game.toast()
+      ? null
+      : this.game.news()[0],
   );
 
   constructor() {

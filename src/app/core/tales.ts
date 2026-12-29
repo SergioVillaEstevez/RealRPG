@@ -1,8 +1,9 @@
 import { MATS } from './craft';
 import { canEnter } from './dungeon';
 import { MatId, Rank, Save } from './models';
-import { lostIn, REGIONS, TOWNS } from './realm';
+import { lostIn, REGIONS, TOWNS, UNIQUES } from './realm';
 import { hash, Rng } from './rng';
+import { SELF } from './specs';
 
 /** The tale of the virtual world and the errands of its people. */
 export type Goal =
@@ -32,6 +33,8 @@ export interface Step {
   goal: Goal;
   /** What is said when the goal is to talk. */
   lines?: string[];
+  /** What one can answer after the last line, and what is said to that. */
+  replies?: [string, string][];
   /** Least rank of the piece given at the end of the step. */
   gift?: number;
 }
@@ -42,19 +45,33 @@ export const CHAPTERS = [
   'Los faroles de Candil',
   'La última cama',
   'El rey sin corona',
+  'El cielo sigue abierto',
+  'Los seis clavos',
+  'La voz con tu cara',
+  'El prado',
 ];
+export const SIGNS = ['門', '雪', '鼓', '灯', '炎', '王', '空', '釘', '声', '扉'];
 const say = (chapter: number, who: string, text: string, ...lines: string[]): Step => ({
   chapter,
   text,
   goal: { do: 'hablar', who },
   lines,
 });
+const kill = (chapter: number, id: number, gift?: number): Step => ({
+  chapter,
+  text: `Vence a ${UNIQUES[id].name}`,
+  goal: { do: 'unico', id },
+  gift,
+});
+/** The same words, with something to answer at the end. */
+const asks = (s: Step, ...replies: [string, string][]): Step => ({ ...s, replies });
+// New steps go at the end: saved games remember their place by its number.
 export const TALE: Step[] = [
   say(
     0,
     'Capitana Ruth',
     'Habla con la Capitana Ruth en Ciudad de Albor',
-    'Así que tú eres el nuevo. Bien. No pregunto de dónde vienes, aquí nadie lo recuerda.',
+    'Acabas de llegar, se te nota en los zapatos. No pregunto de dónde vienes, aquí nadie lo recuerda.',
     'Anoche se abrieron tres brechas más. Alguien las abre, y lo hace desde este lado.',
     'Demuéstrame que sabes usar eso que llevas. Tres monstruos de la pradera y hablamos.',
   ),
@@ -237,9 +254,133 @@ export const TALE: Step[] = [
     'Lleva la noticia a Madre Candil',
     'Lo sé. Esta noche el farol se ha apagado solo, sin viento.',
     'No llores tú también. Cuelga el tuyo donde quieras: aquí ya tienes casa.',
-    'Y si el cielo vuelve a romperse, ya sabemos a quién llamar.',
+    'Pero el cielo no se ha cerrado, ¿verdad? Vuelve a Albor. Ruth te estará buscando.',
+  ),
+  asks(
+    say(
+      6,
+      'Capitana Ruth',
+      'Vuelve a Albor y habla con la Capitana Ruth',
+      'Mi hermano llegó de madrugada. Le di un puñetazo y después le di de cenar. Gracias.',
+      'Pero mira arriba. El rey ya no está y el cielo sigue abierto.',
+      'Y otra cosa. Anoche te saludé en la muralla y no contestaste. Tenías los ojos raros.',
+    ),
+    [
+      'Anoche no estuve en la muralla',
+      'Entonces tenemos un problema que anda por ahí con tu cara. Ve a ver a Nieve, rápido.',
+    ],
+    ['Sería el cansancio', 'Sería. Ve a ver a Nieve de todas formas. Y duerme con la luz puesta.'],
+  ),
+  asks(
+    say(
+      6,
+      'Hermana Nieve',
+      'Pregunta a la Hermana Nieve por qué el cielo sigue abierto',
+      'Traduje mal una palabra. No era «corona». Era «quien la lleva».',
+      'Cada cierto tiempo alguien despierta en el prado sin memoria y sin oficio. Los textos lo llaman el Vacante.',
+      'El último fue el rey. Ahora eres tú. Por eso te obedecen todas las armas y no solo una.',
+      'Hay seis colosos que sujetan el cielo, uno en cada tierra. Alguien los está enfureciendo. Empieza por el más viejo.',
+    ),
+    [
+      '¿Para qué sirve un Vacante?',
+      'Para llenar un hueco. Todavía no sé cuál, y eso es lo que no me deja dormir.',
+    ],
+    [
+      'Nadie me preguntó si quería',
+      'Al rey tampoco. Dijo que no, y le costó la corona. Puedes decirlo tú también.',
+    ],
+  ),
+  say(
+    6,
+    'Molinera Jimena',
+    'Habla con la Molinera Jimena, en Molinos de Trigal',
+    'El viejo jabalí nunca había bajado al trigo. Ahora se golpea la cabeza contra el suelo, siempre en el mismo sitio.',
+    'Es como si quisiera arrancarse algo. Acaba con eso, por favor.',
+  ),
+  kill(6, 6, 3),
+  say(
+    7,
+    'Guía Sorel',
+    'Habla con el Guía Sorel, en Abrigo del Glaciar',
+    'Cuando cayó el jabalí, el hielo dejó de crujir. Es la primera vez que lo oigo callado.',
+    'Llevaba un clavo bajo la piel, ¿verdad? Grande como una puerta. La sierpe tiene otro en la garganta.',
+    'La gente dice que Nívea canta. No canta. Se queja.',
+  ),
+  kill(7, 7),
+  say(
+    7,
+    'Curtidor Rasil',
+    'Habla con el Curtidor Rasil, en Mercado del Cobre',
+    'Asterión perdió su laberinto el día que le pusieron el clavo. Desde entonces da vueltas en campo abierto.',
+    'Se le ve cansado. Que la última vuelta la dé contigo.',
+  ),
+  kill(7, 8, 4),
+  say(
+    7,
+    'Raicera Nuna',
+    'Habla con la Raicera Nuna, en Raíz Honda',
+    'Raízmadre fue árbol antes que clavo. Le dio sombra a mi abuela.',
+    'No la odies mientras lo haces. Ella lo nota.',
+  ),
+  kill(7, 9),
+  asks(
+    say(
+      7,
+      'Madre Candil',
+      'Habla con Madre Candil',
+      'Cuatro clavos fuera, y se me han apagado cuatro faroles. Vuelven a casa.',
+      'En cada clavo había alguien cosido. Los estás soltando, y a quien los cosió no le gusta.',
+      'Por eso me extrañó que vinieras anoche a pedirme que parara.',
+    ),
+    ['Yo no vine anoche', 'Ya lo sé, criatura. Tú te limpias las botas antes de entrar.'],
+    [
+      '¿Qué te dije exactamente?',
+      'Que el cielo se iba a caer. Era tu voz, pero no respiraba entre palabra y palabra.',
+    ],
+  ),
+  say(
+    8,
+    'Veterano Cinco',
+    'Habla con el Veterano Cinco, en Forja Cenicienta',
+    'Te vi ayer al lado de Sol Caído. Le hablabas al oído y el pájaro ardía más.',
+    'Si no eras tú, corre a pararlo. Si eras tú, corre más.',
+  ),
+  kill(8, 10, 5),
+  asks(
+    say(
+      8,
+      'Niña Eco',
+      'Habla con la Niña Eco, en Santuario del Velo',
+      'La voz del Páramo sabe mi nombre. Antes no tenía cara. Ahora tiene la tuya.',
+      'Dice que el quinto clavo le ha dolido. Y que el sexto es su puño.',
+    ),
+    ['¿Es un monstruo?', 'No. Está sola desde hace muchísimo. Pero hace cosas de monstruo.'],
+    ['¿Qué más dice?', 'Que ojalá hubieras tardado un poco más. Le gustaba oírte dormir.'],
+  ),
+  kill(8, 11, 5),
+  say(
+    8,
+    'El Encapuchado',
+    'Habla con El Encapuchado, en Último Fuego',
+    'He vuelto a por mis cosas. Me llamo Elías. Mi hermana dice que un hombre con nombre no necesita capucha.',
+    'La noche que huí, el rey me contó algo. Todos los Vacantes despertaron en el mismo prado, al sur de Albor.',
+    'La voz también empezó allí. Vuelve donde empezaste. Y no la dejes hablar demasiado.',
+  ),
+  kill(9, SELF, 5),
+  say(
+    9,
+    'Capitana Ruth',
+    'Vuelve a Albor y cuéntaselo a la Capitana Ruth',
+    'Seis inviernos vigilando esta puerta, y hoy la guardia se ha dormido de puro aburrimiento.',
+    'Está llegando gente por el camino del sur. Preguntan en qué año estamos. Les he puesto un plato y ya haremos cuentas.',
+    'Quédate, vete, vuelve. La puerta de Albor no se cierra para ti.',
   ),
 ];
+/** Whether the one with the face of the player is waiting: only then can it be seen. */
+export const facing = (s: Pick<Save, 'tale'>): boolean => {
+  const g = TALE[taleOf(s).step]?.goal;
+  return g?.do === 'unico' && g.id === SELF;
+};
 export const taleOf = (s: Pick<Save, 'tale'>) => s.tale ?? { step: 0, n: 0 };
 export const stepOf = (s: Pick<Save, 'tale'>): Step | undefined => TALE[taleOf(s).step];
 
@@ -340,14 +481,19 @@ export const doneOf = (s: Pick<Save, 'errands'>, id: string, day: number) =>
   s.errands?.day === day ? s.errands.list[id] : undefined;
 
 export type Chat =
-  | { kind: 'cuento' | 'paga' | 'hallado'; lines: string[]; errand?: Errand }
+  | {
+      kind: 'cuento' | 'paga' | 'hallado';
+      lines: string[];
+      errand?: Errand;
+      replies?: Step['replies'];
+    }
   | { kind: 'pide'; lines: string[]; errand: Errand }
   | { kind: 'nada'; lines: string[] };
 /** What someone has to say now. */
 export function chatWith(s: Save, who: string, usual: string[], day = errandDay()): Chat {
   const step = stepOf(s);
   if (step?.goal.do === 'hablar' && step.goal.who === who)
-    return { kind: 'cuento', lines: step.lines! };
+    return { kind: 'cuento', lines: step.lines!, replies: step.replies };
   const mine = errandsOn(day).map((e) => ({ e, n: doneOf(s, e.id, day) }));
   for (const { e, n } of mine) {
     if (n === undefined || n < 0) continue;

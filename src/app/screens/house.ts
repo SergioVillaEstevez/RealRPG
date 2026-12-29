@@ -18,6 +18,7 @@ import { Stage } from '../art/stage';
 import { BAG_SIZE, GameService, HOME_COST, STORE_SIZE } from '../core/game.service';
 import { Item } from '../core/models';
 import { UNIQUES } from '../core/realm';
+import { SELF } from '../core/specs';
 import { Icon } from '../ui/icon';
 import { ItemTile } from '../ui/item-tile';
 
@@ -243,12 +244,14 @@ export class HouseScreen implements AfterViewInit, OnDestroy {
   protected readonly cost = HOME_COST;
   protected readonly room = STORE_SIZE;
   protected readonly max = BAG_SIZE;
-  protected readonly total = UNIQUES.length;
+  protected readonly total = UNIQUES.length - 1;
   protected readonly open = signal<'pared' | 'baul' | null>(null);
   protected readonly slot = signal(0);
   protected readonly night = signal(false);
   protected readonly won = computed(() =>
-    UNIQUES.map((_, i) => i).filter((i) => this.game.save()?.finds?.includes('u' + i)),
+    UNIQUES.map((_, i) => i).filter(
+      (i) => i !== SELF && this.game.save()?.finds?.includes('u' + i),
+    ),
   );
   /** Weapons first: they look best. */
   protected readonly pieces = computed(() =>

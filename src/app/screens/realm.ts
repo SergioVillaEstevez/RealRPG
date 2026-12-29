@@ -2,9 +2,11 @@ import {
   AfterViewInit,
   Component,
   computed,
+  effect,
   ElementRef,
   OnDestroy,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { Euler, Mesh, MeshBasicMaterial, Quaternion, Sprite, Vector3 } from 'three';
@@ -38,6 +40,7 @@ import {
   doneOf,
   errandDay,
   errandsOn,
+  facing,
   Goal,
   lostSpot,
   needOf,
@@ -46,6 +49,7 @@ import {
   stepOf,
   taleOf,
 } from '../core/tales';
+import { SELF } from '../core/specs';
 import {
   At,
   Cache,
@@ -91,7 +95,7 @@ import {
   wander,
 } from '../core/realm';
 import { randomSeed, Rng } from '../core/rng';
-import { chestLoot, randomHunter, rollLoot } from '../core/rules';
+import { chestLoot, neighbour, pale, rollLoot } from '../core/rules';
 import { CueKey } from '../ui/cue';
 import { Cue } from '../ui/controls';
 import { Icon } from '../ui/icon';
@@ -157,6 +161,7 @@ const CHART = 1024;
 /** The virtual world: walking from town to town, hunting, and looking for rifts. */
 @Component({
   selector: 'app-realm',
+  host: { '[class.telling]': '!!talk()' },
   imports: [CueKey, DuelBars, DuelPad, Gear, Icon, Journal, LootList, Skills, Spirits, Stable],
   template: `
     <div class="screen">
@@ -318,11 +323,22 @@ const CHART = 1024;
       }
 
       @if (talk(); as t) {
-        <div class="talk win" role="dialog" [attr.aria-label]="t.who.name" (click)="listen()">
+        <i class="film" aria-hidden="true"></i>
+        <div class="talk" role="dialog" [attr.aria-label]="t.who.name" (click)="listen()">
           <p class="impact">{{ t.who.name }}</p>
-          <p>{{ t.chat.lines[t.line] }}</p>
-          @if (t.line < t.chat.lines.length - 1) {
+          <p class="line" aria-live="polite">
+            <span>{{ said() }}</span><span class="rest" aria-hidden="true">{{ rest() }}</span>
+          </p>
+          @if (!last()) {
             <button class="btn slim">Sigue</button>
+          } @else if (options(); as list) {
+            <div class="replies">
+              @for (o of list; track o[0]) {
+                <button class="btn" (click)="reply(o[1]); $event.stopPropagation()">
+                  {{ o[0] }}
+                </button>
+              }
+            </div>
           } @else if (t.chat.kind === 'pide') {
             <div class="row end">
               <button class="btn ghost slim" (click)="listen(false); $event.stopPropagation()">
@@ -519,7 +535,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected readonly act = signal<Act | null>(null);
   protected readonly found = signal<{ title: string; loot: Loot; overflow: number } | null>(null);
   protected readonly gate = signal<Rift | null>(null);
-  protected readonly talk = signal<{ who: Person; chat: Chat; line: number } | null>(null);
+  protected readonly talk = signal<{
+    who: Person;
+    chat: Chat;
+    line: number;
+    answer?: string;
+  } | null>(null);
   protected readonly atlas = signal(false);
   protected readonly note = signal<{ title: string; text: string; more: string } | null>(null);
   protected readonly menu = signal<string | null>(null);
@@ -565,7 +586,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected readonly open = signal<Rift[]>([]);
   protected readonly legends = computed(() => {
     const used = this.game.save()?.used ?? {};
-    return UNIQUES.filter((u, i) => this.seen()[u.rank] && !(used[`ru:${i}`] > Date.now()));
+    const mine = facing(this.game.save()!);
+    return UNIQUES.filter(
+      (u, i) => (i !== SELF || mine) && this.seen()[u.rank] && !(used[`ru:${i}`] > Date.now()),
+    );
   });
 
   protected readonly ground = LAND;
@@ -622,6 +646,16 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     super();
     this.face = this.game.realm().face;
     this.yaw = this.face + Math.PI;
+    // Two worlds at once are too much for a phone: this one waits.
+    effect(() => {
+      const on = !!this.game.scene();
+      untracked(() => {
+        if (!this.stage || on === this.asleep) return;
+        this.asleep = on;
+        this.stage.paused = on || !!this.menu();
+        if (!on) this.world.wake();
+      });
+    });
   }
   ngAfterViewInit() {
     this.game.setMode('virtual');
@@ -712,6 +746,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       !!this.found() ||
       !!this.gate() ||
       !!this.talk() ||
+      !!this.game.scene() ||
       this.atlas()
     );
   }
@@ -739,6 +774,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.beatAt = now;
     if (this.frames++ === 3) this.veil.set(false);
     const busy = this.busy();
+    this.cue(dt, busy);
+    if (this.talk() && this.typed() < this.words().length) {
+      this.pen += real * 48;
+      this.typed.set(Math.floor(this.pen));
+    }
     this.walk(dt, busy);
     this.clash(dt, busy);
     this.slow += dt;
@@ -758,12 +798,17 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       p.actor.root.visible = far < edge;
       this.emerge(p.actor, far, edge, dt);
       if (far > edge) continue;
-      const to = far < 5 ? Math.atan2(this.at.x - p.x, this.at.z - p.z) : 0;
+      const told = this.talk()?.who === p;
+      // Whoever talks also turns a little to the camera.
+      const to =
+        far < 5 ? Math.atan2(this.at.x - p.x, this.at.z - p.z) + (told ? this.side * 0.6 : 0) : 0;
       if (far < 5) p.actor.root.rotation.y = turn(p.actor.root.rotation.y, to, dt * 5);
       p.actor.update(dt);
       // Names keep a similar size on screen, near or far.
       const eye = this.stage.camera.position.distanceTo(p.actor.root.position);
       p.tag!.scale.setScalar(2.1 * Math.max(0.2, Math.min(1, eye / 9)));
+      p.tag!.visible = !told;
+      if (p.sign) p.sign.s.visible = !told;
       p.sign?.s.position.setY(2.75 + Math.sin(performance.now() / 260) * 0.08);
     }
     for (const c of this.chests.values()) {
@@ -795,6 +840,44 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.saved += dt;
     if (this.saved > 15 && !busy) this.keep();
   }
+  private asleep = false;
+  /** Where the camera is from whoever talks. */
+  private side = 0;
+  /** Seconds without fighting nor anything to look at, and the scene that is due once calm. */
+  private calm = 0;
+  private cue(dt: number, busy: boolean) {
+    if (this.frames < 90 || busy || this.duel() || this.haul() || this.souls.length) this.calm = 0;
+    else if ((this.calm += dt) > 1.4) {
+      this.calm = -1;
+      if (!this.game.cue()) return;
+      this.release();
+      this.unhold();
+      this.keep();
+    }
+  }
+  /** Close to whoever is talking, a little to one side. */
+  private close(k: number) {
+    const s = this.stage;
+    const { who } = this.talk()!;
+    const y = who.actor?.root.position.y ?? heightAt(who.x, who.z);
+    const a = Math.atan2(this.at.x - who.x, this.at.z - who.z);
+    const tall = s.camera.aspect < 0.8;
+    const size = who.actor ? who.actor.root.scale.y / who.actor.size : 1;
+    const spot = (turn: number, d: number) =>
+      new Vector3(who.x + Math.sin(a + turn) * d, y + 1.62 * size, who.z + Math.cos(a + turn) * d);
+    // Whichever side is not inside a wall.
+    const turn = [0.62, -0.62, 0.3, -0.3].find((t) => !this.solid(spot(t, 2.1))) ?? 0.62;
+    this.side = turn;
+    const near = 1 - Math.exp(-this.dt * 7);
+    s.camera.position.lerp(spot(turn, tall ? 2.3 : 1.9), k === 1 ? 1 : near);
+    // The words are below on a phone held upright, so the face goes up.
+    s.look.lerp(new Vector3(who.x, y + (tall ? 1.24 : 1.42) * size, who.z), k === 1 ? 1 : near);
+    if (Math.abs(this.lens.fov - 40) > 0.05) {
+      this.lens.fov += (40 - this.lens.fov) * near;
+      s.camera.fov = this.lens.fov;
+      s.camera.updateProjectionMatrix();
+    }
+  }
   private pose(k: number) {
     const s = this.stage;
     const { x, z } = this.at;
@@ -816,6 +899,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       root.position.copy(seat).sub(new Vector3(0, 0.92, 0).applyEuler(root.rotation));
     }
     if (this.flight) return this.fly(k);
+    if (this.talk()) return this.close(k);
     const { sprinting, gliding } = this.body;
     const riding = this.mounted();
     // Close and low when walking; it opens up with speed and in the air.
@@ -1006,7 +1090,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   /** Who and what is around now. */
   private survey() {
     const now = Date.now();
-    const list = roamers(this.at, FAR() - 6, now).filter((g) => !this.used(g.key));
+    const mine = facing(this.game.save()!);
+    const list = roamers(this.at, FAR() - 6, now).filter(
+      (g) => !this.used(g.key) && (g.unique !== SELF || mine),
+    );
     for (const g of list) {
       // At dusk and dawn those in sight stay a while, instead of changing before one's eyes.
       const twin = g.unique === undefined && (g.night ? g.key.slice(0, -1) : g.key + 'n');
@@ -1039,6 +1126,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         b.actors.forEach((a) => {
           a.root.visible = false;
           a.rise();
+          // Made to look like the player as dressed that time.
+          if (b.g.unique === SELF) return a.dispose();
           const id = b.g.monster + (this.lord(b.g) ? '*' : '');
           const kept = this.spare.get(id) ?? [];
           if (kept.length < 2) this.spare.set(id, [...kept, a]);
@@ -1195,11 +1284,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (this.brood.busy) return false;
     const who = this.people.find((p) => !p.actor && this.gap(p) < NEAR() * 0.85);
     if (who) {
-      const rng = new Rng(who.name.length * 977 + who.name.charCodeAt(0));
-      const h = randomHunter(rng, 12 + (who.rank ?? TOWNS[who.town].rank) * 7);
+      const h = neighbour(who.name, 12 + (who.rank ?? TOWNS[who.town].rank) * 7);
       const a = (who.actor = patiently(() => buildHunter(h.hero, h.equip)));
       a.rig.skin.outdoors(this.world.haze);
       a.rig.skin.u.uFade.value = 0;
+      a.root.scale.setScalar(a.size * h.size);
       this.settle(a, 1.5);
       this.brood.add(this.world.finish(a.rig));
       a.root.position.set(who.x, who.town < 0 ? heightAt(who.x, who.z) : 0.04, who.z);
@@ -1215,18 +1304,22 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (!need) return false;
     const unique = need.g.unique !== undefined;
     const lord = this.lord(need.g);
-    const pool = this.spare.get(need.g.monster + (lord ? '*' : ''));
+    const mirror = need.g.unique === SELF;
+    const pool = mirror ? undefined : this.spare.get(need.g.monster + (lord ? '*' : ''));
     const old = pool?.pop();
-    const a = old ?? patiently(() => buildMonster(need.g.monster, lord));
+    const a =
+      old ?? patiently(() => (mirror ? this.reflection() : buildMonster(need.g.monster, lord)));
     a.rig.skin.outdoors(this.world.haze);
     a.rig.skin.u.uFade.value = 0;
     if (!old) {
-      this.settle(a, lord ? 3 : 1.9);
+      this.settle(a, lord && !mirror ? 3 : 1.9);
       this.brood.add(this.world.finish(a.rig));
       this.stage.scene.add(a.root);
     }
     const huge = unique && UNIQUES[need.g.unique!].huge;
-    a.root.scale.setScalar(a.size * (huge ? HUGE : unique ? 1.3 : need.g.chief ? 0.9 : 1));
+    a.root.scale.setScalar(
+      a.size * (huge ? HUGE : mirror ? 1.12 : unique ? 1.3 : need.g.chief ? 0.9 : 1),
+    );
     need.actors.push(a);
     if (need.actors.length === need.enc.foes.length)
       need.foes = this.fight.add(
@@ -1245,6 +1338,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   private emerge(a: Actor, far: number, edge: number, dt: number) {
     const u = a.rig.skin.u.uFade;
     u.value = Math.min(Math.max(0, Math.min(1, (edge - far) / 10)), u.value + dt * 1.8);
+  }
+  /** The player, with the same clothes and somebody else inside. */
+  private reflection(): Actor {
+    const { hero, equip } = this.game.save()!;
+    return buildHunter({ ...hero, look: pale(hero.look) }, { ...equip, casco: undefined });
   }
   /** Built as the lord of its kind. */
   private lord(g: Roamer) {
@@ -1319,7 +1417,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     super.shout(b);
     if (b.g.unique !== undefined) {
       const { name, huge } = UNIQUES[b.g.unique];
-      this.say(name, '#ff4f6d', huge ? 'Coloso' : 'Monstruo único');
+      this.say(
+        name,
+        '#ff4f6d',
+        b.g.unique === SELF ? 'El Primero' : huge ? 'Coloso' : 'Monstruo único',
+      );
       this.stage.shake = 0.9;
     }
   }
@@ -1602,6 +1704,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       case 'hablar':
         this.face = Math.atan2(a.who.x - this.at.x, a.who.z - this.at.z);
         this.talk.set({ who: a.who, chat: this.game.chat(a.who.name, a.who.lines), line: 0 });
+        this.write();
+        if (a.who.actor)
+          a.who.actor.root.rotation.y = Math.atan2(this.at.x - a.who.x, this.at.z - a.who.z);
         break;
       case 'tienda': {
         this.keep();
@@ -1668,10 +1773,46 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       }
     }
   }
+  /** What is being said, written letter by letter. */
+  private pen = 0;
+  private readonly typed = signal(0);
+  protected readonly words = computed(() => {
+    const t = this.talk();
+    return t ? (t.answer ?? t.chat.lines[t.line]) : '';
+  });
+  protected readonly said = computed(() => this.words().slice(0, this.typed()));
+  protected readonly rest = computed(() => this.words().slice(this.typed()));
+  protected readonly last = computed(() => {
+    const t = this.talk();
+    return !!t && t.line >= t.chat.lines.length - 1;
+  });
+  /** What can be answered now. */
+  protected readonly options = computed(() => {
+    const t = this.talk();
+    if (!t || t.answer || !this.last() || t.chat.kind !== 'cuento') return undefined;
+    return t.chat.replies;
+  });
+  private write() {
+    this.pen = 0;
+    this.typed.set(0);
+  }
+  protected reply(answer: string) {
+    this.talk.update((t) => t && { ...t, answer });
+    this.write();
+  }
   protected listen(yes = true) {
     const t = this.talk();
     if (!t) return;
-    if (yes && t.line < t.chat.lines.length - 1) return this.talk.set({ ...t, line: t.line + 1 });
+    // The first touch completes the words, the next one goes on.
+    if (yes && this.typed() < this.words().length) {
+      this.pen = 1e4;
+      return this.typed.set(this.words().length);
+    }
+    if (yes && !this.last()) {
+      this.talk.set({ ...t, line: t.line + 1 });
+      return this.write();
+    }
+    if (this.options()) return;
     this.talk.set(null);
     this.game.heard(t.who.name, t.chat, yes);
     this.neighbours();

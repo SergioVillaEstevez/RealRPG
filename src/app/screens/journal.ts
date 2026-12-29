@@ -13,13 +13,14 @@ import {
   TALE,
   taleOf,
 } from '../core/tales';
+import { Album } from '../ui/album';
 import { Icon } from '../ui/icon';
 import { Recipes } from '../ui/recipes';
 
 /** Tale, errands, materials and the pages found. */
 @Component({
   selector: 'app-journal',
-  imports: [Recipes, Icon],
+  imports: [Album, Recipes, Icon],
   template: `
     @if (game.save(); as s) {
       <div class="page">
@@ -32,7 +33,7 @@ import { Recipes } from '../ui/recipes';
                 : 'Historia terminada'
             }}
           </p>
-          <h2 class="impact">{{ step() ? chapters[step()!.chapter] : 'El cielo aguanta' }}</h2>
+          <h2 class="impact">{{ step() ? chapters[step()!.chapter] : 'La puerta es tuya' }}</h2>
           @if (step(); as t) {
             <p>
               {{ t.text }}
@@ -45,6 +46,8 @@ import { Recipes } from '../ui/recipes';
           }
           <div class="bar"><i [style.transform]="'scaleX(' + ratio() + ')'"></i></div>
         </section>
+
+        <app-album />
 
         <section>
           <h2 class="impact">Encargos de hoy</h2>

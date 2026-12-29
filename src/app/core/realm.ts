@@ -2,6 +2,7 @@ import { dungeonLevel } from './dungeon';
 import { Encounter, MonsterId, Rank } from './models';
 import { hash, Rng } from './rng';
 import { monsterFoe } from './rules';
+import { SELF } from './specs';
 import { isNight } from './sky';
 
 /**
@@ -871,7 +872,14 @@ const wild = (x: number, z: number, road: number) =>
 const bare = (x: number, z: number) => propsNear({ x, z }, 3.4).every((p) => !p.r);
 
 /** The only ones of their kind: a legend and a colossus in each region. Back the next day. */
-export const UNIQUES: (At & { name: string; monster: MonsterId; rank: Rank; huge?: boolean })[] = [
+export const UNIQUES: (At & {
+  name: string;
+  monster: MonsterId;
+  rank: Rank;
+  huge?: boolean;
+  /** Hits like those of another land. */
+  as?: Rank;
+})[] = [
   { name: 'Colmillo Blanco', monster: 'lobo', rank: 0, x: -194, z: 158 },
   { name: 'Vidriera, la Tejedora', monster: 'arana', rank: 1, x: -145, z: -519 },
   { name: 'Grom Rompemontes', monster: 'orco', rank: 2, x: 466, z: -308 },
@@ -891,6 +899,8 @@ export const UNIQUES: (At & { name: string; monster: MonsterId; rank: Rank; huge
   { name: 'Raízmadre', monster: 'ent', rank: 3, x: -590, z: 20, huge: true },
   { name: 'Sol Caído', monster: 'fenix', rank: 4, x: 260, z: 560, huge: true },
   { name: 'Azgaroth, Puño del Vacío', monster: 'demonio', rank: 5, x: -250, z: 580, huge: true },
+  // Only for whoever gets that far in the tale. It must stay in the place that SELF says.
+  { name: 'La Voz con tu Cara', monster: 'caballero', rank: 0, x: 0, z: 230, as: 5 },
 ];
 export interface Roamer extends At {
   key: string;
@@ -972,7 +982,14 @@ export function roamers(at: At, d: number, now: number): Roamer[] {
   const tomorrow = new Date(now).setHours(24, 0, 0, 0);
   UNIQUES.forEach((u, i) => {
     if (Math.hypot(u.x - at.x, u.z - at.z) < d)
-      out.push({ ...u, key: `ru:${i}`, until: tomorrow, count: 1, unique: i });
+      out.push({
+        ...u,
+        rank: u.as ?? u.rank,
+        key: `ru:${i}`,
+        until: tomorrow,
+        count: 1,
+        unique: i,
+      });
   });
   return out;
 }
@@ -1092,7 +1109,13 @@ export function roamerFight(g: Roamer, playerLevel: number, seed: number) {
   const foes = Array.from({ length: count }, () => monsterFoe(g.monster, level + late, lord));
   if (lord) {
     // Tuned for one hunter: a captain falls sooner than the lord of a dungeon, a colossus does not.
-    const [hp, atk] = !u ? [0.42, 0.8] : u.huge ? [1.15, 1] : [0.7, 0.92];
+    const [hp, atk] = !u
+      ? [0.42, 0.8]
+      : u.huge
+        ? [1.15, 1]
+        : g.unique === SELF
+          ? [1.3, 1]
+          : [0.7, 0.92];
     if (u) foes[0].name = u.name;
     foes[0].hp = Math.round(foes[0].hp * hp);
     foes[0].atk = Math.round(foes[0].atk * atk);

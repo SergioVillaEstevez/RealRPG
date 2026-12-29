@@ -2,6 +2,7 @@ import { felled, gathered, MATS, RECIPES } from './craft';
 import { Save } from './models';
 import { MOUNTS, mountOf } from './mounts';
 import { propsNear, sources, TOWNS, UNIQUES } from './realm';
+import { SELF } from './specs';
 import {
   advance,
   chatWith,
@@ -9,6 +10,7 @@ import {
   DIARY,
   doneOf,
   errandsOn,
+  facing,
   Goal,
   needOf,
   PEOPLE,
@@ -26,10 +28,16 @@ describe('tale and errands', () => {
       const g = step.goal;
       if (g.do === 'hablar') {
         expect(PEOPLE.some((p) => p.name === g.who)).toBe(true);
-        expect(chatWith(s, g.who, [], 1)).toEqual({ kind: 'cuento', lines: step.lines });
+        expect(chatWith(s, g.who, [], 1)).toEqual({
+          kind: 'cuento',
+          lines: step.lines,
+          replies: step.replies,
+        });
       }
       if (g.do === 'llegar') expect(TOWNS[g.id]).toBeTruthy();
       if (g.do === 'unico') expect(step.text).toContain(UNIQUES[g.id].name);
+      // The one with the face of the player waits only for its own step.
+      expect(facing(s)).toBe(g.do === 'unico' && g.id === SELF);
       // Something else does not count.
       expect(advance(s, { do: 'llegar', id: 77 }, 1).steps.length).toBe(0);
       const r = advance(s, deed(g), 1);

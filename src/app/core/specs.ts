@@ -224,6 +224,8 @@ const TAMEABLE: MonsterId[] = [
   'serpiente',
   'fenix',
 ];
+/** Place in the list of legends of the one who wears the face of the player. */
+export const SELF = 12;
 export const shadowKey = (m: MonsterId, boss: boolean, unique?: number) =>
   unique === undefined ? m + (boss ? '*' : '') : `u${unique}`;
 export const follows = (spec: Spec | undefined, s: Pick<Shadow, 'monster'>) =>
@@ -231,6 +233,7 @@ export const follows = (spec: Spec | undefined, s: Pick<Shadow, 'monster'>) =>
 
 /** The monster that can be bound after a victory, if it would add anything. */
 export function prey(save: Save, enc: Encounter): Shadow | null {
+  if (enc.unique === SELF) return null;
   const spec = specOf(save.hero.cls, save.specs);
   const foe = enc.foes[enc.foes.length - 1];
   if (!spec?.pets || !foe.monster) return null;

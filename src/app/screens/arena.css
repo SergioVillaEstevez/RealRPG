@@ -108,8 +108,4 @@
     width: 100px;
     height: 100px;
   }
-  .talk {
-    inset-inline: 18%;
-    min-height: 120px;
-  }
 }

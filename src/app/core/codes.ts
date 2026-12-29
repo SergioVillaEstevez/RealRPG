@@ -8,7 +8,7 @@ import { ROLES } from './styles';
 import { MOUNTS } from './mounts';
 import { MAT_IDS } from './craft';
 import { MAX_BOND, MONSTER_IDS } from './forms';
-import { shadowKey } from './specs';
+import { SELF, shadowKey } from './specs';
 
 /** Words typed in the options, in lower case, and what each one does to the save. */
 export const CODES: Record<string, { text: string; apply: (s: Save) => Save }> = {
@@ -132,7 +132,7 @@ function unlockAll(s: Save): Save {
       ...new Set([
         ...(s.finds ?? []),
         ...[0, 1, 2, 3, 4, 5].map((i) => 'm' + i),
-        ...UNIQUES.map((_, i) => 'u' + i),
+        ...UNIQUES.flatMap((_, i) => (i === SELF ? [] : ['u' + i])),
       ]),
     ],
     home: s.home ?? { stands: [null, null, null, null], store: [] },

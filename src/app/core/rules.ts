@@ -13,6 +13,7 @@ import {
   Encounter,
   Foe,
   Hero,
+  Look,
   Item,
   Loot,
   MonsterId,
@@ -429,4 +430,38 @@ function applyZone(loot: Loot, zone: ZoneId): Loot {
   if (zone === 'tesoro') loot.gold *= 2;
   if (zone === 'caza') loot.xp = Math.round(loot.xp * 1.3);
   return loot;
+}
+
+/** The one who wears the face of the player: the same, without blood in it. */
+export const pale = (look: Look): Look => ({
+  ...look,
+  hairColor: '#e8ebff',
+  hairTip: undefined,
+  skin: '#c3bfd2',
+  aura: '#ff2b4a',
+  eyes: '#ff2b4a',
+  mood: 0,
+  mark: 0,
+});
+
+const WOMEN =
+  /^(Capitana|Hermana|Exploradora|Madre|Centinela|Molinera|Abuela|Regatera|Raicera|Fundidora|Niña|Pía)/;
+/** A neighbour of the virtual world: always the same one for the same name, with the face in view. */
+export function neighbour(name: string, level: number) {
+  const rng = new Rng(name.length * 977 + name.charCodeAt(0));
+  const child = name.startsWith('Niña');
+  const guard = /^(Capitana|Centinela|Vigía)/.test(name);
+  const { hero, equip } = randomHunter(rng, level, guard ? 'tanque' : undefined);
+  const { look } = hero;
+  const body = WOMEN.test(name) ? 'b' : 'a';
+  look.hair = rng.pick(HAIR_FOR[body].slice(0, 5));
+  look.body = child ? 'a' : body;
+  if (/^(Abuel|Madre|Veterano)/.test(name)) {
+    look.hairColor = '#d8dbe6';
+    look.hairTip = undefined;
+  }
+  // In a town only those who guard it, or hide in it, go armed.
+  if (!guard && name !== 'El Encapuchado') delete equip.arma;
+  delete equip.casco;
+  return { hero, equip, size: child ? 0.8 : 1 };
 }

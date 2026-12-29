@@ -34,19 +34,74 @@ header .num {
 }
 .talk {
   position: absolute;
-  inset: auto 14px calc(22px + env(safe-area-inset-bottom));
+  inset: auto 0 0;
   z-index: 9;
   display: grid;
   gap: 8px;
-  padding: 18px 20px;
-  min-height: 160px;
-  align-content: space-between;
+  padding: 90px 24px calc(26px + env(safe-area-inset-bottom));
+  min-height: 300px;
+  align-content: end;
+  background: linear-gradient(180deg, transparent, rgba(4, 4, 12, 0.84) 34%, #04040c);
+  animation: telling 0.35s both;
+}
+.talk > * {
+  width: min(100%, 680px);
+  margin-inline: auto;
 }
 .talk .impact {
   color: var(--gold);
+  font-size: 1.25rem;
+  transform: skewX(-8deg);
+  transform-origin: left;
 }
-.talk .btn {
+.talk .line {
+  min-height: 4.3em;
+  font-size: 1.1875rem;
+  line-height: 1.42;
+  text-shadow: 0 2px 5px #000;
+}
+.talk .rest {
+  visibility: hidden;
+}
+.talk > .btn {
+  width: auto;
+  margin-right: max(0px, calc(50% - 340px));
   justify-self: end;
+}
+.talk .replies {
+  display: grid;
+  gap: 9px;
+}
+.film {
+  position: absolute;
+  inset: 0 -5% auto;
+  z-index: 9;
+  height: calc(5.5% + env(safe-area-inset-top));
+  background: #04040c;
+  clip-path: polygon(0 0, 100% 0, 100% 70%, 0 100%);
+  animation: telling 0.35s both;
+}
+/* While somebody talks there is nothing else on the screen. */
+:host(.telling) :is(header, .tools, .stick, .act, app-duel-pad, .layer) {
+  visibility: hidden;
+}
+@keyframes telling {
+  from {
+    opacity: 0;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .talk {
+    min-height: 0;
+    padding: 46px calc(24px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom))
+      calc(24px + env(safe-area-inset-left));
+  }
+  .talk .line {
+    min-height: 2.9em;
+  }
+  .talk .replies {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 .over .atlas {
   padding: 18px;
