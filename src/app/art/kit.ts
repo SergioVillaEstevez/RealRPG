@@ -410,6 +410,13 @@ varying vec2 vFx, vM;
 ${GRAIN}
 float h1(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
 float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
+// Things are eaten in grains; a shadow, in long tongues that go up.
+float melt(vec3 p) {
+  if (uGhost < .5) return h(p);
+  vec3 q = p * vec3(7., 3.2, 7.) + sin(p.yzx * 5.) * .7;
+  float n = sin(q.x + q.y) * sin(q.z - q.y * 1.3) + sin(q.x * 2.3 - q.z * 1.7 + q.y * 2.) * .5;
+  return clamp(.5 + n * .33, .02, .99);
+}
 void main() {
   // Comes into view little by little, dot by dot.
   if (uFade < 1. && grain(gl_FragCoord.xy) >= uFade) discard;
@@ -422,9 +429,9 @@ void main() {
     if (-e.z < uHole - .7 && (length(e.xy) < 1.5 || -e.z < 1.4) && mod(gl_FragCoord.x + gl_FragCoord.y * 2., 5.) > .9) discard;
   }
   if (uDissolve > 0.) {
-    float n = h(vW);
+    float n = melt(vW);
     if (n < uDissolve) discard;
-    if (n < uDissolve + .09) { gl_FragColor = vec4(uRimA * 3., 1.); return; }
+    if (n < uDissolve + .09) { gl_FragColor = vec4(uGhost > .5 ? uHue * 1.6 : uRimA * 3., 1.); return; }
   }
   vec4 tex = texture2D(uMap, vM / uMapSize);
   vec3 base = vC;

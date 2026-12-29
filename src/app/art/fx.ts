@@ -49,7 +49,7 @@ export function kin(color: string): string {
   return id ? ELEMENTS[id].color : color;
 }
 
-const NOISE = `float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+export const NOISE = `float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
 float f2(vec2 p){ return n2(p)*.56+n2(p*2.1+7.)*.29+n2(p*4.3+3.)*.15; }`;
@@ -293,6 +293,43 @@ void main(){
     // Never in front of the eyes.
     `varying vec2 p; varying vec3 vP; void main(){ p=uv; vP=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
   if(-(modelViewMatrix*vec4(0.,0.,0.,1.)).z<2.6) gl_Position=vec4(0.,0.,2.,1.); }`,
+  );
+}
+
+/**
+ * Living shadow, painted with a dry brush: ink inside, torn into tongues that go up, and a thin line
+ * of cold light along some of its edges. `lie` lays it along the ground, as what is left on the way.
+ */
+export function gloom(color: string, lie = false) {
+  return material(
+    color,
+    { lie: { value: lie ? 1 : 0 } },
+    `uniform float k,seed,lie; varying vec2 p;
+void main(){
+  vec2 u=p*2.-1.;
+  // Everything flows one way: up, or back along the way that was made.
+  vec2 q=lie>.5?vec2(u.x*2.4+k*1.6,u.y*1.3):vec2(u.x*2.3,u.y*1.05-k*2.6); q+=seed;
+  vec2 w=vec2(f2(q),f2(q+5.2))-.5;
+  float n=f2(q*1.7+w*3.)*.72+f2(q*vec2(5.5,2.6)+w*6.)*.28, s;
+  if(lie>.5){ u.y+=w.y*.7; s=(.8-abs(u.y)/(.7-.45*u.x*u.x))*(1.-pow(abs(u.x),4.)); }
+  else {
+    // The higher, the more it curls, and it ends in a point.
+    float up=u.y*.5+.5; u.x+=w.x*1.5*up+sin(u.y*3.2+seed)*.13*up;
+    float wide=.62*sqrt(max(.02,1.-up*.92))*smoothstep(-.12,.22,up);
+    s=1.-length(vec2(u.x/max(.05,wide),max(0.,abs(u.y+.1)-.35)/.62));
+  }
+  s=s*.95+(n-.5)*(lie>.5?1.3:2.1)-k*1.05-.02;
+  vec2 b=1.-abs(p*2.-1.); s-=smoothstep(.2,.0,min(b.x,b.y))*1.5+(lie>.5?0.:max(0.,u.y-.1)*.75);
+  float A=cutout(s); if(A<.004) discard;
+  // Threads of violet turn inside the ink, with the grain of a brush.
+  float thread=ridge(q*1.6+w*3.6), grain=tx(p*.9+seed)-.5;
+  vec3 o=mix(vec3(.014,.007,.034),cA*.5,smoothstep(.42,.75,n+grain*.35));
+  o=mix(o,mix(cA,cB,.45),smoothstep(.88,.98,thread+grain*.2)*.6);
+  float lit=smoothstep(.42,.6,f2(q*.9+9.));
+  o=mix(o,cB,smoothstep(.1,.02,s)*lit*.85); o=mix(o,cC,smoothstep(.035,.0,s)*lit*.9);
+  float a=A*(lie>.5?.82:.95)*(1.-smoothstep(.8,1.,k));
+  gl_FragColor=vec4(o*a,a);
+}`,
   );
 }
 

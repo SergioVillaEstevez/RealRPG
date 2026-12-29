@@ -44,6 +44,8 @@ export interface Clip {
   keys: [number, Pose, number?][];
   /** Seconds until the blow that this one announces: it stays in its last pose, more and more tense. */
   hold?: number;
+  /** Head over heels: one even turn through all its poses, and the floor is wherever they say. */
+  tumble?: boolean;
 }
 /** Several clips are the steps of a combo. */
 export type Clips = Partial<Record<Anim, Clip | Clip[]>>;
@@ -55,8 +57,7 @@ export interface Moves {
 }
 
 /** Metres of two steps, from walking (0) through running (1) to sprinting (2). */
-export const strideOf = (run: number) =>
-  1.3 + Math.min(1, run) * 1.65 + Math.max(0, run - 1) * 0.75;
+export const strideOf = (run: number) => 1.3 + Math.min(1, run) * 2.3 + Math.max(0, run - 1) * 1.05;
 
 /** Of a beast on four legs, walking (0), trotting (1) or galloping (2): how far each leg swings, how
  * much of the time it is on the ground, how much it bends, and the metres covered, for a leg of one. */
@@ -363,11 +364,17 @@ export class Actor {
     const { flow } = this;
     if (!this.dead) {
       flow.chase(pose, speed, dt, steps && !this.horse ? this.crisp : 0);
-      this.settle(flow.plant(dt, !steps && !this.air && !this.horse));
+      this.settle(
+        flow.plant(
+          dt,
+          !steps && !this.air && !this.horse && !this.clip?.tumble,
+          !!this.clip?.tumble,
+        ),
+      );
       if (this.air || this.horse) this.feet.lose();
       else if (!this.flies)
         this.feet.plant(dt, {
-          hold: !steps && this.at[1] < 0.1,
+          hold: !steps && this.at[1] < 0.1 && !this.clip?.tumble,
           quick: !!this.clip,
           floor: this.floor,
         });

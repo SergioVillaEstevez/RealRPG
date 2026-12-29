@@ -46,8 +46,33 @@ const HIP = 0.34;
 const kin = (bone: string) => bone.replace(/[LR]$/, '');
 const smooth = (u: number) => u * u * (3 - 2 * u);
 
+/** One curve through all the poses, that never stops at any of them. */
+function sweep(clip: Clip, name: string, t: number, from: V3, rest: V3): V3 {
+  const at: [number, V3][] = [[0, from]];
+  let end = 0;
+  for (const [d, pose] of clip.keys) at.push([(end += d), pose[name] ?? rest]);
+  const n = at.length - 1;
+  let i = 0;
+  while (i < n - 1 && t > at[i + 1][0]) i++;
+  const [[t0, p], [t1, q]] = [at[i], at[i + 1]];
+  const d = t1 - t0;
+  const u = Math.max(0, Math.min(1, (t - t0) / d));
+  // Speed at each pose: that of going from the one before to the one after.
+  const speed = (j: number, a: number) =>
+    j <= 0 || j >= n ? 0 : (at[j + 1][1][a] - at[j - 1][1][a]) / (at[j + 1][0] - at[j - 1][0]);
+  const [u2, u3] = [u * u, u * u * u];
+  return [0, 1, 2].map(
+    (a) =>
+      (2 * u3 - 3 * u2 + 1) * p[a] +
+      (u3 - 2 * u2 + u) * d * speed(i, a) +
+      (3 * u2 - 2 * u3) * q[a] +
+      (u3 - u2) * d * speed(i + 1, a),
+  ) as V3;
+}
+
 /** Where a joint should be at `t` seconds of a clip that began at `from`. */
 export function between(clip: Clip, name: string, t: number, from: V3, rest: V3): V3 {
+  if (clip.tumble) return sweep(clip, name, t, from, rest);
   const v: V3 = [...from];
   let start = 0;
   clip.keys.forEach(([d, pose, snap = 18], i) => {
@@ -234,8 +259,9 @@ export class Flow {
       this.at[a] = firm ? ease('at', this.at[a], a, at[a]) : pull('at', this.at[a], a, at[a], w, 1);
   }
   /** Height of the body so that its lowest foot is on the ground, unless the pose is a jump. */
-  plant(dt: number, held: boolean): number {
+  plant(dt: number, held: boolean, loose = false): number {
     if (!this.human) return this.at[1];
+    if (loose) this.planted = 0;
     this.planted += ((held && this.at[1] < 0.08 ? 1 : 0) - this.planted) * Math.min(1, dt * 14);
     if (this.planted < 0.01) return this.at[1];
     // Standing straight, the soles are at the end of both bones.

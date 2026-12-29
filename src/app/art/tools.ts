@@ -9,6 +9,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   OctahedronGeometry,
+  Vector3,
 } from 'three';
 import { ClassId } from '../core/models';
 import { Actor } from './actor';
@@ -98,6 +99,12 @@ export function edgeTrail(s: Stage, a: Actor, cls: ClassId, color: string): () =
     s.trail(a.rig.bones[bone], y0, y1, color, () => a.cutting),
   );
   return () => all.forEach((f) => f());
+}
+/** Somewhere along the edge of each blade, in the world. */
+export function edges(a: Actor, cls: ClassId): Vector3[] {
+  return (EDGE[cls] ?? []).map(([bone, y0, y1]) =>
+    a.rig.bones[bone].localToWorld(new Vector3(0, y0 + (y1 - y0) * Math.random(), 0)),
+  );
 }
 
 export interface Wings {

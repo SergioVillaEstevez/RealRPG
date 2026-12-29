@@ -14,7 +14,7 @@ import { Actor } from '../art/actor';
 import { bound } from '../art/bound';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
-import { arrow, double, echo, veil } from '../art/doubles';
+import { arrow, double, echo, vanish } from '../art/doubles';
 import { castSpell, hurl, POSE, spellOf, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
 import { elemental } from '../art/strike';
@@ -889,7 +889,7 @@ export class Fight implements AfterViewInit, OnDestroy {
       a.root.position.copy(SEATS[i]);
       a.root.rotation.y = Math.atan2(FOE.x - SEATS[i].x, FOE.z - SEATS[i].z);
       s.scene.add(a.root);
-      edgeTrail(s, a, m.hero.cls, i ? blowColor() : this.mine);
+      if (!i && this.kit.element) edgeTrail(s, a, m.hero.cls, this.mine);
       return a;
     });
     warmUp(s);
@@ -1080,18 +1080,19 @@ export class Fight implements AfterViewInit, OnDestroy {
       }
       case 'damage':
         if (!e.proc) this.foe.hit();
-        if (e.who === 0 && !e.color && this.def.basic === 'slash') s.slash(foeAt, this.mine, 0.95);
-        s.burst(
-          foeAt,
-          e.color ??
-            (e.crit ? '#ffd257' : e.who < 0 ? this.spec!.color : e.who ? '#9fc4ff' : this.mine),
-          e.crit ? 16 : 7,
-          e.crit ? 1.5 : 1,
-        );
-        if (!e.proc && e.who >= 0) s.impact(foeAt, e.color ?? this.mine, e.crit ? 2.2 : 1.2);
+        // A plain blow needs no more than the number and whoever takes it.
+        if (e.proc || e.color || e.who < 0)
+          s.burst(
+            foeAt,
+            e.color ??
+              (e.crit ? '#ffd257' : e.who < 0 ? this.spec!.color : e.who ? '#9fc4ff' : this.mine),
+            e.crit ? 16 : 7,
+            e.crit ? 1.5 : 1,
+          );
+        if (!e.proc && e.who >= 0 && e.color) s.impact(foeAt, e.color, e.crit ? 2.2 : 1.2);
         if (e.crit) {
           s.shake = Math.max(s.shake, 0.4);
-          if (!e.who) s.punch(foeAt, '#ffd257', { smear: 0.5, lines: 0.45 });
+          if (!e.who && e.color) s.punch(foeAt, '#ffd257', { smear: 0.5, lines: 0.45 });
         }
         this.number(
           foeAt,
@@ -1222,10 +1223,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     const at = this.chest(me);
     if (kind === 'sombra') {
       me.play('dodge');
-      veil(me, '#7a35e8');
-      for (let i = 0; i < 5; i++) this.later(i * 45, () => echo(s, me, '#5a26b8', 0.34));
-      this.later(330, () => veil(me, null));
-      s.puff(at, '#2a1450', 0.8, 0.45);
+      vanish(s, me, (ms, fn) => this.later(ms, fn), 0.34);
     } else if (kind === 'clon') {
       echo(s, me, '#a99bff', 0.3);
       me.play('dodge');

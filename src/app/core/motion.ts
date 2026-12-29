@@ -123,6 +123,7 @@ export class Body {
   brace(n = COST.roll): boolean {
     if (this.aloft || this.roll > 0 || this.stamina <= 0 || this.wish.mount) return false;
     this.pay(n);
+    this.thrust = null;
     return true;
   }
   /** Rolls where it is going, or where it faces. */

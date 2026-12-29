@@ -1,6 +1,6 @@
 import { Group, Vector3 } from 'three';
 import { Actor, strideOf } from './actor';
-import { humanBones, humanMotion } from './hunter';
+import { HUMAN_CLIPS, humanBones, humanMotion } from './hunter';
 import { Rig, Skin } from './kit';
 
 const build = () => {
@@ -56,5 +56,28 @@ describe('gait', () => {
         }
       });
     }
+  });
+  it('rolls once over without stopping, over the floor and not through it', () => {
+    const rig = new Rig(new Skin('#ffffff'));
+    humanBones(rig);
+    const a = new Actor(rig, 1.9, {}, HUMAN_CLIPS, humanMotion);
+    for (let i = 0; i < 30; i++) a.update(1 / 60);
+    a.play('roll');
+    let [last, low, deep] = [0, 9, 9];
+    for (let i = 0; i < 34; i++) {
+      a.update(1 / 60);
+      const { x } = rig.bones['body'].rotation;
+      if (i > 3 && i < 30) expect(x, `frame ${i}`).toBeGreaterThan(last);
+      last = x;
+      a.root.updateMatrixWorld(true);
+      const y = (n: string) => new Vector3().setFromMatrixPosition(rig.bones[n].matrixWorld).y;
+      low = Math.min(low, y('body'));
+      for (const n of ['head', 'footL', 'footR', 'shinL', 'shinR']) {
+        deep = Math.min(deep, y(n));
+      }
+    }
+    expect(last).toBeGreaterThan(5.5);
+    expect(low).toBeLessThan(0.35);
+    expect(deep).toBeGreaterThan(-0.05);
   });
 });

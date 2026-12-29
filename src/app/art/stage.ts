@@ -15,6 +15,7 @@ import {
   Object3D,
   PerspectiveCamera,
   PlaneGeometry,
+  Quaternion,
   Points,
   Scene,
   ShaderMaterial,
@@ -46,6 +47,7 @@ import {
   star,
   stroke,
   tonesOf,
+  NOISE,
   TONES,
   figures,
 } from './fx';
@@ -771,7 +773,7 @@ export class Stage {
   }
   /** Ribbon behind a weapon. It draws only while `on` says so. */
   trail(o: Object3D, y0: number, y1: number, color: string, on: () => boolean): () => void {
-    const N = 16;
+    const N = 30;
     const pos = new Float32Array(N * 6);
     const age = new Float32Array(N * 4);
     const idx: number[] = [];
@@ -788,14 +790,15 @@ export class Stage {
       premultipliedAlpha: true,
       depthWrite: false,
       side: DoubleSide,
-      uniforms: { ...tonesOf(color), o: { value: 0 } },
+      uniforms: { ...tonesOf(color), o: { value: 0 }, t: { value: 0 } },
       vertexShader: `varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-      fragmentShader: `${TONES} uniform float o; varying vec2 p;
+      fragmentShader: `${TONES}${NOISE} uniform float o,t; varying vec2 p;
 void main(){
-  // A flat band behind the edge of the blade, that gets thinner as it gets old.
-  float age=max(0.,1.-p.x), s=p.y-1.+age*.85, a=cutout(s)*min(1.,o*2.);
+  // It burns behind the edge of the blade: whole next to it, torn into tongues as it gets old.
+  float age=max(0.,1.-p.x), n=f2(vec2(p.x*5.+t*2.5,p.y*3.4-t*1.4));
+  float s=min(p.y-1.+age*.95,(1.-p.y)*1.6+.12)+(n-.56)*(.12+p.x*.95), a=cutout(s)*min(1.,o*2.);
   if(a<.004) discard;
-  vec3 q=ramp(.15+s*.75+step(.95,p.y)*age*.6); a*=mix(.35,.9,smoothstep(.0,.6,s));
+  vec3 q=ramp(.12+s*1.15+age*.22); a*=mix(.55,.92,smoothstep(.0,.3,s));
   gl_FragColor=vec4(q*a,a*.92);
 }`,
     });
@@ -804,6 +807,17 @@ void main(){
     mesh.visible = false;
     this.scene.add(mesh);
     const v = new Vector3();
+    /** Where the hand is, which way the blade points and how long a metre of it is. */
+    type Held = [Vector3, Vector3, number];
+    const now: Held = [new Vector3(), new Vector3(0, 1, 0), 1];
+    const was: Held = [new Vector3(), new Vector3(0, 1, 0), 1];
+    const [turn, part, aim] = [new Quaternion(), new Quaternion(), new Vector3()];
+    const hold = (h: Held) => {
+      o.localToWorld(h[0].set(0, 0, 0));
+      o.localToWorld(h[1].set(0, 1, 0)).sub(h[0]);
+      h[2] = h[1].length();
+      h[1].divideScalar(h[2] || 1);
+    };
     let time = 0;
     let level = 0;
     const way = new Float32Array(N);
@@ -814,23 +828,36 @@ void main(){
       const lit = on();
       if (lit && level < 0.05) {
         for (let i = 0; i < N; i++) put(i);
+        hold(was);
         laid = 0;
       }
       level = Math.max(0, Math.min(1, level + dt * (lit ? 14 : -7)));
       mesh.visible = level > 0;
       if (!mesh.visible) return;
-      // One sample every sixtieth of a second, whatever the screen does.
+      // A hundred and twenty samples in a second, whatever the screen does.
       time += dt;
-      const steps = Math.min(4, Math.floor(time * 60));
-      time -= steps / 60;
+      m.uniforms['t'].value += dt;
+      const steps = Math.min(10, Math.floor(time * 120));
+      time -= Math.floor(time * 120) / 120;
       laid += steps;
       u.value = Math.min(level, laid / (N - 1));
       if (steps) pos.copyWithin(steps * 6, 0, (N - steps) * 6);
       put(0);
-      // Fills what fell between two frames.
-      for (let i = 1; i < steps; i++)
-        for (let q = 0; q < 6; q++)
-          pos[i * 6 + q] = pos[q] + ((pos[steps * 6 + q] - pos[q]) * i) / steps;
+      // Between two frames the blade turned around the hand: the ribbon does too, without corners.
+      hold(now);
+      if (steps > 1) {
+        turn.setFromUnitVectors(now[1], was[1]);
+        for (let i = 1; i < steps; i++) {
+          v.lerpVectors(now[0], was[0], i / steps);
+          aim.copy(now[1]).applyQuaternion(part.identity().slerp(turn, i / steps));
+          const l = now[2] + ((was[2] - now[2]) * i) / steps;
+          for (let q = 0; q < 3; q++) {
+            pos[i * 6 + q] = v.getComponent(q) + aim.getComponent(q) * y0 * l;
+            pos[i * 6 + 3 + q] = v.getComponent(q) + aim.getComponent(q) * y1 * l;
+          }
+        }
+      }
+      if (steps) hold(was);
       g.attributes['position'].needsUpdate = true;
       // It thins with the way made, not only with time: a whip of one frame has a point as well.
       let sum = 0;

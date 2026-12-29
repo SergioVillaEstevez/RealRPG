@@ -241,6 +241,7 @@ export abstract class Arena implements Playable {
           return b?.actors[b.foes.indexOf(r)];
         },
         hue: () => this.reign()?.color ?? blowColor(this.kit().element),
+        essence: () => (this.kit().element ? blowColor(this.kit().element) : null),
         reign: () => this.reign(),
         petHue: () => this.game.spec()?.color ?? '#ffffff',
         buzz: (ms) => this.controls.buzz(ms),
@@ -271,7 +272,11 @@ export abstract class Arena implements Playable {
     this.hero.rooted = true;
     this.hero.tempo = TEMPO[hero.cls];
     this.hero.floor = (x, z) => this.ground.height(x, z);
-    this.unedge = edgeTrail(this.stage, this.hero, hero.cls, blowColor(this.kit().element));
+    // Only what the weapon is imbued with leaves a trail.
+    const { element } = this.kit();
+    this.unedge = element
+      ? edgeTrail(this.stage, this.hero, hero.cls, blowColor(element))
+      : undefined;
   }
   /** Puts on what has just been chosen. True when it was something else. */
   protected redress(ready?: Actor): boolean {

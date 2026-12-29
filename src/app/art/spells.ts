@@ -27,7 +27,7 @@ import { facet, loft } from './kit';
 import { claws, flames, geyser, lightning } from './strike';
 import { aura, splash, swirl } from './aura';
 import { kin, mineral, moon, stroke, styleOf, tonesOf, TONES } from './fx';
-import { arrow } from './doubles';
+import { arrow, wisp as shadow } from './doubles';
 import { paint, Stage } from './stage';
 
 /** The families of effects a skill can have. */
@@ -867,5 +867,6 @@ export function warmUp(s: Stage) {
     flames(s, at, c, 1, 1, 1);
     lightning(s, at, up, c);
     arrow(s, at, up, c);
+    shadow(s, at);
   });
 }

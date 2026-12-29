@@ -2,11 +2,11 @@ import { signal } from '@angular/core';
 import { BufferAttribute, BufferGeometry, CircleGeometry, Group, Mesh, Vector3 } from 'three';
 import { Actor } from '../art/actor';
 import { charged, COVERED } from '../art/combos';
-import { arrow, double, echo, veil } from '../art/doubles';
-import { aura } from '../art/aura';
+import { arrow, double, echo, vanish } from '../art/doubles';
 import { castSpell, debris, hurl, POSE, spellOf } from '../art/spells';
 import { Stage } from '../art/stage';
-import { claws, elemental, finisher, flames, geyser } from '../art/strike';
+import { claws, elemental, ember, flames } from '../art/strike';
+import { edges } from '../art/tools';
 import { Telegraph } from '../art/telegraph';
 import { Skill } from '../core/data';
 import { AFFINITY, ElementId, ELEMENTS } from '../core/elements';
@@ -28,6 +28,8 @@ export interface Ring {
   view(r: Rival): Actor | undefined;
   /** Colour of the blows of the hunter, and of those of the creatures that follow. */
   hue(): string;
+  /** That of what the weapon is imbued with, if anything. */
+  essence(): string | null;
   petHue: () => string;
   /** The monarch the hunter is being, if any. */
   reign(): Monarch | null;
@@ -63,39 +65,7 @@ export interface Hud {
 }
 
 const TWIN = '#a99bff';
-const SHADE = '#7a35e8';
 const NOVA_HUE = '#ffe07a';
-/** Of each blade and each step: when, tilt, size, whether it comes back, and height. */
-type Arc = [ms: number, roll: number, size: number, back?: boolean, up?: number];
-const ARCS: Partial<Record<ClassId, Arc[][]>> = {
-  guerrero: [
-    [[185, 0.14, 1.3]],
-    [[165, -0.62, 1.32, true]],
-    [
-      [60, 0.05, 1],
-      [150, -0.12, 1.08],
-      [315, Math.PI / 2 - 0.12, 1.5, false, 0.6],
-    ],
-  ],
-  asesino: [
-    [[75, 0.55, 0.78]],
-    [[75, -0.55, 0.78, true]],
-    [
-      [85, 0.72, 0.9],
-      [100, -0.72, 0.9, true],
-    ],
-    [
-      [40, 0.08, 0.82],
-      [150, -0.14, 0.88],
-      [260, 0.1, 0.82],
-    ],
-    [
-      [225, Math.PI / 2 - 0.35, 1.05],
-      [245, Math.PI / 2 + 0.35, 1.05, true],
-    ],
-  ],
-  tanque: [[], [[105, 0.2, 1]], [], [[215, Math.PI / 2 - 0.15, 1.22, false, 0.6]]],
-};
 
 /** Metres that each weapon steps into its blows. */
 const STRIDE: Partial<Record<ClassId, number>> = { guerrero: 0.95, asesino: 0.85, tanque: 0.8 };
@@ -113,8 +83,6 @@ export class Brawl {
   holding = false;
   /** The button of the shield is held, and the feet are still. */
   covering = false;
-  /** When the last great blow was drawn. */
-  private grand = -9;
   /** Seconds left of the swing, in which the hunter hardly walks. */
   swing = 0;
   /** Seconds in which time runs slowly. */
@@ -134,7 +102,6 @@ export class Brawl {
   /** Seconds that the button has been down, and those holding a great blow back. */
   private pressed = 0;
   charge: number | null = null;
-  private glow = 0;
   /** Seconds out of balance, and drinking. */
   daze = 0;
   sip = 0;
@@ -260,7 +227,7 @@ export class Brawl {
     if (this.swing > 0 && this.since < this.cut - 0.02) fight.recall();
     if (fight.attackCd > 0.02 || fight.down) return;
     this.nth++;
-    this.charge = this.glow = 0;
+    this.charge = 0;
     this.want = null;
     ring.draw();
     ring.hero().act(charged(fight.cls));
@@ -275,12 +242,8 @@ export class Brawl {
     this.since = 0;
     this.cut = this.due = 9;
     this.face = to ? this.way(to) : this.wish.l > 0.15 ? this.wish.way : this.face;
-    if (t < FULL && (this.glow -= dt) <= 0) {
-      this.glow = 0.2;
-      s.gather(this.at(hero, 0.7), ring.hue(), 7, 0.6 + t * 0.4);
-    }
     if (t < FULL && t + dt >= FULL) {
-      s.loop(this.at(hero, 0.7), s.camera.position, ring.hue(), 0.9, 0.22);
+      s.gather(this.at(hero, 0.7), '#ffffff', 12, 0.7);
       ring.buzz(25);
     }
     if (this.holding && t < FULL + 0.45) return;
@@ -294,7 +257,8 @@ export class Brawl {
     const { ring, fight } = this;
     const { body } = ring;
     if (body.gliding || body.spent || this.daze > 0 || this.sip > 0) return false;
-    if (fight.attackCd > 0) return false;
+    // There is always breath left to get out of the way.
+    if (fight.attackCd > 0 || body.stamina < 8) return false;
     const falls = body.aloft && body.high > 0.45;
     if (falls && (body.high > 7 || !fight.melee)) return false;
     if (falls) how = { plunge: body.plunge() };
@@ -303,7 +267,7 @@ export class Brawl {
     if (!hit) return false;
     this.want = null;
     this.nth++;
-    body.pay(effortOf(fight.cls, hit.last || how.charge !== undefined));
+    body.pay(Math.min(body.stamina - 6, effortOf(fight.cls, hit.last || how.charge !== undefined)));
     ring.draw();
     const hero = ring.hero();
     const { step, last, to } = hit;
@@ -330,7 +294,6 @@ export class Brawl {
         (this.far(to) < 4.6 + to.r && apart(ask, this.way(to)) < (asked ? 0.65 : 1.1)));
     this.face = mine ? this.way(to) : asked ? ask : null;
     if (fight.melee) {
-      if (!beast) this.blade(step, at - (chain.at ?? 0.15));
       // Each blow takes its own step, whoever is there, but never through the foe.
       const own = how.rush ? 2.5 : (STRIDE[fight.cls] ?? 0.8) * (last ? 1.35 : 1);
       const room = mine ? Math.max(0.04, this.far(to) - to.r - 0.95) : own;
@@ -346,7 +309,6 @@ export class Brawl {
         ring.later(at * 1000, () => {
           const p = this.front(hero, 0.8);
           p.y = s.floor(p.x, p.z);
-          s.shockwave(p, ring.hue(), 1);
           s.dust(p, '#cbb796', 0.9, 6);
           s.shake = Math.max(s.shake, 0.5);
         });
@@ -403,58 +365,31 @@ export class Brawl {
         } else s.bolt(hand, goal, color, last ? 1.6 : 1.1, time);
       });
   }
-  /** The way of the blade around the hunter, whether it finds someone or not. */
-  private blade(step: number, late = 0) {
+  /** What burns, freezes or crackles on the blade falls from it while it cuts. */
+  private shed(dt: number) {
     const { ring, fight } = this;
-    const s = ring.stage;
     const hero = ring.hero();
-    const me = this.nth;
-    // If it is cut short, there is nothing to see.
-    const later = (ms: number, fn: () => void) =>
-      ring.later(Math.max(0, ms * TEMPO[fight.cls] + late * 1000), () => me === this.nth && fn());
-    for (const [ms, roll, size, back, up = 0.55] of ARCS[fight.cls]?.[step] ?? [])
-      later(ms, () => {
-        const face = this.face ?? hero.root.rotation.y;
-        s.sweep(this.at(hero, up), face, ring.hue(), hero.tall * size, roll, back);
-      });
-    const { cls } = fight;
-    if (cls === 'guerrero' && step === 2)
-      later(345, () => {
-        const at = this.front(hero, 1.6);
-        at.y = s.floor(at.x, at.z);
-        s.shockwave(at, ring.hue(), 0.9);
-        s.dust(at, '#cbb796', 0.8, 5);
-        debris(s, at, '#a89a80', 9, 0.9, 0.08);
-        s.shake = Math.max(s.shake, 0.45);
-      });
-    if (cls === 'tanque' && step === 0)
-      later(125, () => {
-        s.bolt(this.front(hero, 0.5), this.front(hero, 2.9), ring.hue(), 2.4, 0.1);
-        s.loop(this.front(hero, 1.5), this.front(hero, 4), ring.hue(), 0.5, 0.22);
-      });
-    if (cls === 'tanque' && step === 2)
-      later(150, () => {
-        const at = this.front(hero, 1.1);
-        s.loop(at, this.front(hero, 4), '#dfeaff', 1, 0.3);
-        s.puff(at, '#dfe6f5', 0.45, 0.35);
-      });
+    const hue = ring.essence();
+    if (!hue || !hero.cutting || fight.shape || (this.drop -= dt) > 0) return;
+    this.drop = 0.03;
+    for (const at of edges(hero, fight.cls)) ring.stage.strew(at, hue, 1, 0.35, 0.55, 0.5);
   }
+  private drop = 0;
   /** Gets out of the way as the weapon in hand does it. */
   evade(face: number) {
-    // In the middle of a blow it waits for it to be given, and then it is the first thing done.
-    const left = this.swing > 0 ? Math.max(0, this.due - this.since) : 0;
-    if (!this.slip(face)) this.want = { t: Math.min(0.7, 0.28 + left), go: () => this.slip(face) };
+    // Nothing goes before it: only a blow taken makes it wait.
+    if (!this.slip(face)) this.want = { t: 0.3 + this.daze, go: () => this.slip(face) };
   }
   private slip(face: number): boolean {
     const { ring, fight } = this;
     const { body, stage: s } = ring;
     const kind = fight.dodge;
     const hero = ring.hero();
-    if (this.daze > 0 || (this.swing > 0 && this.since < this.due && this.charge === null))
-      return false;
-    // Whatever the arm was doing, it stops here.
+    if (this.daze > 0) return false;
+    // Whatever the arm was doing, it stops here, and a blow that had not landed never does.
     const go = (ok: boolean) => {
       if (!ok) return false;
+      fight.recall();
       this.swing = this.stop = this.sip = 0;
       this.face = this.want = this.charge = null;
       this.nth++;
@@ -475,12 +410,7 @@ export class Brawl {
       fight.evade();
       if (kind === 'sombra') {
         hero.play('shade');
-        veil(hero, SHADE);
-        ring.later(270, () => veil(hero, null));
-        for (let i = 0; i < 6; i++)
-          ring.later(i * 42, () => echo(s, hero, i % 2 ? '#3b1a78' : SHADE, 0.36));
-        s.puff(here.add(new Vector3(0, 0.7, 0)), SHADE, 0.5, 0.4);
-        s.gather(this.at(hero), SHADE, 14, 0.9);
+        vanish(s, hero, ring.later, 0.27);
         return true;
       }
       hero.play('blink');
@@ -590,6 +520,7 @@ export class Brawl {
     this.since += dt;
     this.daze = Math.max(0, this.daze - dt);
     this.sip = Math.max(0, this.sip - dt);
+    this.shed(dt);
     if (this.holding) this.pressed += dt;
     if (this.charge !== null) this.strain(dt, this.charge);
     else if (this.holding && !fight.shape && this.pressed > HOLD) this.hoard();
@@ -768,40 +699,22 @@ export class Brawl {
           const kick = (heavy ? 1.7 : 1) * (quick ? 0.6 : 1);
           s.nudge(e.last ? 0 : side * 0.22 * kick, e.last ? -0.4 : -0.05 * kick, 3.2 * kick);
           ring.buzz(heavy ? 28 : 12);
-          const size = Math.min(1.7, a.tall / 1.9);
-          const now = fight.time;
-          if (e.last && now - this.grand > 0.3) {
-            this.grand = now;
-            finisher(s, at, a.root.position, ring.hue(), size);
-            aura(s, hero.root.position, ring.hue(), hero.tall / 1.9, 0.8);
-          } else {
-            const light = fight.cls === 'asesino' && !fight.shape ? 0.8 : 1;
-            s.slash(at, ring.hue(), (e.crit ? 1.35 : 1.05) * size * light);
-            if (fight.cls === 'guerrero' && !fight.shape)
-              s.gash(at, ring.hue(), 2.6 * size, e.step ? 0.7 : 0.1, 0.3);
-            s.impact(at, ring.hue(), (e.crit ? 1.7 : 0.95) * size * light);
-          }
         }
-        s.burst(
-          at,
-          e.color ?? (e.crit ? '#ffd257' : e.pet ? ring.petHue() : ring.hue()),
-          e.crit ? 16 : 7,
-          e.crit ? 1.5 : 1,
-        );
-        if (own && !e.color && !fight.melee) {
-          s.impact(at, ring.hue(), e.crit ? 1.9 : 1.1);
-          if (fight.cls === 'arquero' && !fight.shape) s.gash(at, ring.hue(), 1.6, 0.05, 0.22);
-          if (e.last && fight.time - this.grand > 0.3) {
-            this.grand = fight.time;
-            const base = a.root.position;
-            s.shockwave(base, ring.hue(), 1.1);
-            s.punch(at, ring.hue(), { smear: 0.4, lines: 0.5 });
-            if (fight.cls === 'sanador') geyser(s, base, ring.hue(), 0.6, 5, 0.6);
-          }
+        // A plain blow speaks for itself: the body that takes it, the stop and the number.
+        const plain = own && !e.color;
+        if (!plain)
+          s.burst(
+            at,
+            e.color ?? (e.crit ? '#ffd257' : ring.petHue()),
+            e.crit ? 16 : 7,
+            e.crit ? 1.5 : 1,
+          );
+        if (plain && !fight.melee) {
+          s.burst(at, ring.hue(), 5, 0.8);
         }
         if (e.crit && own) {
-          s.shake = Math.max(s.shake, 0.4);
-          s.punch(at, '#ffd257', { smear: 0.5, lines: 0.45 });
+          s.shake = Math.max(s.shake, plain ? 0.25 : 0.4);
+          if (!plain) s.punch(at, '#ffd257', { smear: 0.5, lines: 0.45 });
         }
         this.number(
           at,
@@ -814,7 +727,7 @@ export class Brawl {
       case 'element': {
         const a = ring.view(e.to);
         if (!a) break;
-        elemental(s, e.element, this.at(a), a.root.position, Math.min(1.8, a.tall / 1.9));
+        ember(s, e.element, this.at(a), a.root.position, Math.min(1.8, a.tall / 1.9));
         break;
       }
       case 'windup': {

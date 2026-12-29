@@ -138,14 +138,17 @@ export const STYLES: Record<ClassId, Style> = {
     dodge: 'destello',
   },
 };
-/** Out in the world weapons weigh: every blow takes this many times longer, and hits as much harder. */
+/**
+ * Out in the world weapons weigh: every blow takes this many times longer, and hits as much harder
+ * and a little more, so that fights with a lord do not drag on.
+ */
 export const TEMPO: Record<ClassId, number> = {
-  guerrero: 1.36,
-  asesino: 1.12,
-  tanque: 1.26,
-  mago: 1.12,
-  arquero: 1.14,
-  sanador: 1.12,
+  guerrero: 1.2,
+  asesino: 1,
+  tanque: 1.14,
+  mago: 1.05,
+  arquero: 1.05,
+  sanador: 1.05,
 };
 /** Breath that a blow takes from a hundred. */
 const EFFORT: Record<ClassId, number> = {
@@ -167,7 +170,7 @@ export function weighty(cls: ClassId): Step[] {
     l = STYLES[cls].steps.map((s) => ({
       ...s,
       cd: s.cd * k,
-      mult: s.mult * k,
+      mult: s.mult * k * 1.05,
       at: (s.at ?? 0.15) * k,
     }));
     slowed.set(cls, l);

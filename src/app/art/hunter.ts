@@ -1106,35 +1106,118 @@ const open: Clip = {
   ],
 };
 /** Tucked into a ball, once over. */
-const ball: Pose = {
-  torso: [0.75, 0, 0],
-  head: [0.6, 0, 0],
-  armR: [-1.1, 0, -0.35],
-  armL: [-1.1, 0, 0.35],
-  foreR: [-1.5, 0, 0],
-  foreL: [-1.5, 0, 0],
-  thighL: [-1.9, 0, 0.08],
-  thighR: [-1.75, 0, -0.08],
-  shinL: [2.1, 0, 0],
-  shinR: [2, 0, 0],
-};
+/** Dives over a shoulder, goes along the back and comes up on its feet. The hip goes over the
+ * shoulders and then under them, as whatever rolls on its back does. */
 const roll: Clip = {
+  tumble: true,
   keys: [
-    [0.12, { ...ball, body: [1.3, 0, 0], at: [0, -0.42, 0.05] }, 22],
-    [0.15, { ...ball, body: [3.6, 0, 0], at: [0, -0.5, 0.1] }, 22],
-    [0.15, { ...ball, body: [6.28, 0, 0], at: [0, -0.46, 0] }, 24],
     [
+      // Drops, and both hands look for the floor.
+      0.11,
+      {
+        body: [0.75, 0.1, 0],
+        torso: [0.55, 0.15, 0],
+        head: [0.1, 0, 0],
+        armR: [-1.9, 0, -0.35],
+        armL: [-2.1, 0, 0.3],
+        foreR: [-0.45, 0, 0],
+        foreL: [-0.4, 0, 0],
+        thighL: [-1.35, 0, 0.08],
+        shinL: [1.25, 0, 0],
+        thighR: [-0.15, 0, -0.08],
+        shinR: [0.75, 0, 0],
+        at: [0, -0.27, 0.08],
+      },
+    ],
+    [
+      // Pushes with the leg behind: the head goes in and the shoulder takes the floor.
+      0.1,
+      {
+        body: [1.95, 0.25, 0.22],
+        torso: [0.8, 0.2, 0.1],
+        head: [0.75, 0, 0.15],
+        armR: [-1.6, 0, -0.5],
+        armL: [-1.7, 0, 0.45],
+        foreR: [-1.3, 0, 0],
+        foreL: [-1.3, 0, 0],
+        thighL: [-1.45, 0, 0.12],
+        shinL: [1.8, 0, 0],
+        thighR: [-0.75, 0, -0.1],
+        shinR: [1.15, 0, 0],
+        at: [0, -0.3, 0.12],
+      },
+    ],
+    [
+      // On its shoulders, with the hip above.
+      0.1,
+      {
+        body: [3.3, 0.25, 0.25],
+        torso: [0.95, 0.1, 0.1],
+        head: [0.8, 0, 0.1],
+        armR: [-1.15, 0, -0.4],
+        armL: [-1.15, 0, 0.4],
+        foreR: [-1.75, 0, 0],
+        foreL: [-1.75, 0, 0],
+        thighL: [-2.05, 0, 0.14],
+        shinL: [2.2, 0, 0],
+        thighR: [-1.75, 0, -0.12],
+        shinR: [2.0, 0, 0],
+        at: [0, -0.4, 0.12],
+      },
+    ],
+    [
+      // Along the back, as round as it can.
+      0.1,
+      {
+        body: [4.65, 0.12, 0.12],
+        torso: [0.95, 0, 0],
+        head: [0.6, 0, 0],
+        armR: [-1.0, 0, -0.35],
+        armL: [-1.0, 0, 0.35],
+        foreR: [-1.6, 0, 0],
+        foreL: [-1.6, 0, 0],
+        thighL: [-2.1, 0, 0.14],
+        shinL: [2.3, 0, 0],
+        thighR: [-1.95, 0, -0.14],
+        shinR: [2.15, 0, 0],
+        at: [0, -0.77, 0.06],
+      },
+    ],
+    [
+      // Feet under the body, still low.
+      0.11,
+      {
+        body: [5.9, 0, 0],
+        torso: [0.8, 0, 0],
+        head: [-0.05, 0, 0],
+        armR: [-0.85, 0, -0.4],
+        armL: [-1.1, 0, 0.45],
+        foreR: [-0.9, 0, 0],
+        foreL: [-0.8, 0, 0],
+        thighL: [-1.4, 0, 0.12],
+        shinL: [1.85, 0, 0],
+        thighR: [-0.8, 0, -0.14],
+        shinR: [2.1, 0, 0],
+        at: [0, -0.52, 0],
+      },
+    ],
+    [
+      // And up, with a step.
       0.2,
       {
         body: [6.28, 0, 0],
-        torso: [0.5, 0, 0],
-        thighL: [-1, 0, 0.05],
-        shinL: [1.2, 0, 0],
-        thighR: [0.2, 0, -0.05],
-        shinR: [1, 0, 0],
-        at: [0, -0.26, 0],
+        torso: [0.38, 0, 0],
+        head: [-0.24, 0, 0],
+        armR: [0.25, 0, -0.42],
+        armL: [-0.45, 0, 0.4],
+        foreR: [-0.9, 0, 0],
+        foreL: [-1.1, 0, 0],
+        thighL: [-0.9, 0, 0.06],
+        shinL: [0.95, 0, 0],
+        thighR: [0.1, 0, -0.06],
+        shinR: [0.75, 0, 0],
+        at: [0, -0.17, 0],
       },
-      18,
     ],
   ],
 };
@@ -1472,9 +1555,9 @@ function stride(a: Actor, t: number, pose: Pose) {
   // A wave that is highest when the left foot lands, or a part of a turn later.
   const wave = (late: number, n = 1) => Math.cos((turn - late) * Math.PI * 2 * n) * k;
   // Part of the turn each foot spends on the ground, and what it travels meanwhile.
-  const down = mix(0.6, 0.33, 0.27);
+  const down = mix(0.6, 0.27, 0.225);
   const span = strideOf(run) * down * k;
-  const y = -mix(0.03, 0.08, 0.1) * k - wave(down / 2 + mix(0, 0.02), 2) * mix(0.016, 0.046, 0.05);
+  const y = -mix(0.03, 0.08, 0.1) * k - wave(down / 2 + mix(0, 0.02), 2) * mix(0.016, 0.05, 0.055);
   // The weight goes over the foot that is on the ground, and that side of the hip goes up.
   const side = wave(down / 2);
   const roll = side * mix(0.05, 0.055, 0.045);
@@ -1494,7 +1577,7 @@ function stride(a: Actor, t: number, pose: Pose) {
     ['L', turn],
     ['R', (turn + 0.5) % 1],
   ] as const) {
-    const [to, from] = [span * 0.44, -span * 0.56];
+    const [to, from] = [span * mix(0.46, 0.38), -span * mix(0.54, 0.62)];
     let [fz, fy, tip] = [0, 0, 0];
     if (own < down) {
       const u = own / down;
@@ -1504,21 +1587,32 @@ function stride(a: Actor, t: number, pose: Pose) {
       tip = land * (1 - flat) ** 2 + push * off ** 1.7;
     } else {
       const u = (own - down) / (1 - down);
+      // Leaves behind, the heel goes up to the seat, the knee passes high and the leg opens to
+      // come back under the body before it lands.
       fz = path(u, [
         from,
-        from - mix(0, 0.14, 0.2) * k,
-        mix(-0.02, -0.06) * k,
-        to + mix(0.02, 0.12, 0.2) * k,
+        from + mix(0.03, -0.1, -0.16) * k,
+        mix(from * 0.45, -0.34, -0.36) * (r ? 1 : k),
+        mix(to * 0.45, 0.1, 0.16) * (r ? 1 : k),
+        to + mix(0.02, 0.2, 0.22) * k,
         to,
       ]);
       fy = path(u, [
         0,
-        mix(0.07, 0.3, 0.33) * k,
-        mix(0.08, 0.33, 0.34) * k,
-        mix(0.05, 0.22, 0.27) * k,
+        mix(0.06, 0.2, 0.24) * k,
+        mix(0.085, 0.38, 0.4) * k,
+        mix(0.075, 0.34, 0.41) * k,
+        mix(0.045, 0.15, 0.2) * k,
         0,
       ]);
-      tip = path(u, [push, push * 1.15, mix(0.1, 0.45, 0.5) * k, land * 0.7, land]);
+      tip = path(u, [
+        push,
+        mix(push * 1.1, 1.25) * k,
+        mix(0.35, 1.3) * k,
+        mix(0.08, 0.55, 0.6) * k,
+        land * 0.8,
+        land,
+      ]);
     }
     // The ankle turns around the toes or around the heel, whichever is on the ground.
     const end = tip > 0 ? BALL : HEEL;
@@ -1547,9 +1641,9 @@ function stride(a: Actor, t: number, pose: Pose) {
   // What hangs from springs gets there late: it is asked for that much before.
   const lag = mix(0.055, 0.087, 0.1);
   // The chest turns against the hip and nods with every step; the head looks ahead.
-  const chest = wave(-lag) * mix(0.08, 0.2, 0.24);
+  const chest = wave(-lag) * mix(0.08, 0.26, 0.32);
   const nod = wave(down * 0.6, 2) * mix(0.014, 0.035, 0.045);
-  const tilt = mix(0.05, 0.24, 0.42) * k + nod + lean;
+  const tilt = mix(0.05, 0.3, 0.46) * k + nod + lean;
   // Arms go against the legs, and are furthest when the legs are: just before each foot lands.
   const arm = wave(mix(0, -0.05) - lag);
   const elbow = wave(mix(0.07, -0.01) - lag);
@@ -1576,11 +1670,11 @@ function stride(a: Actor, t: number, pose: Pose) {
     const [up, low, hand] = ['arm' + s, 'fore' + s, 'hand' + s];
     const full = !a.away && (s === 'R' || a.laden || a.carry?.L !== undefined);
     if (!full) {
-      // Elbow at a right angle: the hand goes from the hip to the chin, and a little inwards.
+      // Elbows away from the ribs and at a right angle: the hand goes from the hip to the chin.
       pose[up] = [
-        swing * mix(0.36, 0.74, 0.92) + mix(0.02, 0.24, 0.26) * k,
-        out * Math.min(0, swing) * mix(0.05, 0.42),
-        out * (0.13 + mix(0, 0.09) * k),
+        swing * mix(0.36, 0.86, 0.94) + mix(0.02, 0.2, 0.24) * k,
+        out * Math.min(0, swing) * mix(0.05, 0.3),
+        out * (0.15 + mix(0.03, 0.33, 0.36) * k),
       ];
       pose[low] = [
         mix(-0.26, -1.62, -1.72) * k + bend * mix(0.14, 0.3, 0.36),
@@ -1596,9 +1690,9 @@ function stride(a: Actor, t: number, pose: Pose) {
     const goal = a.carry?.[s] ?? own;
     const shield = s === 'L' && a.laden;
     const [ua, fa] = shield ? [u[0], f[0]] : [mix(u[0], 0.42, 0.62), mix(f[0], -0.52, -0.42)];
-    const x = ua + swing * mix(0.2, shield ? 0.2 : 0.34, shield ? 0.24 : 0.3);
+    const x = ua + swing * mix(0.2, shield ? 0.24 : 0.5, shield ? 0.28 : 0.46);
     const e = fa + bend * mix(0.08, 0.16);
-    pose[up] = [x, u[1], shield ? u[2] : mix(u[2], out * 0.3, out * 0.36)];
+    pose[up] = [x, u[1], shield ? u[2] : mix(u[2], out * 0.5, out * 0.55)];
     pose[low] = [e, f[1] * (1 - r * 0.6), f[2]];
     pose[hand] = [own + (goal - own) * r - (x + e + tilt) + swing * 0.1, w[1] * (1 - r), w[2]];
   }

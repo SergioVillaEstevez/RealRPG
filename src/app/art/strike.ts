@@ -196,6 +196,16 @@ export function elemental(s: Stage, id: ElementId, at: Vector3, base: Vector3, s
       s.loop(at, s.camera.position, color, 1.5 * size, 0.4, true);
   }
 }
+/** What the weapon carries takes hold of whoever it cuts, without filling the screen. */
+export function ember(s: Stage, id: ElementId, at: Vector3, base: Vector3, size = 1) {
+  const { color } = ELEMENTS[id];
+  const low = V(base.x, s.floor(base.x, base.z), base.z);
+  if (id === 'fuego') flames(s, base, color, 0.6 * size, 0.7, 1);
+  else if (id === 'hielo') fangs(s, base, color, 4, 0.5 * size, 0.9, true);
+  else if (id === 'rayo') lightning(s, at.clone().add(V(rand(0.6), 1, 0)), low, color, 0.45, 0.25);
+  else s.puff(at, color, 0.35 * size, 0.6, 0, V(0, 0.6, 0));
+  s.strew(at, color, 4, 0.7, size, 1);
+}
 /** The last blow of a chain. */
 export function finisher(s: Stage, at: Vector3, base: Vector3, color: string, size = 1) {
   s.slash(at, color, 1.5 * size, 0.7);
