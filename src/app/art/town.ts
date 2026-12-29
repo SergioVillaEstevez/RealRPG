@@ -877,7 +877,7 @@ export function buildTown(
   haze: Color,
 ): { rig: Rig; work: () => Generator<void> } {
   const skin = new Skin(style.lamp, 0.004);
-  skin.outdoors(haze);
+  skin.outdoors(haze, true);
   skin.u.uKey.value.set(0.4, 0.75, 0.5);
   skin.u.uTiles.value = tiles();
   const rig = patiently(() => new Rig(skin));

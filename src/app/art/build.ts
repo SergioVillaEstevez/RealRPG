@@ -31,7 +31,7 @@ const [STONE, MOSS, IRON] = ['#a9b2c9', '#8a94ad', '#59607a'];
 /** One of the pieces of a house, with its foot at the origin and facing +z. */
 export function buildPiece(k: PieceId, haze: Color, aura: string): Rig {
   const skin = new Skin(aura, 0.004);
-  skin.outdoors(haze);
+  skin.outdoors(haze, true);
   skin.u.uKey.value.set(0.4, 0.75, 0.5);
   const rig = new Rig(skin);
   rig.bone('all', null, [0, 0, 0]);
@@ -332,7 +332,7 @@ export class Estate {
     private readonly aura: string,
   ) {
     for (const s of [this.skin, this.tiles]) {
-      s.outdoors(haze);
+      s.outdoors(haze, true);
       s.u.uKey.value.set(0.4, 0.75, 0.5);
       s.u.uShade.value = 0.5;
     }

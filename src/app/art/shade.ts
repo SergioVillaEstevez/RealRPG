@@ -25,11 +25,13 @@ export const SHADE = {
   sMat: { value: new Matrix4() },
   sOn: { value: 0 },
   sPix: { value: 1 / 1024 },
+  /** Whether the edges are smoothed, for those who can. */
+  sSoft: { value: 1 },
   sSun: SUN,
 };
 /** `shade(w, b)`: 0 in the sun, 1 in the shade, ignoring what stands closer than `b` metres. */
 export const SHADE_GLSL = /* glsl */ `
-uniform sampler2D sMap; uniform mat4 sMat; uniform float sOn, sPix; uniform vec3 sSun;
+uniform sampler2D sMap; uniform mat4 sMat; uniform float sOn, sPix, sSoft; uniform vec3 sSun;
 float shade(vec3 w, float b){
   if(sOn<=0.) return 0.;
   vec3 p=(sMat*vec4(w+sSun*b,1.)).xyz;
@@ -37,11 +39,21 @@ float shade(vec3 w, float b){
   float edge=smoothstep(.5,.42,max(e.x,e.y));
   if(edge<=0.||p.z>1.) return 0.;
   float s=0.;
-  s+=step(texture2D(sMap,p.xy+vec2(-.6,-.25)*sPix).r,p.z);
-  s+=step(texture2D(sMap,p.xy+vec2(.25,-.6)*sPix).r,p.z);
-  s+=step(texture2D(sMap,p.xy+vec2(.6,.25)*sPix).r,p.z);
-  s+=step(texture2D(sMap,p.xy+vec2(-.25,.6)*sPix).r,p.z);
-  return s*.25*edge*sOn;
+  if(sSoft<.5){
+    for(int i=0;i<4;i++) s+=step(texture2D(sMap,p.xy+(i==0?vec2(-.6,-.25):i==1?vec2(.25,-.6):i==2?vec2(.6,.25):vec2(-.25,.6))*sPix).r,p.z);
+    return s*.25*edge*sOn;
+  }
+  // Each tap melts into the next pixel of the map, so that the edge is soft and not a stair.
+  vec2 q=p.xy/sPix-.5, f=fract(q), a=(floor(q)+.5)*sPix;
+  vec4 r0, r1;
+  r0.x=step(texture2D(sMap,a+vec2(-1.,-1.)*sPix).r,p.z); r0.y=step(texture2D(sMap,a+vec2(0.,-1.)*sPix).r,p.z);
+  r0.z=step(texture2D(sMap,a+vec2(1.,-1.)*sPix).r,p.z); r0.w=step(texture2D(sMap,a+vec2(-1.,0.)*sPix).r,p.z);
+  r1.x=step(texture2D(sMap,a).r,p.z); r1.y=step(texture2D(sMap,a+vec2(1.,0.)*sPix).r,p.z);
+  r1.z=step(texture2D(sMap,a+vec2(-1.,1.)*sPix).r,p.z); r1.w=step(texture2D(sMap,a+vec2(0.,1.)*sPix).r,p.z);
+  float s8=step(texture2D(sMap,a+vec2(1.,1.)*sPix).r,p.z);
+  vec3 kx=vec3(1.-f.x,1.,f.x)*.5, ky=vec3(1.-f.y,1.,f.y)*.5;
+  s=dot(kx,vec3(r0.xyz))*ky.x+dot(kx,vec3(r0.w,r1.xy))*ky.y+dot(kx,vec3(r1.zw,s8))*ky.z;
+  return s*edge*sOn;
 }`;
 
 /** Marks something as solid to the light. Outlines are left out: they would only fatten it. */
@@ -78,7 +90,10 @@ export class Shade {
   /** `ahead` is the middle of what is seen. */
   draw(gl: WebGLRenderer, scene: Scene, ahead: Vector3, strength: number) {
     SHADE.sOn.value = strength;
-    if (strength <= 0 || this.frame++ % this.every) return;
+    if (strength <= 0) return;
+    // The first one cannot wait: what is there may belong to another stage.
+    const mine = SHADE.sMap.value === this.rt.depthTexture;
+    if (mine && this.frame++ % this.every) return;
     const { cam, half, size } = this;
     cam.position.copy(ahead).addScaledVector(SUN.value, 75);
     cam.lookAt(ahead);

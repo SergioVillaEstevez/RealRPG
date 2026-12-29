@@ -149,6 +149,15 @@ export class Actor {
     } else this.begin(c);
     this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
   }
+  /** Acts a clip that is not among its own. */
+  act(c: Clip) {
+    if (this.dead) return;
+    this.swinging = false;
+    this.begin(c);
+  }
+  /** Where it looks, on top of whatever it does: down and to its left, in radians. */
+  gaze: [number, number] | null = null;
+  private readonly eyes: [number, number] = [0, 0];
   private begin(c: Clip) {
     this.clip = c;
     this.t = 0;
@@ -256,6 +265,17 @@ export class Actor {
       speed = 20;
     }
     const human = !!this.rig.bones['footL'];
+    for (const i of [0, 1])
+      this.eyes[i] += ((this.gaze?.[i] ?? 0) - this.eyes[i]) * Math.min(1, dt * 3.4);
+    if (Math.abs(this.eyes[0]) + Math.abs(this.eyes[1]) > 0.002) {
+      // The head goes first and the chest follows it a little.
+      const more = (b: string, k: number) => {
+        const [x, y, z] = pose[b] ?? this.rig.rest[b] ?? [0, 0, 0];
+        pose[b] = [x + this.eyes[0] * k, y + this.eyes[1] * k, z];
+      };
+      more('head', 0.75);
+      more('torso', 0.25);
+    }
     const steps =
       (this.gait || human) && this.walking > 0.05 && !this.clip && !this.dead && !this.air;
     this.crisp = steps && !this.horse ? Math.min(70, this.crisp + dt * 260) : 7;

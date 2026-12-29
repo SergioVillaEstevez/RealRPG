@@ -25,7 +25,8 @@ import { Prop, Source } from '../core/realm';
 import { hash, Rng } from '../core/rng';
 import { AIR, facet, GRAIN, loft, smoothNormals, spike, TONE, V3 } from './kit';
 import { LANDS } from './lands';
-import { casts, SHADE, SHADE_GLSL } from './shade';
+import { DENT_GLSL, NATURE_GLSL, sow } from './nature';
+import { casts } from './shade';
 import { Stage } from './stage';
 
 /* ---------- pieces ---------- */
@@ -48,6 +49,8 @@ interface Part {
   /** Without outline. */
   bare?: boolean;
 }
+/** Width of the ink around them, in metres. */
+const LINE = 0.011;
 /** Pieces joined in one. Leaves are shaded as round masses; the rest, face by face. */
 function carve(parts: Part[]): { fill: BufferGeometry; ink: BufferGeometry } {
   const all = parts.map(({ g, c, p = [0, 0, 0], r = [0, 0, 0], s = 1, ...o }) => {
@@ -68,7 +71,10 @@ function carve(parts: Part[]): { fill: BufferGeometry; ink: BufferGeometry } {
     const kind = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       tint.set([base.r, base.g, base.b], i * 3);
-      kind.set([o.glow ? 1 : 0, soft ? 1 : o.bark ? 0.3 : 0, o.sway ?? (soft ? 1 : 0)], i * 3);
+      kind.set(
+        [o.glow ? 1 : 0, o.leaf ? 1 : soft ? 0.8 : o.bark ? 0.3 : 0, o.sway ?? (soft ? 1 : 0)],
+        i * 3,
+      );
     }
     if (!o.leaf) q.setAttribute('tint', new BufferAttribute(tint, 3));
     q.setAttribute('kind', new BufferAttribute(kind, 3));
@@ -82,9 +88,9 @@ function carve(parts: Part[]): { fill: BufferGeometry; ink: BufferGeometry } {
   for (let i = 0; i < pos.count; i++)
     pos.setXYZ(
       i,
-      pos.getX(i) + hull.getX(i) * 0.03,
-      pos.getY(i) + hull.getY(i) * 0.03,
-      pos.getZ(i) + hull.getZ(i) * 0.03,
+      pos.getX(i) + hull.getX(i) * LINE,
+      pos.getY(i) + hull.getY(i) * LINE,
+      pos.getZ(i) + hull.getZ(i) * LINE,
     );
   return { fill, ink };
 }
@@ -95,7 +101,7 @@ function brush(line: boolean, haze: Color, band: Vector4, me: Vector2): ShaderMa
   return new ShaderMaterial({
     side: line ? BackSide : DoubleSide,
     uniforms: {
-      ...SHADE,
+      ...sow(),
       fog: { value: haze },
       k: AIR,
       tone: TONE,
@@ -121,12 +127,9 @@ void main(){
   p=viewMatrix*p; v=p.xyz; gl_Position=projectionMatrix*p;
 }`,
     fragmentShader: `uniform vec3 fog,tone; uniform float k,hero; varying vec3 c,n,w,v; varying vec2 q,gone; varying float up;
-${SHADE_GLSL}
+${NATURE_GLSL}
+${DENT_GLSL}
 ${GRAIN}
-float h(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5); }
-float noise(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
-  return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
-  mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
 void main(){
   float d=-v.z;
   if(gone.x>0.||gone.y<1.){ float g=grain(gl_FragCoord.xy); if(g<gone.x||g>=gone.y) discard; }
@@ -137,26 +140,53 @@ void main(){
   vec3 o=c;
   ${
     line
-      ? 'o=c*vec3(.13,.13,.2)*tone;'
+      ? 'o=c*vec3(.2,.19,.2)*tone;'
       : `bool leaf=q.y>.5, bark=q.y>.2&&!leaf;
   vec3 m=gl_FrontFacing||leaf?normalize(n):-normalize(n);
-  float s=dot(m,sSun);
-  if(leaf) s+=(noise(w*5.)-.5)*.4+(noise(w*1.7)-.5)*.3;
-  if(bark) o*=.8+.36*step(.5,noise(w*vec3(13.,1.6,13.)));
-  else if(!leaf) o*=.9+.2*smoothstep(.45,.55,noise(w*2.4));
+  // Less paint and more plant: colours lose a little of their purity.
+  o=mix(vec3(dot(o,vec3(.3,.55,.15))),o,leaf?.86:.72);
+  vec2 g=abs(m.y)>.7?w.xz:vec2(abs(m.x)>abs(m.z)?w.z:w.x,w.y);
+  vec4 big=texture2D(nMap,g/3.1);
   float sh=shade(w+m*.08,leaf?.5:.12);
-  s=mix(s,min(s,-.05),sh);
-  o*=mix(vec3(.46,.52,.74),vec3(1.),smoothstep(.1,.16,s));
-  // Leaves have a middle tone too, and glow a little against the light.
-  if(leaf) o*=mix(.86,1.,smoothstep(.4,.46,s));
-  o*=1.+.2*smoothstep(.74,.79,s);
-  // Darker where it meets the ground.
-  if(!leaf) o*=mix(.72,1.,smoothstep(0.,.4,up));
-  o=min(o,vec3(.88))*tone;
+  if(q.y<.9&&leaf&&k>0.){
+    // Round masses from afar: their edge is broken as leaves would break it.
+    vec4 t=texture2D(nMap,g*.55); float edge=1.-abs(dot(normalize(n),normalize(cameraPosition-w)));
+    if(t.g+t.a*.5>2.02-edge*1.25) discard;
+    o*=.62+.75*t.g; m=normalize(m+vec3(t.g-.5,t.a-.5,t.r-.5)*1.1);
+  }
+  if(leaf){
+    vec3 e=normalize(w-cameraPosition);
+    vec4 t=texture2D(nMap,w.xz*.21+w.y*.13);
+    o*=.7+.62*t.g; o*=mix(vec3(.9,.98,.86),vec3(1.1,1.03,.88),t.r);
+    // The sun goes through the leaves on the far side.
+    float thru=pow(max(0.,dot(e,sSun)),3.)*(1.-sh*.8);
+    m=normalize(m+vec3(t.g-.5,0.,t.r-.5)*.9);
+    vec3 light=daylight(m,sSun,sh*.85)*mix(.72,1.,smoothstep(-.7,.4,m.y));
+    o=o*(light*tone+lamps(w,m))+c*vec3(1.05,1.,.5)*thru*.55*tone;
+  } else {
+    float rough;
+    if(bark){
+      // Deep streaks along the trunk, and moss on one side.
+      vec4 t=texture2D(nMap,vec2(g.x*1.5,g.y*.24)), f=texture2D(nMap,g*1.3);
+      rough=t.g*.7+f.g*.3; o*=.42+1.05*rough;
+      o=mix(o,vec3(.10,.15,.05),smoothstep(.55,.85,big.r+.25*smoothstep(.9,0.,up))*.55);
+    } else {
+      // Rock in layers, with cracks and lichen.
+      vec4 f=texture2D(nMap,g*.9), s=texture2D(nMap,vec2(g.x*.12,g.y*.85));
+      float crack=smoothstep(.72,.95,big.b)*.5;
+      rough=s.r*.45+f.g*.4+big.r*.15-crack*.5; o*=.5+.95*(s.r*.4+f.g*.35+big.r*.25)-crack*.55;
+      o=mix(o,o*vec3(.86,.96,.68),smoothstep(.6,.8,big.g)*.7);
+    }
+    if(nFine>0.) m=dent(m,w,rough,.075*(1.-smoothstep(10.,30.,d)));
+    vec3 light=daylight(m,sSun,sh);
+    // Darker where it meets the ground.
+    light*=mix(.5,1.,smoothstep(0.,.55,up));
+    o*=light*tone+lamps(w,m);
+  }
+  o=min(o,vec3(.86));
   o=mix(o,c*1.15,q.x);`
   }
-  float f=length(v)*k;
-  gl_FragColor=vec4(mix(o,fog,1.-exp(-f*f)),1.);
+  gl_FragColor=vec4(airy(o,w,fog,k),1.);
 }`,
   });
 }
@@ -310,7 +340,7 @@ function crown(masses: Mass[], deep: string, light: string, fine: boolean, seed:
     if (!fine) return [{ g: ball(), c: i % 3 === 2 ? light : mid, p: [x, y, z], s: r }];
     return [
       { g: ball(), c: deep, p: [x, y, z], s: [rx * 0.93, ry * 0.93, rz * 0.93], bare: true },
-      leaves([x, y, z], r, Math.round(200 * rx * k + 50), 0.3, deep, light, rng),
+      leaves([x, y, z], r, Math.round(400 * rx * k + 80), 0.215, deep, light, rng),
     ];
   });
 }
@@ -957,6 +987,11 @@ export const rowOf = (p: Prop, far = false) =>
   `${p.region}:${p.kind}:${hash(p.key) % SHAPES}${far ? '~' : ''}`;
 export const bedOf = (s: Source) =>
   s.kind === 'planta' && s.rare ? 'flor' : s.kind === 'veta' && s.rare ? 'mana' : s.kind;
+/** How wide and how tall each thing grows: trees rise well over whoever walks under them. */
+export function girth(bed: string): [number, number] {
+  const kind = bed.split(':')[1];
+  return kind === 'arbol' || kind === 'alto' ? [1.16, 1.5] : [1, 1];
+}
 interface Look {
   band: Vector4;
   fill: ShaderMaterial;
@@ -1051,6 +1086,7 @@ export class Garden {
     for (const [bed, all] of groups) {
       const kind = bed.split(':')[1];
       const parts = partsOf(bed);
+      const [wide, tall] = girth(bed);
       const lined = all.findIndex((p) => far(p) > this.inked);
       for (const [j, mesh] of this.bed(
         bed,
@@ -1061,7 +1097,7 @@ export class Garden {
         for (let i = 0; i < mesh.count; i++) {
           const p = all[i];
           m.makeRotationY(p.turn)
-            .scale(new Vector3(p.size, p.size, p.size))
+            .scale(new Vector3(p.size * wide, p.size * tall, p.size * wide))
             .setPosition(p.x, p.y, p.z);
           mesh.setMatrixAt(i, m);
         }
@@ -1072,6 +1108,12 @@ export class Garden {
       if (!groups.has(bed)) meshes.forEach((x) => (x.count = 0));
   }
   dispose() {
-    this.beds.forEach((b) => b.forEach((m) => m.dispose()));
+    this.beds.forEach((b) =>
+      b.forEach((m) => {
+        m.removeFromParent();
+        m.geometry.dispose();
+        m.dispose();
+      }),
+    );
   }
 }

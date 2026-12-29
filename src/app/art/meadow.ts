@@ -15,10 +15,10 @@ import {
   Vector3,
   Vector4,
 } from 'three';
-import { heights, SIDE, SPAN, STEP } from '../core/realm';
+import { heights, SIDE, SPAN } from '../core/realm';
 import { Rng } from '../core/rng';
 import { AIR, TONE } from './kit';
-import { SHADE, SHADE_GLSL } from './shade';
+import { NATURE_GLSL, sow } from './nature';
 import { Stage } from './stage';
 
 /** Three colours of flower for each land. */
@@ -33,14 +33,19 @@ const PETALS = [
 /** Those who bend the grass as they go. */
 export const FEET = 4;
 
-const VERTEX = /* glsl */ `
+/** The land that the grass grows on: a square of so many metres, with so many points on each side. */
+export interface Plot {
+  span: number;
+  side: number;
+}
+const vertex = ({ span, side }: Plot) => /* glsl */ `
 uniform sampler2D high, soil; uniform vec3 at; uniform float reach, t, gale, bloom; uniform vec4 feet[${FEET}];
-uniform vec3 petals[18];
+uniform vec3 petals[18], tone;
 attribute vec4 spot; attribute vec2 part;
-varying vec3 c; varying float dark, far, tip;
-${SHADE_GLSL}
+varying vec3 c, l, wp; varying float tip;
+${NATURE_GLSL}
 float ground(vec2 p){
-  vec2 q=clamp((p+${(SPAN / 2).toFixed(1)})/${STEP.toFixed(1)},0.,${(SIDE - 1.001).toFixed(3)});
+  vec2 q=clamp((p+${(span / 2).toFixed(3)})/${(span / (side - 1)).toFixed(4)},0.,${(side - 1.001).toFixed(3)});
   ivec2 i=ivec2(floor(q)); vec2 f=fract(q);
   float b=texelFetch(high,i+ivec2(1,0),0).r, d=texelFetch(high,i+ivec2(0,1),0).r;
   // The same two triangles that are drawn.
@@ -51,10 +56,11 @@ float ground(vec2 p){
 float hh(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5); }
 float nn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y); }
+float own2(vec4 s){ return hh(s.wz*57.); }
 void main(){
   // The same tufts go round and round: those left behind come up ahead.
   vec2 p=mod(spot.xy-at.xz+reach,2.*reach)-reach+at.xz;
-  vec4 s=texture2D(soil,(p/${STEP.toFixed(1)}+${((SIDE - 1) / 2).toFixed(1)}+.5)/${SIDE.toFixed(1)});
+  vec4 s=texture2D(soil,(p/${(span / (side - 1)).toFixed(4)}+${((side - 1) / 2).toFixed(1)}+.5)/${side.toFixed(1)});
   float land=floor(s.a*8.), full=fract(s.a*8.)/.9;
   float gap=distance(p,at.xz)/reach;
   float field=nn(p*.11+3.), k;
@@ -79,21 +85,30 @@ void main(){
   }
   q.xz+=bend*up*up*k; q.y*=1.-low*.45*up;
   vec3 w=vec3(p.x,y-.03,p.y)+q;
-  dark=shade(vec3(p.x,y+.12,p.y),.06);
-  tip=up;
   if(part.y>.5) c=petals[int(land)*3+int(mod(floor(spot.z*97.),3.))];
   else {
-    c=mix(s.rgb,s.rgb*vec3(1.22,1.2,.86)+vec3(.03,.045,0.),up*(.55+.45*gust*gale));
-    c*=.94+.16*nn(p*.8);
+    // Each tuft with its own green, some of them dry.
+    vec4 m=texture2D(nMap,p/83.); float own=hh(spot.zw*91.);
+    c=s.rgb*mix(vec3(.72,.86,.66),vec3(1.26,1.12,.82),m.r*.7+.15+own*.3);
+    c=mix(c,c*vec3(1.55,1.2,.7),step(.86,own)*.8);
+    // The small ones have no dark heart: from afar they would be black dots.
+    c*=mix(mix(.95,.45,smoothstep(.15,.6,k)),1.24,up)*(.9+.2*own);
   }
-  vec4 v=viewMatrix*vec4(w,1.); far=length(v.xyz);
+  tip=up; wp=w;
+  float sh=shade(vec3(p.x,y+.12,p.y),.06);
+  // Lit as the ground is, and through the blade when it stands against the sun.
+  vec3 e=normalize(w-cameraPosition);
+  float thru=max(0.,dot(e,sSun)); thru*=thru*thru;
+  vec3 n=normalize(vec3(bend.x*.8+(own2(spot)-.5)*.5,1.,bend.y*.8));
+  l=daylight(n,sSun,sh)*tone+vec3(1.,.95,.45)*tone*(thru*1.3+gust*gale*.10)*up*(1.-sh)+lamps(w,n);
+  vec4 v=viewMatrix*vec4(w,1.);
   gl_Position=projectionMatrix*v;
 }`;
 const FRAGMENT = /* glsl */ `
-uniform vec3 fog, tone; uniform float k; varying vec3 c; varying float dark, far, tip;
+uniform vec3 fog; uniform float k; varying vec3 c, l, wp; varying float tip;
+${NATURE_GLSL}
 void main(){
-  vec3 o=min(c*mix(vec3(1.),vec3(.5,.56,.8),dark),vec3(.88))*tone;
-  float f=far*k; gl_FragColor=vec4(mix(o,fog,1.-exp(-f*f)),1.);
+  gl_FragColor=vec4(airy(min(c*l,vec3(.86)),wp,fog,k),1.);
 }`;
 
 /** Curved blades around a point. `part` holds how high each corner is, and whether it is petal. */
@@ -102,13 +117,13 @@ function clump(flower: boolean): BufferGeometry {
   const pos: number[] = [];
   const part: number[] = [];
   const idx: number[] = [];
-  const n = flower ? 3 : 5;
+  const n = flower ? 3 : 6;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * 6.28 + rng.range(-0.4, 0.4);
     const [ca, sa] = [Math.cos(a), Math.sin(a)];
     const d = rng.range(0.03, 0.2);
-    const h = flower ? rng.range(0.34, 0.52) : rng.range(0.26, 0.5);
-    const wide = flower ? 0.012 : rng.range(0.026, 0.04);
+    const h = flower ? rng.range(0.34, 0.52) : rng.range(0.22, 0.52);
+    const wide = flower ? 0.012 : rng.range(0.015, 0.027);
     const lean = rng.range(0.06, 0.2);
     const b = pos.length / 3;
     const put = (u: number, side: number) => {
@@ -145,7 +160,7 @@ function clump(flower: boolean): BufferGeometry {
 }
 
 /** Heights of the land, for the graphics card. */
-function relief(): DataTexture {
+export function relief(): DataTexture {
   const t = new DataTexture(Float32Array.from(heights()), SIDE, SIDE, RedFormat, FloatType);
   t.minFilter = t.magFilter = NearestFilter;
   t.needsUpdate = true;
@@ -154,7 +169,6 @@ function relief(): DataTexture {
 
 /** Grass and flowers all around the hunter. They live in the graphics card: nothing to plant. */
 export class Meadow {
-  private readonly high = relief();
   private readonly soil: DataTexture;
   private readonly meshes: Mesh<InstancedBufferGeometry, ShaderMaterial>[];
   private readonly feet = Array.from({ length: FEET }, () => new Vector4(0, 0, 1, 0));
@@ -163,10 +177,12 @@ export class Meadow {
     stage: Stage,
     haze: Color,
     soil: Uint8Array,
+    high: DataTexture,
     count: number,
     private readonly reach: number,
+    plot: Plot = { span: SPAN, side: SIDE },
   ) {
-    this.soil = new DataTexture(soil, SIDE, SIDE, RGBAFormat);
+    this.soil = new DataTexture(soil, plot.side, plot.side, RGBAFormat);
     this.soil.minFilter = this.soil.magFilter = NearestFilter;
     this.soil.needsUpdate = true;
     const petals = PETALS.flat().map((h) => new Color(h));
@@ -188,8 +204,8 @@ export class Meadow {
         new ShaderMaterial({
           side: DoubleSide,
           uniforms: {
-            ...SHADE,
-            high: { value: this.high },
+            ...sow(),
+            high: { value: high },
             soil: { value: this.soil },
             at: { value: new Vector3() },
             reach: { value: reach },
@@ -202,7 +218,7 @@ export class Meadow {
             tone: TONE,
             k: AIR,
           },
-          vertexShader: VERTEX,
+          vertexShader: vertex(plot),
           fragmentShader: FRAGMENT,
         }),
       );
@@ -236,7 +252,6 @@ export class Meadow {
       m.geometry.dispose();
       m.material.dispose();
     });
-    this.high.dispose();
     this.soil.dispose();
   }
 }

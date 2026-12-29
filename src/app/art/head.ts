@@ -12,6 +12,7 @@ import { buildHair, CUTS, FRINGE_CUTS } from './hair';
 import { faceOf, JAW_SHAPES, NOSE_SHAPES } from './face-shapes';
 import { alpha, mix } from './ink';
 import { loft, lock, Paint, Rig, shade, V3 } from './kit';
+import { NATURE_GLSL } from './nature';
 import { paintFeatures } from './portrait-head';
 
 const pick = <T>(list: T[], i = 0): T => list[i] ?? list[0];
@@ -302,8 +303,9 @@ function faceMesh(rig: Rig, look: Look, rings: Ring[]): Mesh {
     transparent: true,
     depthWrite: false,
     uniforms: { ...u, map: { value: map } },
-    vertexShader: `varying vec2 vUv; varying vec3 vN; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `uniform sampler2D map; uniform vec3 uKey,uFlashColor; uniform float uBlink,uFlash,uDissolve,uDim; varying vec2 vUv; varying vec3 vN;
+    vertexShader: `varying vec2 vUv; varying vec3 vN,vW; void main(){ vUv=uv; vW=(modelMatrix*vec4(position,1.)).xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `uniform sampler2D map; uniform vec3 uKey,uFlashColor; uniform float uBlink,uFlash,uDissolve,uDim; varying vec2 vUv; varying vec3 vN,vW;
+      ${NATURE_GLSL}
       void main(){ if(uDissolve>.12||vUv.x<0.||vUv.x>1.||vUv.y<0.||vUv.y>1.) discard;
         vec4 t=texture2D(map,vec2(vUv.x*.496+.002+uBlink*.5,vUv.y)); if(t.a<.01) discard;
         // The drawn shadow of the cheek goes away when the light is on that side.
@@ -312,7 +314,7 @@ function faceMesh(rig: Rig, look: Look, rings: Ring[]): Mesh {
         // Saturated ink is the iris: push it over the bloom threshold.
         float sat=max(t.r,max(t.g,t.b))-min(t.r,min(t.g,t.b)); t.rgb*=1.+.55*smoothstep(.42,.7,sat);
         float l=smoothstep(-.15,.15,dot(vN,normalize(uKey)));
-        gl_FragColor=vec4(mix(t.rgb*mix(vec3(.78,.7,.82),vec3(1.),l)*uDim,uFlashColor,uFlash),t.a);
+        gl_FragColor=vec4(mix(t.rgb*(mix(vec3(.78,.7,.82),vec3(1.),l)+lamps(vW,vN)*.5)*uDim,uFlashColor,uFlash),t.a);
         #include <colorspace_fragment>
       }`,
   });

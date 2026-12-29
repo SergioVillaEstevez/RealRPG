@@ -66,7 +66,7 @@ function stone(g: G, rng: Rng, p: Path2D, box: number[], tone: string) {
   g.fillStyle = tone;
   g.fill(p);
   g.clip(p);
-  g.fillStyle = 'rgba(58,44,92,.26)';
+  g.fillStyle = 'rgba(46,40,52,.26)';
   g.fillRect(x - 4, y + h * 0.78, w + 8, h);
   g.fillRect(x + w - 7, y, 12, h);
   g.fillStyle = 'rgba(255,255,255,.62)';
@@ -74,13 +74,13 @@ function stone(g: G, rng: Rng, p: Path2D, box: number[], tone: string) {
   g.fillRect(x - 3, y, 7, h * 0.7);
   for (let i = 0; i < 3; i++) {
     const [a, b, r] = [x + rng.range(6, w - 6), y + rng.range(10, h - 8), rng.range(2, 5)];
-    g.fillStyle = i ? 'rgba(58,44,92,.2)' : 'rgba(255,255,255,.4)';
+    g.fillStyle = i ? 'rgba(46,40,52,.2)' : 'rgba(255,255,255,.4)';
     g.beginPath();
     g.ellipse(a, b, r * 1.9, r, 0.4, 0, 7);
     g.fill();
   }
   if (rng.next() < 0.22) {
-    g.strokeStyle = 'rgba(40,30,64,.55)';
+    g.strokeStyle = 'rgba(38,32,38,.55)';
     g.lineWidth = 2.4;
     g.beginPath();
     let [a, b] = [x + rng.range(0.25, 0.75) * w, y];
@@ -91,14 +91,42 @@ function stone(g: G, rng: Rng, p: Path2D, box: number[], tone: string) {
   g.restore();
 }
 
+/** What the years leave: soft stains, and a grain that is only seen from close by. */
+function aged(g: G, seed: number, size = S, k = 1) {
+  const rng = new Rng(seed);
+  const layer = (n: number, alpha: number, how: GlobalCompositeOperation) => {
+    const c = document.createElement('canvas');
+    // One more on each side, the same as the opposite one, so that it joins.
+    c.width = c.height = n + 2;
+    const q = c.getContext('2d')!;
+    const v = Array.from({ length: n * n }, () => rng.int(0, 255));
+    for (let y = 0; y < n + 2; y++)
+      for (let x = 0; x < n + 2; x++) {
+        q.fillStyle = grey(v[((y + n - 1) % n) * n + ((x + n - 1) % n)]);
+        q.fillRect(x, y, 1, 1);
+      }
+    g.save();
+    g.globalAlpha = alpha * k;
+    g.globalCompositeOperation = how;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(c, 1, 1, n, n, 0, 0, size, size);
+    g.restore();
+  };
+  layer(6, 0.34, 'overlay');
+  layer(19, 0.3, 'overlay');
+  layer(64, 0.24, 'overlay');
+  layer(size / 3, 0.3, 'overlay');
+}
+
 /* ---------- the paintings ---------- */
 /** Lime wash worn by the years: bricks show where it has fallen. */
 function plaster(g: G) {
   const rng = new Rng(31);
   g.fillStyle = grey(236);
   g.fillRect(0, 0, S, S);
-  dabs(g, rng, 190, ['rgba(255,255,255,.5)', 'rgba(196,184,206,.32)'], [30, 90], 17);
-  dabs(g, rng, 60, ['rgba(255,255,255,.7)', 'rgba(150,132,170,.3)'], [8, 26], 4);
+  dabs(g, rng, 190, ['rgba(255,255,255,.5)', 'rgba(196,188,182,.32)'], [30, 90], 17);
+  dabs(g, rng, 60, ['rgba(255,255,255,.7)', 'rgba(150,140,130,.3)'], [8, 26], 4);
   for (const [cx, cy, r] of [
     [110, 380, 58],
     [396, 128, 42],
@@ -111,7 +139,7 @@ function plaster(g: G) {
     }
     p.closePath();
     g.save();
-    g.fillStyle = '#8f7488';
+    g.fillStyle = '#85766c';
     g.fill(p);
     g.clip(p);
     for (let y = 0; y < 9; y++)
@@ -125,7 +153,7 @@ function plaster(g: G) {
     g.restore();
     // Thickness of the plaster around the hole.
     g.lineJoin = 'round';
-    g.strokeStyle = 'rgba(88,70,110,.75)';
+    g.strokeStyle = 'rgba(84,74,68,.75)';
     g.lineWidth = 5;
     g.stroke(p);
     g.save();
@@ -135,7 +163,7 @@ function plaster(g: G) {
     g.stroke(p);
     g.restore();
   }
-  g.strokeStyle = 'rgba(96,78,118,.6)';
+  g.strokeStyle = 'rgba(92,82,76,.6)';
   g.lineWidth = 2;
   for (const [x, y] of [
     [250, 60],
@@ -165,7 +193,7 @@ function boards(g: G) {
     for (let k = 0; k < 13; k++) {
       const a = x + 8 + k * 9.4;
       const dark = k % 3 === 0;
-      g.strokeStyle = dark ? 'rgba(74,46,70,.5)' : 'rgba(255,248,235,.42)';
+      g.strokeStyle = dark ? 'rgba(66,44,30,.5)' : 'rgba(255,248,235,.42)';
       g.lineWidth = dark ? rng.range(2, 4.4) : rng.range(1.5, 4);
       g.beginPath();
       for (let y = 0; y <= S; y += 16) {
@@ -176,17 +204,17 @@ function boards(g: G) {
       }
       g.stroke();
     }
-    g.fillStyle = 'rgba(74,46,70,.75)';
+    g.fillStyle = 'rgba(66,44,30,.75)';
     g.beginPath();
     g.ellipse(knot[0], knot[1], 7, 13, 0, 0, 7);
     g.fill();
-    g.fillStyle = 'rgba(48,30,56,.85)';
+    g.fillStyle = 'rgba(40,28,22,.85)';
     g.fillRect(x + 122, 0, 6, S);
     g.fillStyle = 'rgba(255,255,255,.6)';
     g.fillRect(x, 0, 5, S);
     for (const y of [26, 282])
       for (const a of [24, 100]) {
-        g.fillStyle = 'rgba(48,36,60,.8)';
+        g.fillStyle = 'rgba(42,36,38,.8)';
         g.beginPath();
         g.arc(x + a, y, 5, 0, 7);
         g.fill();
@@ -224,15 +252,15 @@ function slates(g: G) {
         g.save();
         // Shadow over the row below.
         g.translate(0, 8);
-        g.fillStyle = 'rgba(30,18,62,.55)';
+        g.fillStyle = 'rgba(26,22,34,.55)';
         g.fill(p);
         g.translate(0, -8);
         g.fillStyle = `rgb(${v + warm},${v},${v - warm})`;
         g.fill(p);
         g.clip(p);
-        g.fillStyle = 'rgba(40,24,84,.3)';
+        g.fillStyle = 'rgba(40,34,54,.3)';
         g.fillRect(x + o, y - 8, 64, 28);
-        g.fillStyle = 'rgba(40,24,84,.16)';
+        g.fillStyle = 'rgba(40,34,54,.16)';
         g.fillRect(x + o + 46, y, 18, 90);
         g.strokeStyle = 'rgba(255,255,255,.85)';
         g.lineWidth = 5;
@@ -241,18 +269,18 @@ function slates(g: G) {
         g.quadraticCurveTo(x + o + 10, y + 73, x + o + 32, y + 77);
         g.stroke();
         g.restore();
-        g.strokeStyle = 'rgba(34,20,66,.8)';
+        g.strokeStyle = 'rgba(32,26,38,.8)';
         g.lineWidth = 2.5;
         g.stroke(p);
       }
     }
   }
-  dabs(g, rng, 24, ['rgba(255,255,255,.22)', 'rgba(50,30,90,.2)'], [10, 30], 6);
+  dabs(g, rng, 24, ['rgba(255,255,255,.22)', 'rgba(48,40,56,.2)'], [10, 30], 6);
 }
 /** Cut stone in uneven rows, with a little moss. */
 function ashlar(g: G) {
   const rng = new Rng(34);
-  g.fillStyle = '#7d7490';
+  g.fillStyle = '#77726c';
   g.fillRect(0, 0, S, S);
   const rows = [0, 104, 190, 300, 392, S];
   for (let r = 0; r < 5; r++) {
@@ -303,6 +331,7 @@ export function tiles(): DataArrayTexture {
   jobs.forEach((draw, i) => {
     g.setTransform(1, 0, 0, -1, 0, S);
     draw(g);
+    aged(g, 500 + i);
     data.set(g.getImageData(0, 0, S, S).data, i * S * S * 4);
   });
   all = new DataArrayTexture(data, S, S, jobs.length);
@@ -319,7 +348,9 @@ export function tiles(): DataArrayTexture {
 function ground(size: number, draw: (g: G) => void): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = size;
-  draw(c.getContext('2d')!);
+  const g = c.getContext('2d')!;
+  draw(g);
+  aged(g, size, size);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   t.wrapS = t.wrapT = RepeatWrapping;
@@ -331,7 +362,7 @@ export function cobbles(seed: number): CanvasTexture {
   const size = 1024;
   return ground(size, (g) => {
     const rng = new Rng(seed);
-    g.fillStyle = '#86798c';
+    g.fillStyle = '#7c746c';
     g.fillRect(0, 0, size, size);
     const N = 13;
     const cell = size / N;
@@ -372,7 +403,7 @@ export function cobbles(seed: number): CanvasTexture {
       wrap(
         g,
         () => {
-          g.fillStyle = '#5d5270';
+          g.fillStyle = '#544e4a';
           g.fill(path(1, 2, 4));
           g.fillStyle = `rgb(${v - cool - 34},${v - 36},${v + cool - 22})`;
           g.fill(path(1));
@@ -408,7 +439,7 @@ export function cobbles(seed: number): CanvasTexture {
 export function slabs(seed: number): CanvasTexture {
   return ground(S, (g) => {
     const rng = new Rng(seed);
-    g.fillStyle = '#756a82';
+    g.fillStyle = '#6f6861';
     g.fillRect(0, 0, S, S);
     for (let row = 0; row < 3; row++) {
       const y = (row * S) / 3;
@@ -421,6 +452,42 @@ export function slabs(seed: number): CanvasTexture {
         const box = [x + 5, y + 5, w - 10, S / 3 - 10];
         stone(g, rng, block(g, rng, box[0], box[1], box[2], box[3], 12), box, grey(v));
       }
+    }
+  });
+}
+/** Road of a city: worn tar with patches, cracks and little stones. */
+export function asphalt(seed: number): CanvasTexture {
+  const size = 1024;
+  return ground(size, (g) => {
+    const rng = new Rng(seed);
+    g.fillStyle = '#8b8b90';
+    g.fillRect(0, 0, size, size);
+    for (let i = 0; i < 9000; i++) {
+      const v = rng.int(90, 205);
+      g.fillStyle = `rgba(${v},${v},${v},.55)`;
+      const r = rng.range(1, 3);
+      g.fillRect(rng.range(0, size), rng.range(0, size), r, r);
+    }
+    for (const [x, y, w, h] of [
+      [120, 200, 260, 170],
+      [620, 610, 190, 300],
+    ]) {
+      g.fillStyle = 'rgba(58,58,64,.5)';
+      g.fill(block(g, rng, x, y, w, h, 14));
+    }
+    g.strokeStyle = 'rgba(28,28,32,.8)';
+    g.lineJoin = 'round';
+    for (let i = 0; i < 9; i++) {
+      let [x, y] = [rng.range(80, 900), rng.range(80, 900)];
+      let a = rng.range(0, 6);
+      g.lineWidth = rng.range(1.5, 4);
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let k = 0; k < 14; k++) {
+        a += rng.range(-0.6, 0.6);
+        g.lineTo((x += Math.cos(a) * 16), (y += Math.sin(a) * 16));
+      }
+      g.stroke();
     }
   });
 }

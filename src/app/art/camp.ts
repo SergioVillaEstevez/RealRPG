@@ -30,7 +30,7 @@ const LOOKS: [string, string, string][] = [
 export function buildCamp(c: Camp, haze: Color): Rig {
   const [cloth, trim, wood] = LOOKS[c.rank];
   const skin = new Skin(RANK_COLORS[c.rank], 0.004);
-  skin.outdoors(haze);
+  skin.outdoors(haze, true);
   skin.u.uKey.value.set(0.4, 0.75, 0.5);
   const rig = new Rig(skin);
   rig.bone('all', null, [0, 0, 0]);

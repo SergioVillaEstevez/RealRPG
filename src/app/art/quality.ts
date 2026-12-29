@@ -23,24 +23,26 @@ export interface Quality {
   air: number;
   /** Half the side of the land where things throw shadows. */
   sun: number;
+  /** Relief on the materials and shadows with a soft edge. */
+  fine: boolean;
 }
 export const QUALITY: Record<Level, Quality> = {
   baja: {
     ...{ pixels: 1.1, shadow: 0, every: 1, grass: 2600, reach: 13, detail: 0 },
-    ...{ sight: 62, inked: 30, crowd: 40, land: 185, air: 0.0125, sun: 30 },
+    ...{ sight: 62, inked: 30, crowd: 40, land: 185, air: 0.0125, sun: 30, fine: false },
   },
   media: {
     ...{ pixels: 1.5, shadow: 1024, every: 2, grass: 8000, reach: 19, detail: 20 },
-    ...{ sight: 84, inked: 42, crowd: 48, land: 185, air: 0.0125, sun: 30 },
+    ...{ sight: 84, inked: 42, crowd: 48, land: 185, air: 0.0125, sun: 30, fine: false },
   },
   alta: {
     ...{ pixels: 1.75, shadow: 2048, every: 1, grass: 17000, reach: 26, detail: 32 },
-    ...{ sight: 112, inked: 60, crowd: 60, land: 195, air: 0.0118, sun: 32 },
+    ...{ sight: 112, inked: 60, crowd: 60, land: 195, air: 0.0118, sun: 32, fine: true },
   },
   // For computers: the land opens up to the horizon.
   ultra: {
     ...{ pixels: 2, shadow: 4096, every: 1, grass: 36000, reach: 38, detail: 48 },
-    ...{ sight: 160, inked: 85, crowd: 82, land: 240, air: 0.0098, sun: 48 },
+    ...{ sight: 160, inked: 85, crowd: 82, land: 240, air: 0.0098, sun: 48, fine: true },
   },
 };
 export const LEVELS: Level[] = ['baja', 'media', 'alta', 'ultra'];

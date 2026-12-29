@@ -35,6 +35,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { cloud, column, crown, cut, hoop, moon, PUNCH, sparks, star, stroke, TONES } from './fx';
 import { facet, loft } from './kit';
+import { GRADE } from './nature';
+import { SUN } from './shade';
 import { IcosahedronGeometry } from 'three';
 
 /** Soft round light. */
@@ -137,6 +139,11 @@ export class Stage {
   private bloom?: UnrealBloomPass;
   private shine = 0;
   private jolt?: ShaderPass;
+  private lens?: ShaderPass;
+  /** Strength of the rays of the sun. */
+  rays = 0;
+  /** How much the edges go out of focus. */
+  soft = 0;
   /** Where the last blow that was felt landed. */
   private readonly felt = new Vector3();
   /** Lines of speed at the edges, from none to all. */
@@ -177,7 +184,9 @@ export class Stage {
       this.composer.addPass(
         (this.bloom = new UnrealBloomPass(new Vector2(4, 4), this.shine, 0.5, 0.88)),
       );
-      this.composer.addPass(new OutputPass());
+      // Outdoors the picture is developed like a photograph.
+      if (opts.open) this.composer.addPass((this.lens = new ShaderPass(GRADE)));
+      else this.composer.addPass(new OutputPass());
       this.composer.addPass((this.jolt = new ShaderPass(PUNCH)));
       this.jolt.enabled = false;
     }
@@ -245,10 +254,30 @@ export class Stage {
     }
     this.settle(dt);
     this.beforeDraw?.();
+    this.develop();
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
   };
 
+  private develop() {
+    const u = this.lens?.uniforms;
+    if (!u) return;
+    u['aspect'].value = this.camera.aspect;
+    u['soft'].value = this.soft;
+    this.renderer.getDrawingBufferSize(u['px'].value);
+    // Sizes in pixels of a screen of 720, whatever the screen has.
+    const { x, y } = u['px'].value;
+    const k = Math.min(x, y) / 540;
+    u['px'].value.set(k / x, k / y);
+    const { camera } = this;
+    camera.updateMatrixWorld();
+    const front = camera.getWorldDirection(this.ray).dot(SUN.value);
+    this.ray.copy(camera.position).addScaledVector(SUN.value, 100).project(camera);
+    const [a, b] = [(this.ray.x + 1) / 2, (this.ray.y + 1) / 2];
+    const out = Math.max(0, Math.abs(a - 0.5) - 0.5, Math.abs(b - 0.5) - 0.5);
+    u['sun'].value.set(a, b, front > 0 ? this.rays * Math.max(0, 1 - out * 1.6) : 0);
+  }
+  private readonly ray = new Vector3();
   /** The picture calms down after a blow. While nothing happens the pass costs nothing. */
   private settle(dt: number) {
     if (!this.jolt) return;

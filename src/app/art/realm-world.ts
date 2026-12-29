@@ -60,12 +60,13 @@ import { Rng } from '../core/rng';
 import { duskAt, hourAt, nightAt, Weather, weatherAt } from '../core/sky';
 import { buildCamp } from './camp';
 import { Fall } from './weather';
-import { bedOf, Garden, rowOf, WIND } from './flora';
+import { bedOf, Garden, girth, rowOf, WIND } from './flora';
 import { AIR, facet, loft, Paint, Rig, Skin, TONE, spike } from './kit';
 import { LANDS } from './lands';
-import { Meadow } from './meadow';
+import { Meadow, relief } from './meadow';
 import { level, QUALITY } from './quality';
-import { casts, SHADE, SHADE_GLSL, Shade, SUN } from './shade';
+import { heaven, lamp, LAMPS, lampsOut, landOf, NATURE, pavedOf, sea } from './nature';
+import { casts, SHADE, Shade, SUN } from './shade';
 import { paint, sigil, Stage } from './stage';
 import { patiently, Toil } from './toil';
 import { buildTown, grindStones, pavement, SIGNS, STYLES } from './town';
@@ -89,50 +90,9 @@ export class Sky {
     this.thick = density;
     this.fall = new Fall(stage);
     this.haze.set(l.haze);
-    this.dome = new Mesh(
-      new SphereGeometry(300, 32, 20),
-      new ShaderMaterial({
-        side: BackSide,
-        depthWrite: false,
-        uniforms: {
-          top: { value: new Color(l.sky) },
-          low: { value: this.haze },
-          puff: { value: new Color(l.cloud) },
-          t: { value: 0 },
-          night: { value: 0 },
-          dusk: { value: 0 },
-        },
-        vertexShader: `varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-        fragmentShader: `uniform vec3 top,low,puff; uniform float t,night,dusk; varying vec3 d;
-float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5); }
-float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-float f(vec2 p){ return n(p)*.52+n(p*2.1)*.27+n(p*4.3)*.14+n(p*9.)*.07; }
-void main(){
-  vec3 v=normalize(d);
-  vec3 c=mix(low,top,smoothstep(.0,.5,v.y));
-  c+=vec3(.5,.16,.02)*dusk*smoothstep(.45,.0,abs(v.y-.02))*smoothstep(-.5,1.,v.x);
-  if(night>.02&&v.y>.02){
-    // Stars in cells of the sky, and a big moon in the north.
-    vec2 g=vec2(atan(v.z,v.x)*26.,v.y*30.),i=floor(g);
-    float r=h(i);
-    vec2 o=g-i-.5-(vec2(h(i+3.),h(i+7.))-.5)*.6;
-    c+=vec3(.8,.86,1.)*step(.72,r)*smoothstep(.12+.1*h(i+1.),.0,length(o))*night*(.65+.35*sin(t*2.+r*60.))*smoothstep(.02,.2,v.y);
-    float m=distance(v,normalize(vec3(.35,.42,-.84)));
-    c=mix(c,vec3(.93,.95,1.)-.13*n(v.xy*26.),smoothstep(.092,.088,m)*night);
-    c+=vec3(.25,.32,.6)*smoothstep(.42,.09,m)*night*.4;
-  }
-  // Heaped clouds in two flat tones, thinner towards the top.
-  if(v.y>.01){
-    vec2 p=v.xz/(v.y+.22)*1.5+vec2(t*.006,0.);
-    float q=f(p),lit=f(p+vec2(.10,-.12));
-    float a=smoothstep(.52,.55,q)*smoothstep(.03,.14,v.y);
-    vec3 k=mix(mix(puff,top,.36),puff*.86,step(lit,q+.012));
-    c=mix(c,k,a*mix(.92,.6,night));
-  }
-  gl_FragColor=vec4(min(c,vec3(.8)),1.);
-}`,
-      }),
-    );
+    const m = heaven(new Color(l.sky), this.haze, new Color(l.cloud));
+    m.side = BackSide;
+    this.dome = new Mesh(new SphereGeometry(300, 40, 28), m);
     this.dome.renderOrder = -10;
     this.dome.frustumCulled = false;
     stage.scene.add(this.dome);
@@ -153,18 +113,21 @@ void main(){
     u['t'].value += dt;
     u['night'].value = night;
     u['dusk'].value = dusk;
+    u['heavy'].value += ((GREY[kind] ?? 0) * heavy - u['heavy'].value) * k;
+    u['disc'].value = 1 - Math.min(1, u['heavy'].value * 1.5);
+    this.stage.rays = (1 - night) * (0.45 + dusk * 0.55) * u['disc'].value;
     const grey = GLOOM[kind];
     const mist = (hex: string, more: number) => {
       const c = new Color(hex);
       if (grey) c.lerp(new Color(grey), heavy * more);
       return c;
     };
-    u['top'].value.lerp(mist(l.sky, 0.55).lerp(new Color('#060a24'), night * 0.9), k);
-    u['puff'].value.lerp(mist(l.cloud, 0.5).lerp(new Color('#2c3970'), night * 0.86), k);
-    const low = mist(l.haze, 0.7).lerp(new Color('#ff9a64'), dusk * 0.4);
-    this.haze.lerp(low.lerp(new Color('#1d2a5c'), night * 0.86), k);
-    const tone = new Color(1, 1, 1).lerp(new Color(1, 0.8, 0.68), dusk * 0.75);
-    tone.lerp(new Color(0.36, 0.45, 0.78), night);
+    u['top'].value.lerp(mist(l.sky, 0.55).lerp(new Color('#050a1c'), night * 0.93), k);
+    u['puff'].value.lerp(mist(l.cloud, 0.5).lerp(new Color('#27324f'), night * 0.88), k);
+    const low = mist(l.haze, 0.7).lerp(new Color('#f0a074'), dusk * 0.45);
+    this.haze.lerp(low.lerp(new Color('#1b2747'), night * 0.9), k);
+    const tone = new Color(1, 1, 1).lerp(new Color(1.02, 0.8, 0.64), dusk * 0.8);
+    tone.lerp(new Color(0.3, 0.39, 0.6), night);
     if (grey) tone.multiplyScalar(1 - heavy * (1 - night) * 0.16);
     TONE.value.lerp(tone, k);
     const thick = this.thick * (1 + heavy * (THICK[kind] ?? 0));
@@ -177,8 +140,14 @@ void main(){
   }
   /** Sets the light at once in the next frame. */
   fresh = true;
+  /** Colour overhead, for the water to mirror. */
+  get top(): { value: Color } {
+    return this.dome.material.uniforms['top'] as { value: Color };
+  }
   dispose() {
     TONE.value.set(1, 1, 1);
+    this.stage.rays = 0;
+    lampsOut();
   }
 }
 /** Colour each weather gives to the air, and how much thicker it makes it. */
@@ -197,33 +166,6 @@ const THICK: Partial<Record<Weather, number>> = {
   niebla: 1.5,
   ceniza: 0.3,
 };
-
-/** Brush strokes that the colours of the land multiply. */
-function strokes(): CanvasTexture {
-  const rng = new Rng(9);
-  const t = paint(512, (g) => {
-    g.fillStyle = '#f0f0f0';
-    g.fillRect(0, 0, 512, 512);
-    g.lineCap = 'round';
-    for (let i = 0; i < 620; i++) {
-      const [x, y, l] = [rng.range(0, 512), rng.range(0, 512), rng.range(7, 20)];
-      const v = rng.next() < 0.5 ? 255 : 205;
-      g.strokeStyle = `rgba(${v},${v},${v},.8)`;
-      g.lineWidth = rng.range(2, 4.5);
-      for (const a of [-512, 0, 512])
-        for (const b of [-512, 0, 512]) {
-          if (Math.abs(x + a - 256) > 290 || Math.abs(y + b - 256) > 290) continue;
-          g.beginPath();
-          g.moveTo(x + a, y + b);
-          g.quadraticCurveTo(x + a + 2, y + b - l * 0.6, x + a + l * 0.45, y + b - l);
-          g.stroke();
-        }
-    }
-  });
-  t.wrapS = t.wrapT = RepeatWrapping;
-  t.anisotropy = 8;
-  return t;
-}
 
 /** The four stones of the ruins. */
 export const SYMBOLS = [
@@ -254,6 +196,15 @@ export function label(text: string, color: string, size = 1): Sprite {
 /* ---------- the world ---------- */
 /** How much grass grows in each region. */
 const LUSH = [1, 0.3, 0.55, 1, 0.34, 0.72];
+/** Share of grass and of sand or snow in the ground of each region; the rest is earth. */
+const COVER = [
+  [1, 0],
+  [0, 1],
+  [0.12, 0.88],
+  [1, 0],
+  [0.1, 0],
+  [0.75, 0.1],
+];
 /** Extra wind of each weather, and how much sun it takes away. */
 const GALE: Partial<Record<Weather, number>> = { lluvia: 0.6, nieve: 0.4, arena: 1.4, ceniza: 0.3 };
 const GREY: Partial<Record<Weather, number>> = {
@@ -264,21 +215,6 @@ const GREY: Partial<Record<Weather, number>> = {
   ceniza: 0.4,
   esquirlas: 0.2,
 };
-/** The ground: colours of the land, strokes, and the shadows that fall on it. */
-const soilOf = (map: CanvasTexture, haze: Color) =>
-  new ShaderMaterial({
-    uniforms: { ...SHADE, map: { value: map }, fog: { value: haze }, k: AIR, tone: TONE },
-    vertexShader: `attribute vec3 color; varying vec3 c,w; varying vec2 u; varying float d;
-void main(){ c=color; u=uv; w=(modelMatrix*vec4(position,1.)).xyz; vec4 v=viewMatrix*vec4(w,1.); d=length(v.xyz); gl_Position=projectionMatrix*v; }`,
-    fragmentShader: `uniform sampler2D map; uniform vec3 fog,tone; uniform float k; varying vec3 c,w; varying vec2 u; varying float d;
-${SHADE_GLSL}
-void main(){
-  vec3 o=c*texture2D(map,u).rgb;
-  o*=mix(vec3(1.),vec3(.5,.56,.8),shade(w,.05))*tone;
-  float f=d*k; gl_FragColor=vec4(mix(o,fog,1.-exp(-f*f)),1.);
-}`,
-  });
-
 /** Cells on each side of a piece of land. */
 const TILE = 17;
 /** The triangles of a piece, the same for all. */
@@ -304,7 +240,9 @@ export class RealmWorld {
   );
   private readonly rifts = new Map<string, Group>();
   private readonly swirl: ShaderMaterial[] = [];
-  private readonly water: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  private readonly water: Mesh<PlaneGeometry, ShaderMaterial>;
+  /** Heights, for the grass and the water. */
+  private readonly high = relief();
   private planted: At = { x: 1e9, z: 0 };
   /** Where the camera looked when the last ones were planted. */
   private way = 0;
@@ -338,26 +276,12 @@ export class RealmWorld {
     this.ground();
     grindStones();
     this.lay(at, 999);
-    const map = paint(256, (g) => {
-      g.fillStyle = '#dcdcdc';
-      g.fillRect(0, 0, 256, 256);
-      g.strokeStyle = '#fff';
-      g.lineWidth = 5;
-      g.lineCap = 'round';
-      const rng = new Rng(4);
-      for (let i = 0; i < 16; i++) {
-        const [x, y, l] = [rng.range(20, 190), rng.range(16, 240), rng.range(18, 46)];
-        g.beginPath();
-        g.moveTo(x, y);
-        g.quadraticCurveTo(x + l / 2, y - 9, x + l, y);
-        g.stroke();
-      }
-    });
-    map.wrapS = map.wrapT = RepeatWrapping;
-    map.repeat.set(255, 255);
     this.water = new Mesh(
       new PlaneGeometry(SPAN, SPAN),
-      new MeshBasicMaterial({ map, color: LANDS[0].water, transparent: true, opacity: 0.86 }),
+      sea({
+        ...{ haze: this.sky.haze, sky: this.sky.top, k: AIR, tone: TONE },
+        ...{ high: this.high, span: SPAN, side: SIDE, level: WATER },
+      }),
     );
     this.water.rotation.x = -Math.PI / 2;
     this.water.position.y = WATER;
@@ -368,11 +292,13 @@ export class RealmWorld {
   tune() {
     const q = QUALITY[level()];
     this.sky.thick = q.air;
+    NATURE.nFine.value = q.fine ? 1 : 0;
+    SHADE.sSoft.value = q.fine ? 1 : 0;
     this.garden.range(q.detail, q.sight, q.inked);
     this.shade?.dispose();
     this.shade = q.shadow ? new Shade(q.shadow, q.every, q.sun) : undefined;
     this.meadow?.dispose();
-    this.meadow = new Meadow(this.stage, this.sky.haze, this.turf, q.grass, q.reach);
+    this.meadow = new Meadow(this.stage, this.sky.haze, this.turf, this.high, q.grass, q.reach);
     this.stage.sharpness(q.pixels);
     this.replant();
   }
@@ -401,6 +327,7 @@ export class RealmWorld {
       feet,
       gale,
     );
+    this.kindle(at, Math.max(night, duskAt(now) * 0.6));
     const dim = GREY[kind] ? 1 - k * GREY[kind]! : 1;
     this.shade?.draw(
       this.stage.renderer,
@@ -409,6 +336,27 @@ export class RealmWorld {
       (1 - night * 0.35) * dim,
     );
   }
+  /** At night the lamps of the nearest houses light the street. */
+  private kindle(at: At, dark: number) {
+    lampsOut();
+    if (dark < 0.05) return;
+    const i = TOWNS.findIndex((t) => Math.hypot(t.x - at.x, t.z - at.z) < t.r + 26);
+    if (i < 0) return;
+    const near = TOWNS[i].houses
+      .filter((h) => !['arbol', 'pozo', 'molino'].includes(h.kind))
+      .map((h) => {
+        const p = { x: h.x + Math.sin(h.face) * (h.d + 1), z: h.z + Math.cos(h.face) * (h.d + 1) };
+        return { ...p, far: Math.hypot(p.x - at.x, p.z - at.z) };
+      })
+      .sort((a, b) => a.far - b.far);
+    near.slice(0, LAMPS - 1).forEach((p, n) => {
+      // The last ones come in little by little, or they would be seen to jump.
+      const k = Math.min(1, Math.max(0, near[LAMPS - 1].far - p.far) / 3);
+      lamp(n, this.spot.set(p.x, 2.5, p.z), STYLES[i].lamp, 12, 2.4 * dark * k);
+    });
+    lamp(LAMPS - 1, this.spot.set(TOWNS[i].x, 2.4, TOWNS[i].z), '#5fb8ff', 9, 0.9 * dark);
+  }
+  private readonly spot = new Vector3();
   private readonly aim = new Vector3();
   private sunny = false;
 
@@ -416,7 +364,7 @@ export class RealmWorld {
   private ground() {
     const h = heights();
     const half = SPAN / 2;
-    this.soil = soilOf(strokes(), this.sky.haze);
+    this.soil = landOf(this.sky.haze, AIR, TONE);
     const tones = LANDS.map((l) => [new Color(l.ground), new Color(l.shade), new Color(l.path)]);
     const lim = (v: number) => Math.max(0, Math.min(SIDE - 1, v));
     const at = (i: number, j: number) => h[lim(j) * SIDE + lim(i)];
@@ -442,12 +390,14 @@ export class RealmWorld {
       for (let i = 0; i < SIDE; i++) {
         const k = j * SIDE + i;
         const [x, z] = [i * STEP - half, j * STEP - half];
-        // Slopes away from the sun, and patches, take the darker tone.
+        // Slopes, and patches, lean to the darker tone, little by little.
         const slope = (at(i - 1, j) - at(i + 1, j)) * 0.24 + (at(i, j - 1) - at(i, j + 1)) * 0.36;
         const patch = Math.sin(x * 0.19 + Math.sin(z * 0.11) * 2) * Math.sin(z * 0.23 + x * 0.05);
-        const dark = slope < -0.28 || patch > 0.62 ? 1 : slope < -0.1 || patch > 0.5 ? 0.5 : 0;
+        const dark = Math.max(0, Math.min(1, 0.3 - slope * 0.7 + patch * 0.45));
         const trod = worn.get(k) ?? 0;
-        const road = Math.max(trod, 1 - Math.min(1, Math.max(0, (roadGap(x, z) - 1.6) / 1.2)));
+        const beach = Math.max(0, Math.min(0.85, (WATER + 1.1 - h[k]) / 0.8));
+        const way = Math.max(trod, 1 - Math.min(1, Math.max(0, (roadGap(x, z) - 1.6) / 1.2)));
+        const road = Math.max(way, beach);
         let [r, g, b] = [0, 0, 0];
         // A few samples around soften the borders between lands.
         for (let n = 0; n < 10; n += 2) {
@@ -504,19 +454,37 @@ export class RealmWorld {
     const half = SPAN / 2;
     const n = TILE + 1;
     const pos = new Float32Array(n * n * 3);
-    const uv = new Float32Array(n * n * 2);
     const tint = new Uint8Array(n * n * 3);
+    const nor = new Int8Array(n * n * 4);
+    const cover = new Uint8Array(n * n * 4);
+    const lim = (v: number) => Math.max(0, Math.min(SIDE - 1, v));
+    const up = (i: number, j: number) => h[lim(j) * SIDE + lim(i)];
     for (let j = 0, q = 0; j < n; j++)
       for (let i = 0; i < n; i++, q++) {
         const k = (b + j) * SIDE + a + i;
         const [x, z] = [(a + i) * STEP - half, (b + j) * STEP - half];
         pos.set([x, h[k], z], q * 3);
-        uv.set([x / 5, -z / 5], q * 2);
+        const [i0, j0] = [a + i, b + j];
+        const [sx, sz] = [up(i0 - 1, j0) - up(i0 + 1, j0), up(i0, j0 - 1) - up(i0, j0 + 1)];
+        const l = 127 / Math.hypot(sx, 2 * STEP, sz);
+        nor.set([sx * l, 2 * STEP * l, sz * l, 0], q * 4);
+        // Grass, sand and bare earth, by what the land is made of and how worn it is.
+        const a8 = this.turf[k * 4 + 3];
+        const rank = a8 >> 5;
+        const wild = (a8 % 32) / 28.8;
+        const [grass, sand] = COVER[rank];
+        const bare = wild > 0 ? 1 - Math.min(1, wild / (LUSH[rank] || 1)) : 1;
+        // By the water there is a beach, not a lawn.
+        const low = Math.max(0, Math.min(1, (WATER + 1.1 - h[k]) / 0.8));
+        const soft = Math.max(sand, low * 0.8) * (1 - bare * 0.7 * (1 - low));
+        const g8 = grass * (1 - bare) * (1 - low);
+        cover.set([g8 * 255, soft * 255, Math.max(0, 1 - g8 - soft) * 255, 0], q * 4);
         tint.set(this.turf.subarray(k * 4, k * 4 + 3), q * 3);
       }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
-    g.setAttribute('uv', new BufferAttribute(uv, 2));
+    g.setAttribute('normal', new BufferAttribute(nor, 4, true));
+    g.setAttribute('cover', new BufferAttribute(cover, 4, true));
     g.setAttribute('color', new BufferAttribute(tint, 3, true));
     g.setIndex((this.weave ??= weave()));
     return new Mesh(g, this.soil);
@@ -555,7 +523,9 @@ export class RealmWorld {
     const o = this.garden.single(bed);
     o.position.set(p.x, heightAt(p.x, p.z) - (tree ? 0.06 : 0), p.z);
     o.rotation.order = 'YXZ';
-    o.scale.setScalar(tree ? p.size : 1);
+    const [wide, tall] = girth(bed);
+    const size = tree ? p.size : 1;
+    o.scale.set(size * wide, size * tall, size * wide);
     // The turn goes inside, so that it leans towards where it is told.
     o.children.forEach((c) => (c.rotation.y = tree ? p.turn : p.seed % 6));
     this.stage.scene.add(o);
@@ -632,7 +602,7 @@ export class RealmWorld {
   private erect(s: Site): Rig {
     const land = LANDS[s.rank];
     const skin = new Skin('#ffe6a8', 0.004);
-    skin.outdoors(this.sky.haze);
+    skin.outdoors(this.sky.haze, true);
     skin.u.uKey.value.set(0.4, 0.75, 0.5);
     const rig = new Rig(skin);
     rig.bone('all', null, [0, 0, 0]);
@@ -681,7 +651,7 @@ export class RealmWorld {
         r: [0, s.face, 0],
       });
     } else if (s.kind === 'ruina') {
-      rig.add('all', facet(new CylinderGeometry(6.2, 6.8, 1.4, 14)), P(land.shade), {
+      rig.add('all', facet(new CylinderGeometry(6.2, 6.8, 1.4, 14)), P(land.path), {
         p: [0, -0.62, 0],
       });
       rig.add('all', facet(new CylinderGeometry(3.2, 3.4, 0.2, 14)), P(stone), { p: [0, 0.12, 0] });
@@ -831,9 +801,12 @@ void main(){
     this.work(dt);
     const rank = regionAt(at.x, at.z);
     this.sky.update(dt, rank);
-    this.water.material.map!.offset.set(this.time * 0.012, this.time * 0.02);
+    const sea = this.water.material.uniforms;
+    sea['t'].value = this.time;
+    // Under the volcano it is not water what flows.
+    sea['fire'].value = rank === 4 ? 1 : 0;
     this.pool.lerp(new Color(LANDS[rank].water), 1 - Math.exp(-dt * 1.5));
-    this.water.material.color.copy(this.pool).multiply(TONE.value);
+    sea['deep'].value.copy(this.pool);
     this.swirl.forEach((m) => (m.uniforms['t'].value = this.time));
     const cam = this.stage.camera.position;
     const eye = Math.hypot(cam.x - at.x, cam.y - heightAt(at.x, at.z) - 1, cam.z - at.z);
@@ -1014,7 +987,7 @@ void main(){
     yield* work();
     const square = new Group();
     square.position.set(t.x, 0, t.z);
-    yield* pavement(t, style, (map) => soilOf(map, this.sky.haze), square);
+    yield* pavement(t, style, (map) => pavedOf({ value: map }, this.sky.haze, AIR, TONE), square);
     casts(rig.root, rig.skin.ink);
     rig.skin.u.uFade.value = 0;
     s.up = true;

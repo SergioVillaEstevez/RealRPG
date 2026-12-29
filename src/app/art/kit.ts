@@ -1,4 +1,4 @@
-import { SHADE, SHADE_GLSL } from './shade';
+import { DENT_GLSL, NATURE_GLSL, sow } from './nature';
 import {
   BackSide,
   BufferAttribute,
@@ -390,10 +390,11 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FRAG = /* glsl */ `
-${SHADE_GLSL}
+${NATURE_GLSL}
+${DENT_GLSL}
 uniform vec3 uKey, uRimA, uRimB, uFlashColor;
 uniform vec3 uFog;
-uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge, uShade, uFade;
+uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge, uShade, uFade, uReal;
 uniform sampler2DArray uTiles;
 uniform vec3 uHue, uTone;
 uniform sampler2D uMap;
@@ -425,20 +426,50 @@ void main() {
   if (painted) { if (tex.a < .5) discard; base *= tex.rgb / max(tex.a, .5); }
   if (uOutline > 0.) {
     // Ink takes the colour of what it surrounds.
-    vec3 line = vFx.y < -1.5 ? vC * .16 : vFx.y < -.5 ? vC * vec3(.2, .09, .1) : vC * .1;
-    gl_FragColor = vec4(mix(mix(line + vec3(.004, .003, .01), vC * 1.2, vFx.x * .6), uFog, haze), 1.);
+    vec3 line = vFx.y < -1.5 ? vC * .16 : vFx.y < -.5 ? vC * vec3(.2, .09, .1) : vC * mix(.1, .26, uReal);
+    gl_FragColor = vec4(mix(mix(line + vec3(.004, .003, .01), vC * 1.2, vFx.x * .6) * mix(vec3(1.), uTone, uReal), uFog, haze), 1.);
     #include <colorspace_fragment>
     return;
   }
+  float relief = -1.;
   // Walls, roofs and boards: painted tiles that repeat, in metres of the piece itself.
   if (vS.z > .5 && vFx.y > -.5) {
     vec3 t = texture(uTiles, vec3(vS.xy, vS.z - 1.)).rgb;
     base *= t * t * 1.22;
+    relief = dot(t, vec3(.33));
   }
   vec3 v = normalize(cameraPosition - vW);
   vec3 n = normalize(vN);
   bool inside = dot(n, v) < 0.;
   if (inside) n = -n;
+  if (uReal > .5) {
+    // Things of the world: no flat tones, but the grain, the dirt and the light of real matter.
+    float glow = vFx.x, l = dot(base, vec3(.3, .55, .15)), away = length(cameraPosition - vW);
+    base = mix(mix(vec3(l), base, .8), base, glow);
+    vec2 q = abs(n.y) > .7 ? vW.xz : vec2(abs(n.x) > abs(n.z) ? vW.z : vW.x, vW.y);
+    vec4 big = texture2D(nMap, q / 7.3), fine = texture2D(nMap, q / 1.3);
+    float wear = big.r * .6 + fine.g * .4;
+    base *= mix(1., .74 + .5 * wear, 1. - glow);
+    // Rain runs down the walls, moss climbs from the ground.
+    if (abs(n.y) < .7) base *= 1. - .3 * smoothstep(.5, .9, texture2D(nMap, vec2(q.x / 1.9, q.y / 23.)).g) * (1. - glow);
+    base = mix(base, base * vec3(.74, .84, .6), smoothstep(.5, .78, big.g + .3 * smoothstep(1.4, 0., vP.y)) * .7 * (1. - glow));
+    if (nFine > 0.) n = dent(n, vW, (relief < 0. ? fine.g * .5 + fine.b * .3 : relief + fine.g * .25), .045 * (1. - smoothstep(12., 34., away)));
+    vec3 light = daylight(n, sSun, uShade > 0. ? shade(vW, uShade) : 0.) * uTone;
+    // Corners by the ground hardly see the sky.
+    light *= mix(.62, 1., smoothstep(-.1, 1.1, vP.y));
+    vec3 o = base * (light + lamps(vW, n)) * uDim;
+    float m = max(vFx.y, 0.);
+    if (m > 0.) {
+      vec3 r = reflect(-v, n);
+      float sky = smoothstep(-.2, .7, r.y);
+      o = mix(o, base * mix(vec3(.22, .2, .2), vec3(.85, .95, 1.1), sky) * uTone + base * pow(max(0., dot(r, sSun)), 24.) * 1.4 * uTone, m * .6);
+    }
+    o = mix(min(o, vec3(.86)), base * (1.35 + .35 * sin(uTime * 2.6)) + .04, glow);
+    o = mix(o, uFlashColor, uFlash);
+    gl_FragColor = vec4(airy(o, vW, uFog, uHaze), 1.);
+    #include <colorspace_fragment>
+    return;
+  }
   vec3 key = normalize(uKey);
   float d = dot(n, key);
   // Under a tree or a roof; the figure itself does not count, or faces would be all stains.
@@ -447,8 +478,15 @@ void main() {
   float metal = max(vFx.y, 0.);
   bool hair = vFx.y < -1.5, skin = !hair && vFx.y < -.5;
   // Two flat tones with a clean edge; the dark one keeps its colour instead of going grey.
-  float lit = smoothstep(-.02, .05, d + .04);
-  vec3 dark = skin ? vec3(.80, .53, .53) : hair ? vec3(.42, .38, .6) : vec3(.40, .36, .58);
+  // The edge is soft on cloth and sharper on skin, as in a painting with volume.
+  float lit = skin ? smoothstep(-.06, .1, d + .04) : smoothstep(-.16, .24, d + .02);
+  vec3 dark = skin ? vec3(.80, .55, .54) : hair ? vec3(.44, .41, .58) : vec3(.42, .41, .54);
+  if (!hair && !skin && !painted) {
+    // Weave of the cloth and scratches of the plate, only seen from up close.
+    vec2 q = abs(vN.y) > .7 ? vP.xz : vec2(abs(vN.x) > abs(vN.z) ? vP.z : vP.x, vP.y);
+    vec4 t = texture2D(nMap, q * 2.6);
+    base *= mix(.86 + .28 * t.g, .9 + .2 * t.r + .12 * t.b, metal);
+  }
   vec3 c = base * mix(dark, vec3(1.), lit);
   // Coloured seam where light turns into shadow.
   float edge = smoothstep(.09, .0, abs(d + .02));
@@ -496,8 +534,10 @@ void main() {
   vec3 rc = mix(uRimA, uRimB, smoothstep(-.3, .3, side));
   vec3 glint = hair ? base * .7 + rc * .16 : skin ? rc * .1 + base * .2 : rc * .5 + base * .35 + .04;
   c += rim * smoothstep(.1, .45, abs(side)) * glint * (hair ? .55 * smoothstep(-.2, .2, n.y) : .8);
-  c *= mix(vec3(1.), vec3(.56, .6, .82), under);
-  c *= uTone * uDim * min(1., .87 / max(c.r, max(c.g, c.b)));
+  c *= mix(vec3(1.), vec3(.56, .6, .76), under);
+  vec3 glare = lamps(vW, n);
+  c = c * uTone + base * glare * .8 + rim * glare * .16;
+  c *= uDim * min(1., .87 / max(.001, max(c.r, max(c.g, c.b))));
   // Pure colours in the painting are light.
   float hot = painted ? smoothstep(.8, .88, max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b))) : 0.;
   c = mix(c, base * (1.35 + .35 * sin(uTime * 2.6)) + .04, max(vFx.x, hot));
@@ -549,7 +589,9 @@ export class Skin {
     uTinge: { value: 0 },
     /** Metres of itself that throw no shadow on it; zero indoors, where there are none. */
     uShade: { value: 0 },
-    ...SHADE,
+    ...sow(),
+    /** One for walls, stones and wood of the world; zero for those who live in it. */
+    uReal: { value: 0 },
     uHue: { value: new Color('#8f6bff') },
     uFlashColor: { value: new Color('#ffffff') },
     uTone: TONE,
@@ -577,7 +619,8 @@ export class Skin {
     });
   }
   /** Puts it outdoors: the distance fades it into the colour of the haze. */
-  outdoors(haze: Color) {
+  outdoors(haze: Color, real = false) {
+    if (real) this.u.uReal.value = 1;
     this.u.uFog.value = haze;
     // The materials keep their own list, so the new value has to go to each one.
     this.u.uHaze = this.fill.uniforms['uHaze'] = this.ink.uniforms['uHaze'] = AIR;
