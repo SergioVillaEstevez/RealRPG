@@ -1,5 +1,4 @@
 import { Component, computed, inject } from '@angular/core';
-import { MAT_IDS, MATS } from '../core/craft';
 import { GameService } from '../core/game.service';
 import { REGIONS } from '../core/realm';
 import {
@@ -15,12 +14,11 @@ import {
 } from '../core/tales';
 import { Album } from '../ui/album';
 import { Icon } from '../ui/icon';
-import { Recipes } from '../ui/recipes';
 
 /** Tale, errands, materials and the pages found. */
 @Component({
   selector: 'app-journal',
-  imports: [Album, Recipes, Icon],
+  imports: [Album, Icon],
   template: `
     @if (game.save(); as s) {
       <div class="page">
@@ -69,25 +67,6 @@ import { Recipes } from '../ui/recipes';
             </p>
           }
         </section>
-
-        <section>
-          <h2 class="impact">Materiales</h2>
-          <div class="mats">
-            @for (m of mats; track m) {
-              <div [style.--c]="info[m].color">
-                <app-icon [name]="info[m].icon" [size]="26" />
-                <b class="num">{{ s.mats?.[m] ?? 0 }}</b>
-                <span>{{ info[m].name }}</span>
-              </div>
-            }
-          </div>
-          <p class="small">
-            Tala árboles, pica rocas y coge plantas. En la herrería, la alquimista y la taberna se
-            fabrica mucho más.
-          </p>
-        </section>
-
-        <app-recipes shop="campo" />
 
         <section>
           <h2 class="impact">Páginas sueltas</h2>
@@ -158,27 +137,6 @@ import { Recipes } from '../ui/recipes';
     .line.done {
       background: linear-gradient(90deg, #6a4c10, #161b38);
     }
-    .mats {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
-    .mats div {
-      display: grid;
-      justify-items: center;
-      gap: 1px;
-      padding: 10px 4px;
-      text-align: center;
-      font-size: 0.875rem;
-      line-height: 1.15;
-      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 26%, #11142b), #11142b);
-    }
-    .mats app-icon {
-      color: var(--c);
-    }
-    .mats b {
-      font-size: 1.25rem;
-    }
     details {
       background: #f3e6c4;
       color: #38260f;
@@ -223,8 +181,6 @@ export class Journal {
   protected readonly chapters = CHAPTERS;
   protected readonly diary = DIARY;
   protected readonly regions = REGIONS;
-  protected readonly mats = MAT_IDS;
-  protected readonly info = MATS;
   protected readonly half = (i: number) => Math.floor(i / 2);
   private readonly day = errandDay();
   protected readonly step = computed(() => stepOf(this.game.save()!));

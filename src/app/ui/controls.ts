@@ -70,6 +70,7 @@ export const CUES = {
   mount: { key: 'G', pad: 'right', text: 'Montura' },
   map: { key: 'M', pad: 'select', text: 'Mapa del mundo' },
   menu: { key: 'Tab', pad: 'start', text: 'Menú' },
+  bag: { key: 'I', pad: 'l3', text: 'Mochila y construir' },
   camera: { key: 'C', pad: 'r3', text: 'Ver a tu personaje' },
 } satisfies Record<string, { key: string; pad: PadKey; text: string }>;
 export type Cue = keyof typeof CUES;

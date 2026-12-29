@@ -27,6 +27,7 @@ import {
 import { RANK_COLORS } from '../core/data';
 import { Rank } from '../core/models';
 import {
+  BUILT,
   GONE,
   stuffOf,
   At,
@@ -579,6 +580,25 @@ export class RealmWorld {
     if (h) [h.fall, h.dir] = [0, dir];
     this.replant();
   }
+  /** Nothing grows under what has been built. */
+  mow(list: (At & { r: number })[]) {
+    this.mown.forEach((v, k) => (this.turf[k] = v));
+    this.mown.clear();
+    const half = SPAN / 2;
+    for (const p of list) {
+      const d = p.r + STEP / 2;
+      for (let j = Math.ceil((p.z - d + half) / STEP); j <= (p.z + d + half) / STEP; j++)
+        for (let i = Math.ceil((p.x - d + half) / STEP); i <= (p.x + d + half) / STEP; i++) {
+          const k = (j * SIDE + i) * 4 + 3;
+          if (this.mown.has(k)) continue;
+          this.mown.set(k, this.turf[k]);
+          this.turf[k] = Math.floor(this.turf[k] / 32) * 32;
+        }
+    }
+    this.meadow?.refresh();
+    this.replant();
+  }
+  private readonly mown = new Map<number, number>();
   replant() {
     this.planted = { x: 1e9, z: 0 };
   }
@@ -954,6 +974,7 @@ void main(){
         const far = Math.hypot(p.x - at.x, p.z - at.z);
         // Bushes are too small to be seen from afar.
         if (far > reach || (p.kind === 'mata' && far > Math.min(90, q.sight))) continue;
+        if (BUILT.over.has(p.key)) continue;
         const gone = GONE.has(p.key);
         if (!gone && held.has(p.key)) continue;
         const it = { ...p, y: heightAt(p.x, p.z) - 0.06 };

@@ -24,6 +24,7 @@ import { CueKey } from '../ui/cue';
 import { DuelBars, DuelPad } from '../ui/duel';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
+import { Satchel } from '../ui/satchel';
 import { Arena, Band, Soul, Wisp } from './arena';
 
 type Act = { kind: 'alma'; soul: Soul } | { kind: 'espiritu'; w: Wisp } | { kind: 'subir' };
@@ -33,7 +34,7 @@ const ROUNDS = ['Primera ronda', 'Segunda ronda', 'El Guardián del Trono'];
 /** A floor of the tower after another, or the exam to become a monarch. */
 @Component({
   selector: 'app-climb',
-  imports: [CueKey, DuelBars, DuelPad, Icon, LootList],
+  imports: [CueKey, DuelBars, DuelPad, Icon, LootList, Satchel],
   template: `
     <div class="screen">
       <div
@@ -83,6 +84,9 @@ const ROUNDS = ['Primera ronda', 'Segunda ronda', 'El Guardián del Trono'];
       <div class="tools">
         <button (click)="leaving.set(true)" aria-label="Salir">
           <app-icon name="close" /><app-cue k="menu" />
+        </button>
+        <button (click)="openBag()" aria-label="Mochila: materiales y pociones">
+          <app-icon name="bag" /><app-cue k="bag" />
         </button>
         @if (!fasting) {
           <button
@@ -171,6 +175,14 @@ const ROUNDS = ['Primera ronda', 'Segunda ronda', 'El Guardián del Trono'];
             <button class="btn block" (click)="found.set(null)">Recoger</button>
           </div>
         </div>
+      }
+      @if (satchel()) {
+        <app-satchel
+          [fasting]="fasting"
+          [rest]="duel()?.potionCd ?? 0"
+          (drink)="drink()"
+          (closed)="stow()"
+        />
       }
       @if (leaving()) {
         <div class="over">
@@ -449,7 +461,12 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
   }
   protected busy() {
     return (
-      this.caught || this.fallen() || this.leaving() || !!this.found() || !!this.game.levelUp()
+      this.caught ||
+      this.fallen() ||
+      this.leaving() ||
+      this.satchel() ||
+      !!this.found() ||
+      !!this.game.levelUp()
     );
   }
   protected readonly keep = () => {};

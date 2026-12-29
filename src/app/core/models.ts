@@ -1,3 +1,4 @@
+import type { Piece } from './build';
 import type { ElementId } from './elements';
 
 export type ClassId = 'guerrero' | 'asesino' | 'mago' | 'tanque' | 'arquero' | 'sanador';
@@ -157,6 +158,8 @@ export interface Save {
   finds?: string[];
   mats?: Partial<Record<MatId, number>>;
   /** Until when each brew lasts. */
+  /** What has been put up in the virtual world. */
+  built?: Piece[];
   brews?: Partial<Record<'atk' | 'def' | 'ward', number>>;
   /** Place in the tale of the virtual world, and how much of the step is done. */
   tale?: { step: number; n: number };

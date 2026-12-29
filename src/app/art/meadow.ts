@@ -226,6 +226,10 @@ export class Meadow {
   get span() {
     return this.reach;
   }
+  /** The ground has changed. */
+  refresh() {
+    this.soil.needsUpdate = true;
+  }
   dispose() {
     this.meshes.forEach((m) => {
       m.removeFromParent();

@@ -28,9 +28,21 @@ import { debris, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
 import { buildTool, buildWings, Tool, Wings } from '../art/tools';
 import { RAID_LEVEL, RANK_COLORS, RANKS } from '../core/data';
+import {
+  aim,
+  MOST,
+  Piece,
+  PieceId,
+  PIECE_IDS,
+  PIECES,
+  pointed,
+  raiseAll,
+  Spot,
+} from '../core/build';
+import { Estate } from '../art/build';
 import { Body, RUN, SPRINT, WALK } from '../core/motion';
 import { canEnter, DUNGEONS } from '../core/dungeon';
-import { felled, gathered, MATS } from '../core/craft';
+import { canMake, felled, gathered, MAT_IDS, MATS } from '../core/craft';
 import { Loot, MatId, Rank } from '../core/models';
 import { mountOf } from '../core/mounts';
 import { hourAt, isNight, WEATHER, weatherAt } from '../core/sky';
@@ -101,6 +113,8 @@ import { Cue } from '../ui/controls';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
 import { DuelBars, DuelPad } from '../ui/duel';
+import { Recipes } from '../ui/recipes';
+import { Satchel } from '../ui/satchel';
 import { Arena, Band, Soul, Wisp } from './arena';
 import { Gear } from './gear';
 import { Journal } from './journal';
@@ -143,7 +157,8 @@ type Act =
   | { kind: 'cofre'; chest: Cache }
   | { kind: 'tienda'; house: House; town: number }
   | { kind: 'hablar'; who: Person }
-  | { kind: 'cristal' };
+  | { kind: 'cristal' }
+  | { kind: 'obra'; piece: Piece; i: number };
 
 const ZOOM = 'realrpg.zoom';
 const [NEAREST, FARTHEST] = [0.32, 2.1];
@@ -162,7 +177,20 @@ const CHART = 1024;
 @Component({
   selector: 'app-realm',
   host: { '[class.telling]': '!!talk()' },
-  imports: [CueKey, DuelBars, DuelPad, Gear, Icon, Journal, LootList, Skills, Spirits, Stable],
+  imports: [
+    CueKey,
+    DuelBars,
+    DuelPad,
+    Gear,
+    Icon,
+    Journal,
+    LootList,
+    Recipes,
+    Satchel,
+    Skills,
+    Spirits,
+    Stable,
+  ],
   template: `
     <div class="screen">
       <div
@@ -222,9 +250,12 @@ const CHART = 1024;
           <canvas #m width="208" height="208"></canvas>
         </button>
       </header>
-      <div class="tools">
+      <div class="tools" [class.away]="building()">
         <button (click)="show('equipo')" aria-label="Menú: equipo, habilidades, monturas y diario">
           <app-icon name="menu" /><app-cue k="menu" />
+        </button>
+        <button (click)="openBag()" aria-label="Mochila: materiales y pociones">
+          <app-icon name="bag" /><app-cue k="bag" />
         </button>
         <button
           class="mount"
@@ -286,7 +317,59 @@ const CHART = 1024;
       >
         <i [style.transform]="'translate(' + knob().x + 'px,' + knob().y + 'px)'"></i>
       </div>
-      @if (act(); as a) {
+      @if (building(); as k) {
+        <div class="yard">
+          <div class="plan" aria-live="polite">
+            @if (k === 'quitar') {
+              <p>
+                <b>Desmontar</b>
+                {{
+                  aimed() ? 'Recuperas todos los materiales.' : 'Acércate a lo que quieras quitar.'
+                }}
+              </p>
+            } @else {
+              <p>
+                <b>{{ pieces[k].name }}</b> {{ wrong() || pieces[k].text }}
+              </p>
+              <p class="bill num">
+                @for (n of bill(); track n.id) {
+                  <span [class.short]="n.have < n.need" [attr.aria-label]="n.name"
+                    ><app-icon [name]="n.icon" [size]="18" [style.color]="n.color" />{{ n.have }}/{{
+                      n.need
+                    }}</span
+                  >
+                }
+                <span class="tally">{{ built() }}/{{ most }} piezas</span>
+              </p>
+            }
+          </div>
+          <div class="rack" #shelf>
+            @for (p of kinds; track p) {
+              <button
+                [class.on]="p === k"
+                [class.poor]="!affords()[p]"
+                [attr.aria-pressed]="p === k"
+                (click)="pick(p)"
+              >
+                <app-icon [name]="p === 'quitar' ? 'hammer' : pieces[p].icon" [size]="24" />
+                <span>{{ p === 'quitar' ? 'Quitar' : pieces[p].name }}</span>
+              </button>
+            }
+          </div>
+        </div>
+        <button class="act use" [class.idle]="!ready()" (click)="put()">
+          <app-icon [name]="k === 'quitar' ? 'close' : 'hammer'" [size]="34" /><span>{{
+            k === 'quitar' ? 'Quitar' : 'Colocar'
+          }}</span
+          ><app-cue k="use" />
+        </button>
+        <button class="aside spin" (click)="twist()" [disabled]="k === 'quitar'">
+          <app-icon name="next" [size]="22" /><span>Girar</span><app-cue k="arms" />
+        </button>
+        <button class="aside leave" (click)="settleDown()">
+          <app-icon name="check" [size]="22" /><span>Listo</span><app-cue k="menu" />
+        </button>
+      } @else if (act(); as a) {
         <button class="act use" (click)="use(a)">
           <app-icon [name]="look(a).icon" [size]="34" /><span>{{ look(a).label }}</span
           ><app-cue k="use" />
@@ -305,7 +388,9 @@ const CHART = 1024;
         </button>
       }
 
-      <app-duel-pad [of]="this" [wings]="true" />
+      @if (!building()) {
+        <app-duel-pad [of]="this" [wings]="true" />
+      }
       @if (fallen()) {
         <div class="over">
           <div class="win stack" role="dialog" aria-label="Has caído">
@@ -425,6 +510,28 @@ const CHART = 1024;
         </div>
       }
 
+      @if (satchel()) {
+        <app-satchel
+          [yard]="true"
+          [rest]="duel()?.potionCd ?? 0"
+          (drink)="drink()"
+          (closed)="stow()"
+          (build)="plan()"
+        />
+      }
+      @if (bench(); as b) {
+        <div class="over">
+          <div class="win stack" role="dialog" [attr.aria-label]="b.name">
+            <div class="row between">
+              <h1>{{ b.name }}</h1>
+              <button class="closer" (click)="bench.set(null)" aria-label="Cerrar">
+                <app-icon name="close" />
+              </button>
+            </div>
+            <app-recipes [shop]="b.shop" />
+          </div>
+        </div>
+      }
       @if (menu(); as m) {
         <div class="menu">
           @switch (m) {
@@ -542,6 +649,49 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     answer?: string;
   } | null>(null);
   protected readonly atlas = signal(false);
+
+  /* What is being put up. */
+  protected readonly pieces = PIECES;
+  protected readonly most = MOST;
+  protected readonly kinds = [...PIECE_IDS, 'quitar'] as const;
+  protected readonly building = signal<PieceId | 'quitar' | null>(null);
+  /** Why it cannot go where one looks. */
+  protected readonly wrong = signal('');
+  /** There is something to take down at hand. */
+  protected readonly aimed = signal(false);
+  protected readonly bench = signal<{ shop: string; name: string } | null>(null);
+  private estate!: Estate;
+  private spotted: Spot | null = null;
+  private doomed = -1;
+  private turns = 0;
+  protected readonly built = computed(() => this.game.save()?.built?.length ?? 0);
+  protected readonly affords = computed(() => {
+    const s = this.game.save()!;
+    return {
+      ...(Object.fromEntries(PIECE_IDS.map((k) => [k, canMake(s, PIECES[k].needs)])) as Record<
+        PieceId,
+        boolean
+      >),
+      quitar: this.built() > 0,
+    };
+  });
+  protected readonly bill = computed(() => {
+    const k = this.building();
+    if (!k || k === 'quitar') return [];
+    const { needs } = PIECES[k];
+    const have = this.game.save()!.mats;
+    return MAT_IDS.filter((m) => needs[m]).map((id) => ({
+      id,
+      ...MATS[id],
+      need: needs[id]!,
+      have: have?.[id] ?? 0,
+    }));
+  });
+  protected readonly ready = computed(() => {
+    const k = this.building();
+    if (k === 'quitar') return this.aimed();
+    return !!k && this.affords()[k] && !this.wrong();
+  });
   protected readonly note = signal<{ title: string; text: string; more: string } | null>(null);
   protected readonly menu = signal<string | null>(null);
   protected readonly tabs = [
@@ -661,7 +811,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.game.setMode('virtual');
     const s = (this.stage = new Stage(this.canvas().nativeElement, { open: true, bloom: 0.22 }));
     s.camera.fov = 48;
+    raiseAll(this.game.save()!.built ?? []);
     this.world = new RealmWorld(s, this.at);
+    this.estate = new Estate(s, this.world.haze, this.game.save()!.hero.look.aura);
+    this.settled();
     this.begin();
     warmUp(s);
     chart ??= chartOf(CHART);
@@ -696,6 +849,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     return !!a;
   }
   pause() {
+    if (this.building()) return this.settleDown();
     this.show('equipo');
   }
   protected override extra(c: Cue) {
@@ -747,7 +901,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       !!this.gate() ||
       !!this.talk() ||
       !!this.game.scene() ||
-      this.atlas()
+      this.atlas() ||
+      this.satchel() ||
+      !!this.bench()
     );
   }
   /** Whose feet bend the grass: the hunter and those closest. */
@@ -780,6 +936,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       this.typed.set(Math.floor(this.pen));
     }
     this.walk(dt, busy);
+    this.survive(dt, busy);
     this.clash(dt, busy);
     this.slow += dt;
     if (this.slow > 0.8) {
@@ -906,7 +1063,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const pace = Math.min(1, Math.max(0, (speed - WALK) / (SPRINT - WALK)));
     const foe = riding || gliding ? undefined : this.rival();
     const locked = !!foe && foe === this.fight.lock;
-    const asked = this.posing() ? 0.42 : this.zoom;
+    // To build, a little further and from higher up.
+    const yard = !!this.building();
+    const asked = this.posing() ? 0.42 : yard ? Math.max(1.3, this.zoom) : this.zoom;
     const zoom = foe || riding || gliding || this.shape() ? Math.max(ROOMY, asked) : asked;
     // Colossi do not fit in the usual view.
     const high = foe ? (this.brawl()!.view(foe)?.tall ?? 2) : 0;
@@ -942,7 +1101,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       while (d < most && !this.solid(spotAt(pitch, d + 0.4))) d += 0.4;
       return Math.min(d, most);
     };
-    let pitch = this.pitch;
+    let pitch = yard ? Math.max(0.42, this.pitch) : this.pitch;
     let far = room(pitch);
     // With little room it looks from higher up.
     for (let p = pitch + 0.1; far < Math.min(4.2, most) && p < 1.45; p += 0.1) {
@@ -1439,7 +1598,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const w = this.wisp();
     const held = chest?.camp ? this.guards(chest.camp) : 0;
     this.enterCamp(!!chest && held > 0, held);
-    if (this.body.aloft || this.fight.active) act = null;
+    if (this.body.aloft || this.fight.active || this.building()) act = null;
     else if (w) act = { kind: 'espiritu', w };
     else if (soul) act = { kind: 'alma', soul };
     else if (this.brawl()!.hot) act = null;
@@ -1479,9 +1638,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
                         ? a.page
                         : 'site' in a
                           ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
-                          : a.kind === 'tienda'
-                            ? a.house.kind
-                            : '');
+                          : a.kind === 'obra'
+                            ? a.i + a.piece.k
+                            : a.kind === 'tienda'
+                              ? a.house.kind
+                              : '');
     if (id(this.act()) !== id(act)) this.act.set(act);
 
     const region = regionAt(this.at.x, this.at.z);
@@ -1569,6 +1730,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (source) return { kind: 'fuente', source };
     // A monster at hand matters more than a tree.
     if (this.prey()) return null;
+    const mine = this.game.save()!.built ?? [];
+    const i = mine
+      .map((p, i) => ({ i, d: this.gap(p) - PIECES[p.k].r }))
+      .filter(({ i, d }) => d < 1.2 && this.useful(mine[i]))
+      .sort((a, b) => a.d - b.d)[0]?.i;
+    if (i !== undefined) return { kind: 'obra', piece: mine[i], i };
     const prop = propsNear(this.at, 3)
       .filter((p) => p.r && !GONE.has(p.key) && by(p, p.r + 1.05))
       .sort((a, b) => this.gap(a) - a.r - this.gap(b) + b.r)[0];
@@ -1632,6 +1799,13 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         return { icon: 'scroll', label: 'Hablar' };
       case 'cristal':
         return { icon: 'gem', label: 'Viajar' };
+      case 'obra':
+        return {
+          icon: PIECES[a.piece.k].icon,
+          label: { hoguera: 'Descansar', huerto: 'Coger', taller: 'Forjar', caldero: 'Mezclar' }[
+            a.piece.k as 'hoguera'
+          ],
+        };
       case 'tienda':
         return { icon: shop[a.house.kind] ?? 'house', label: 'Entrar' };
       case 'fuente':
@@ -1700,6 +1874,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         break;
       case 'cristal':
         this.atlas.set(true);
+        break;
+      case 'obra':
+        this.work(a.piece, a.i);
         break;
       case 'hablar':
         this.face = Math.atan2(a.who.x - this.at.x, a.who.z - this.at.z);
@@ -2008,6 +2185,134 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       fresh ? 'Ya ves en el mapa todo lo que hay aquí' : 'Desde arriba todo parece fácil',
     );
   }
+  /* ---------- building ---------- */
+  /** What has something to give when one comes near. */
+  private useful(p: Piece) {
+    if (p.k === 'hoguera') return this.hp() < 1;
+    return (
+      p.k === 'taller' || p.k === 'caldero' || (p.k === 'huerto' && !((p.t ?? 0) > Date.now()))
+    );
+  }
+  private work(p: Piece, i: number) {
+    this.face = Math.atan2(p.x - this.at.x, p.z - this.at.z);
+    if (p.k === 'taller') return this.bench.set({ shop: 'herrero', name: 'Taller' });
+    if (p.k === 'caldero') return this.bench.set({ shop: 'alquimista', name: 'Caldero' });
+    this.act.set(null);
+    if (p.k === 'hoguera') {
+      this.vitals();
+      this.game.rest();
+      this.vitals();
+      this.stage.burst(this.spot3(this.at, 1), '#ffb04c', 26, 1.1);
+      return this.game.notify('Descansas junto al fuego. Vida al máximo', '#ffb04c');
+    }
+    const got = this.game.harvest(i);
+    if (!got) return;
+    this.hero.play('open');
+    this.settled();
+    this.stage.burst(this.spot3(p, 0.4), '#8fe06a', 24, 1);
+    this.game.notify(
+      Object.entries(got)
+        .map(([m, n]) => `+${n} ${MATS[m as MatId].name}`)
+        .join(' · '),
+      '#9cf07a',
+    );
+  }
+  /** From the bag to the work. */
+  protected plan() {
+    this.stow();
+    if (this.busy()) return;
+    if (this.fight.active) return this.game.notify('Termina antes el combate', 'var(--blood)');
+    this.dismount();
+    this.unshape(true);
+    if (this.posing()) this.portrait();
+    this.act.set(null);
+    this.turns = 0;
+    this.building.set('hoguera');
+  }
+  protected settleDown() {
+    this.building.set(null);
+    this.spotted = null;
+    this.estate.aim(null);
+  }
+  protected pick(k: PieceId | 'quitar') {
+    this.building.set(k);
+    this.wrong.set('');
+    queueMicrotask(() => {
+      const i = this.kinds.indexOf(k);
+      this.shelf()?.nativeElement.children[i]?.scrollIntoView({
+        inline: 'center',
+        block: 'nearest',
+      });
+    });
+  }
+  private readonly shelf = viewChild<ElementRef<HTMLElement>>('shelf');
+  private step(d: number) {
+    const n = this.kinds.length;
+    this.pick(this.kinds[(this.kinds.indexOf(this.building()!) + d + n) % n]);
+  }
+  protected twist() {
+    this.turns = (this.turns + 1) % 4;
+  }
+  /** The world, once more, with what stands in it now. */
+  private settled() {
+    const all = this.game.save()!.built ?? [];
+    raiseAll(all);
+    this.estate.set(all);
+    const soft = all.filter((p) => PIECES[p.k].shape !== 'lado' && p.k !== 'techo');
+    this.world.mow(soft.map((p) => ({ x: p.x, z: p.z, r: PIECES[p.k].r || 1.5 })));
+  }
+  protected put() {
+    const k = this.building();
+    if (!k || this.busy()) return;
+    if (k === 'quitar') {
+      const p = this.game.save()!.built?.[this.doomed];
+      if (!p) return;
+      this.game.raze(this.doomed);
+      debris(this.stage, new Vector3(p.x, p.y + 0.8, p.z), '#c99a62', 14, 1, 0.09);
+      this.settled();
+      return;
+    }
+    const s = this.spotted;
+    if (!s) return;
+    if (s.no) return this.game.notify(s.no, 'var(--blood)');
+    if (!this.game.build(s)) return this.game.notify('Te faltan materiales', 'var(--blood)');
+    this.hero.play('open');
+    this.controls.buzz(18);
+    const at = new Vector3(s.x, s.y + 0.3, s.z);
+    this.stage.burst(at, '#ffd98a', 22, 1.2);
+    for (let i = 0; i < 6; i++) this.puff(at, '#d8c19a', 1, i * 1.05);
+    this.settled();
+  }
+  /** Keeps up what one has built, and shows where the next piece goes. */
+  private survive(dt: number, busy: boolean) {
+    this.estate.update(dt, this.at);
+    const k = this.building();
+    if (!k || busy) return;
+    if (this.fight.active || this.mounted()) return this.settleDown();
+    const all = this.game.save()!.built ?? [];
+    if (k === 'quitar') {
+      this.spotted = null;
+      this.doomed = pointed(this.at, this.face, all);
+      this.aimed.set(this.doomed >= 0);
+      return this.estate.aim(all[this.doomed] ?? null, '#ff5470');
+    }
+    this.spotted = aim(k, this.at, this.face, this.turns, all);
+    this.wrong.set(this.spotted.no ?? '');
+    this.estate.aim(this.spotted, this.ready() ? '#6dffb0' : '#ff5470');
+  }
+  override strike() {
+    if (this.building()) this.put();
+    else super.strike();
+  }
+  protected override perform(c: Cue) {
+    if (!this.building() || this.busy()) return super.perform(c);
+    if (c === 'use') this.put();
+    else if (c === 'arms') this.twist();
+    else if (c === 'one' || c === 'two') this.step(c === 'one' ? -1 : 1);
+    else if (c === 'menu') this.settleDown();
+    else if (c === 'jump' || c === 'potion' || c === 'bag') super.perform(c);
+  }
+
   protected cave(r: Rift) {
     return r.key.startsWith('cv');
   }
@@ -2053,6 +2358,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.stage.paused = true;
     TONE.value.set(1, 1, 1);
     this.menu.set(tab);
+  }
+  protected override openBag() {
+    this.settleDown();
+    super.openBag();
   }
   protected shut() {
     this.menu.set(null);
@@ -2252,6 +2561,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     for (const s of sites()) if (s.kind === 'mirador') mark(s, '#ff8f6b', 5);
     for (const c of camps())
       if (this.gap(c) < 90) mark(c, this.used(campChest(c)) ? '#8b8fa8' : '#ffb347', 6);
+    for (const p of this.game.save()?.built ?? [])
+      if (p.k === 'tienda' || p.k === 'hoguera')
+        mark(p, '#ffe9b8', 5, p.k === 'tienda' && this.gap(p) < 420);
     for (const c of this.chests.values()) if (!this.used(c.c.key)) mark(c.c, '#ffc94a', 4);
     for (const b of this.beasts.values()) mark(b, '#ff4f6d', b.g.unique === undefined ? 4 : 8);
     for (const r of this.open()) mark(r, RANK_COLORS[r.rank], 6, this.gap(r) < 220);
@@ -2276,6 +2588,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     );
     this.chests.forEach((c) => c.rig.dispose());
     this.wings?.dispose();
+    this.estate?.dispose();
     this.world?.dispose();
     this.stage?.dispose();
   }

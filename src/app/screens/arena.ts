@@ -135,6 +135,8 @@ export abstract class Arena implements Playable {
   readonly aloft = signal(false);
   readonly running = signal(false);
   readonly veil = signal(true);
+  /** The bag is open: the fight waits. */
+  readonly satchel = signal(false);
 
   protected stage!: Stage;
   /** The body one moves: the hunter, or the monster. */
@@ -702,8 +704,19 @@ export abstract class Arena implements Playable {
     this.dismount();
     this.brawl()!.cast(slot);
   }
+  protected openBag() {
+    if (this.busy()) return;
+    this.release();
+    this.unhold();
+    this.vitals();
+    this.satchel.set(true);
+  }
+  protected stow() {
+    this.satchel.set(false);
+    this.renew();
+  }
   protected drink() {
-    if (this.busy() || this.fight.potionCd > 0) return;
+    if ((this.busy() && !this.satchel()) || this.fight.potionCd > 0) return;
     this.vitals();
     this.game.sip();
     this.vitals();
@@ -835,7 +848,7 @@ export abstract class Arena implements Playable {
     for (const c of Object.keys(CUES) as Cue[])
       if (c !== 'hit' && c !== 'dodge' && p.hit(CUES[c].pad)) this.perform(c);
   }
-  private perform(c: Cue) {
+  protected perform(c: Cue) {
     if (this.busy()) return;
     if (c === 'jump') this.jump();
     else if (c === 'use') this.handy();
@@ -845,6 +858,7 @@ export abstract class Arena implements Playable {
     else if (c === 'form') this.shift();
     else if (c === 'arms') this.next();
     else if (c === 'potion') this.drink();
+    else if (c === 'bag') this.openBag();
     else if (c === 'menu') this.pause();
     else this.extra(c);
   }

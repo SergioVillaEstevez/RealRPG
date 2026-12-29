@@ -47,6 +47,7 @@ import { itemKey, killKey } from './lore';
 import { CROWN, MonarchId, monarchOf, PathId, pointsLeft, reach, swapCost } from './monarch';
 import { isLord, lawsOf, prize, towerOf } from './tower';
 import { MOUNT_OF, stableOf } from './mounts';
+import { GROWS, MOST, Piece, PIECES, Spot as Site } from './build';
 import { added, BREW, canMake, RECIPES } from './craft';
 import { advance, Chat, chatWith, Deed, DIARY, Errand, errandDay } from './tales';
 import { sceneNow } from './scenes';
@@ -531,7 +532,16 @@ export class GameService {
     const r = this.realm();
     const gap = (i: number) => Math.hypot(TOWNS[i].x - r.x, TOWNS[i].z - r.z);
     const near = r.towns.reduce((a, b) => (gap(b) < gap(a) ? b : a));
-    this.patch(() => ({ hp: 1, realm: { ...r, ...plaza(TOWNS[near]), face: 0 } }));
+    // One's own tent, when it is closer.
+    const far = (p: Piece) => Math.hypot(p.x - r.x, p.z - r.z);
+    const tent = (this.save()!.built ?? [])
+      .filter((p) => p.k === 'tienda')
+      .sort((a, b) => far(a) - far(b))[0];
+    const to =
+      tent && far(tent) < gap(near)
+        ? { x: tent.x + Math.sin(tent.a) * 2.4, z: tent.z + Math.cos(tent.a) * 2.4, face: tent.a }
+        : { ...plaza(TOWNS[near]), face: 0 };
+    this.patch(() => ({ hp: 1, realm: { ...r, ...to } }));
   }
 
   /** Tells the tale and the errands about something done, and pays for the steps it completes. */
@@ -628,18 +638,48 @@ export class GameService {
     for (const [mat, n] of Object.entries(mats) as [MatId, number][])
       this.did({ do: 'recoger', mat, n });
   }
+  /** Puts up a piece where `aim` said. */
+  build({ no, ...p }: Site): boolean {
+    const s = this.save()!;
+    if (no || !canMake(s, PIECES[p.k].needs) || (s.built?.length ?? 0) >= MOST) return false;
+    this.patch(() => ({
+      mats: added(s.mats, PIECES[p.k].needs, -1),
+      built: [...(s.built ?? []), p],
+    }));
+    return true;
+  }
+  /** Takes it down and gives back everything it was made of. */
+  raze(i: number) {
+    const p = this.save()?.built?.[i];
+    if (!p) return;
+    this.patch((s) => ({
+      mats: added(s.mats, PIECES[p.k].needs),
+      built: s.built!.filter((_, j) => j !== i),
+    }));
+  }
+  /** What the garden has given, or nothing if it is still growing. */
+  harvest(i: number): Partial<Record<MatId, number>> | undefined {
+    const p = this.save()?.built?.[i];
+    if (p?.k !== 'huerto' || (p.t ?? 0) > Date.now()) return undefined;
+    const mats = { hierba: 4, escudo: 2 };
+    this.patch((s) => ({
+      built: s.built!.map((q, j) => (j === i ? { ...q, t: Date.now() + GROWS } : q)),
+    }));
+    this.gather(mats);
+    return mats;
+  }
   /** Makes something out of what was gathered. The new piece, if it is one. */
   craft(id: string): Item | boolean {
     const s = this.save();
     const r = RECIPES.find((x) => x.id === id);
     if (!s || !r || !canMake(s, r.needs)) return false;
-    const PIECES: Record<string, [Rank, Slot?]> = {
+    const GEAR: Record<string, [Rank, Slot?]> = {
       pieza: [2],
       hoja: [3, 'arma'],
       filo: [4, 'arma'],
       coraza: [4, 'pecho'],
     };
-    const piece = PIECES[id];
+    const piece = GEAR[id];
     if (piece && s.bag.length >= BAG_SIZE) return false;
     const mats = added(s.mats, r.needs, -1);
     const until = Date.now() + BREW;

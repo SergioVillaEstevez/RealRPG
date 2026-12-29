@@ -734,6 +734,13 @@ export interface Prop extends At {
 }
 /** Trees and rocks taken down, until they grow back. */
 export const GONE = new Set<string>();
+/** What the player has put up: the round things of its walls, its floors, and what grew below. */
+export const BUILT = {
+  blocks: [] as (At & { r: number })[],
+  over: new Set<string>(),
+  floor: undefined as ((x: number, z: number) => number | undefined) | undefined,
+  gone: (key: string) => GONE.has(key) || BUILT.over.has(key),
+};
 export const REGROW = 10 * 60_000;
 /** In some lands what stands like a tree is stone. */
 export const stuffOf = (p: Pick<Prop, 'kind' | 'region'>): 'madera' | 'piedra' =>
@@ -821,7 +828,9 @@ export function wander(at: At, dx: number, dz: number, r: number): At {
       const [ux, uz] = d > 0.001 ? [(x - px) / d, (z - pz) / d] : [0, 1];
       [x, z] = [px + ux * reach, pz + uz * reach];
     };
-    for (const p of propsNear({ x, z }, 3)) if (p.r && !GONE.has(p.key)) push(p.x, p.z, p.r + r);
+    for (const p of propsNear({ x, z }, 3)) if (p.r && !BUILT.gone(p.key)) push(p.x, p.z, p.r + r);
+    for (const b of BUILT.blocks)
+      if (Math.abs(b.x - x) < 3 && Math.abs(b.z - z) < 3) push(b.x, b.z, b.r + r);
     for (const s of sites())
       if (Math.abs(s.x - x) < 9 && Math.abs(s.z - z) < 9)
         for (const b of s.blocks) push(b.x, b.z, b.r + r);
@@ -857,7 +866,10 @@ export function wander(at: At, dx: number, dz: number, r: number): At {
   }
   return { x, z };
 }
-export const LAND: Ground = { height: heightAt, move: wander };
+export const LAND: Ground = {
+  height: (x, z) => Math.max(heightAt(x, z), BUILT.floor?.(x, z) ?? -99),
+  move: wander,
+};
 
 /* ---------- what the clock brings ---------- */
 const MINUTE = 60_000;

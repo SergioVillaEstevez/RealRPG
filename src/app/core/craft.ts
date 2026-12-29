@@ -86,7 +86,7 @@ export function felled(p: Prop, seed: number): Bill {
 
 export interface Recipe {
   id: string;
-  /** `campo` is anywhere: in the journal of the virtual world. */
+  /** `campo` is anywhere: in the bag. */
   shop: 'herrero' | 'alquimista' | 'taberna' | 'campo';
   /** Made in a shop, but also anywhere. */
   hand?: boolean;
