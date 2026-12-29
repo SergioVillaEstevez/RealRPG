@@ -85,11 +85,11 @@ export function buildTool(kind: Tool): Rig {
 }
 
 const EDGE: Partial<Record<ClassId, [string, number, number][]>> = {
-  guerrero: [['armsR', 0.2, 1.08]],
-  tanque: [['armsR', 0.15, 0.78]],
+  guerrero: [['armsR', 0.72, 1.27]],
+  tanque: [['armsR', 0.42, 0.84]],
   asesino: [
-    ['armsR', 0.08, 0.46],
-    ['armsL', 0.08, 0.46],
+    ['armsR', 0.24, 0.5],
+    ['armsL', 0.24, 0.5],
   ],
 };
 /** The light a blade leaves behind. What comes back takes it away. */

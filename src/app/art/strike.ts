@@ -1,21 +1,15 @@
 import {
-  ShaderMaterial,
-  Color,
   BufferAttribute,
   BufferGeometry,
   CylinderGeometry,
-  Group,
-  IcosahedronGeometry,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   PlaneGeometry,
   Vector3,
 } from 'three';
 import { ElementId, ELEMENTS } from '../core/elements';
-import { splash, swirl } from './aura';
+import { splash } from './aura';
 import { arc, blaze, column } from './fx';
-import { debris, fangs } from './spells';
+import { fangs } from './spells';
 import { Stage } from './stage';
 
 const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
@@ -98,7 +92,7 @@ export function lightning(
     }
     g.attributes['position'].needsUpdate = true;
   };
-  if (size > 0.5) s.shed(to, color, 1.6 * size, 5 + size * 3, life);
+  if (size > 0.6) s.shed(to, color, 0.8 * size, 5 + size * 3, life);
   let seen = -1;
   s.spawn(o, life, (k) => {
     const n = Math.floor((k * life) / FLICKER);
@@ -112,7 +106,7 @@ export function lightning(
 /** Fire that stands for a while and burns itself out. */
 export function flames(s: Stage, base: Vector3, color: string, size: number, life = 0.7, n = 3) {
   const low = s.floor(base.x, base.z);
-  s.shed(V(base.x, low + 0.9 * size, base.z), color, 1.1 + size * 0.5, 4 + size * 2, life);
+  s.shed(V(base.x, low + 0.9 * size, base.z), color, 0.6 + size * 0.3, 4 + size * 2, life);
   for (let i = 0; i < n; i++) {
     const m = blaze(color);
     const o = new Mesh(new PlaneGeometry(1, 1).translate(0, 0.5, 0), m);
@@ -137,45 +131,13 @@ export function geyser(s: Stage, base: Vector3, color: string, size: number, tal
   const o = new Mesh(new CylinderGeometry(0.75, 1, 1, 26, 1, true).translate(0, 0.5, 0), m);
   o.position.set(base.x, s.floor(base.x, base.z) - 0.05, base.z);
   s.dust(base, '#a89880', size * 1.1, 5);
-  s.shed(V(base.x, base.y + 1, base.z), color, 1.2 + size * 0.6, 5 + size * 2, life);
+  s.shed(V(base.x, base.y + 1, base.z), color, 0.6 + size * 0.3, 5 + size * 2, life);
   s.spawn(o, life, (k, dt) => {
     const up = 1 - (1 - Math.min(1, k * 5)) ** 3;
     const w = size * (0.45 + 0.55 * up) * (1 - k ** 3 * 0.5);
     o.scale.set(w, tall * up + 0.01, w);
     m.uniforms['k'].value = Math.max(0, k - 0.2) / 0.8;
     m.uniforms['t'].value += dt;
-  });
-}
-
-/** Drops of poison: clear skins with light at their edge, that swell, climb and burst. */
-function bubbles(s: Stage, at: Vector3, color: string, n: number, size: number) {
-  const m = new ShaderMaterial({
-    transparent: true,
-    premultipliedAlpha: true,
-    depthWrite: false,
-    uniforms: { c: { value: new Color(color) }, o: { value: 1 } },
-    vertexShader: `varying vec3 n,v; void main(){ vec4 m=modelViewMatrix*instanceMatrix*vec4(position,1.); n=normalize(mat3(modelViewMatrix)*mat3(instanceMatrix)*normal); v=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`,
-    fragmentShader: `uniform vec3 c; uniform float o; varying vec3 n,v;
-void main(){ float f=1.-abs(dot(n,v)), s=pow(max(0.,dot(reflect(-v,n),normalize(vec3(-.4,.8,.5)))),30.);
-  float a=(.10+f*f*.7)*o; gl_FragColor=vec4(c*(a*.9)+vec3(1.)*s*.8*o,a*.7); }`,
-  });
-  const o = new InstancedMesh(new IcosahedronGeometry(1, 3), m, n);
-  o.frustumCulled = false;
-  const all = Array.from({ length: n }, () => ({
-    p: V(at.x + rand(1.1) * size, at.y + rand(0.8) * size, at.z + rand(1.1) * size),
-    r: (0.03 + Math.random() ** 2 * 0.1) * size,
-    late: Math.random() * 0.4,
-  }));
-  const t = new Matrix4();
-  s.spawn(o, 0.95, (k) => {
-    all.forEach((b, i) => {
-      const q = Math.max(0, Math.min(1, (k - b.late) / 0.6));
-      const r = q < 1 ? b.r * Math.min(1, q * 3) * (1 + q * 0.5) : 0.0001;
-      t.makeScale(r, r, r).setPosition(b.p.x + Math.sin(q * 7 + i) * 0.06, b.p.y + q * 0.9, b.p.z);
-      o.setMatrixAt(i, t);
-    });
-    o.instanceMatrix.needsUpdate = true;
-    m.uniforms['o'].value = 1 - k * 0.5;
   });
 }
 
@@ -194,78 +156,56 @@ export function claws(s: Stage, at: Vector3, color: string, size: number, angle 
     );
 }
 
-/** What each element does to the one who has it on. */
+/** What each element does to the one who has it on: one clear shape, and its figures in the air. */
 export function elemental(s: Stage, id: ElementId, at: Vector3, base: Vector3, size = 1) {
   const { color } = ELEMENTS[id];
   const low = V(base.x, s.floor(base.x, base.z), base.z);
   const near = (n: number) => at.clone().add(V(rand(n), rand(n * 0.5), rand(n)));
+  s.impact(at, color, 1.05 * size, 0.45);
+  s.strew(at, color, 9, 1, 1.5 * size, 1.25);
   switch (id) {
     case 'rayo':
-      lightning(s, at.clone().add(V(rand(2), 6.5, rand(1))), low, color, 1.5, 0.36);
-      for (let i = 0; i < 3; i++)
-        lightning(s, at, at.clone().add(V(rand(3), rand(2), rand(3))), color, 0.55, 0.26);
-      splash(s, base, color, 1.9 * size, 1.5);
-      s.puff(V(low.x, low.y + 0.3, low.z), '#8d8a86', 0.6 * size, 1);
-      s.burst(low, color, 22, 1.3);
-      s.shake = Math.max(s.shake, 0.4);
+      lightning(s, at.clone().add(V(rand(2), 6.5, rand(1))), low, color, 1.1, 0.34);
+      for (let i = 0; i < 2; i++) lightning(s, at, near(3), color, 0.5, 0.3);
+      s.shockwave(base, color, 0.6 * size);
+      s.shake = Math.max(s.shake, 0.3);
       break;
     case 'hielo':
-      fangs(s, base, color, 8, 0.95 * size, 1.1, true);
-      debris(s, at, '#dff8ff', 14, 1.1, 0.05, true);
-      // Cold air falls and crawls over the ground.
-      for (let i = 0; i < 3; i++)
-        s.puff(
-          V(base.x + rand(1.2), low.y + 0.3, base.z + rand(0.8)),
-          '#d9ecf5',
-          0.75 * size,
-          1.1,
-          0,
-          V(rand(1.6), -0.05, rand(1.6)),
-        );
-      splash(s, base, color, 2.9 * size, 1.8);
-      s.shed(at, color, 1.2, 5, 0.6);
+      fangs(s, base, color, 7, 0.9 * size, 1.1, true);
+      splash(s, base, color, 2.7 * size, 1.6);
+      s.dust(low, '#d9ecf5', 0.7 * size, 4);
       break;
     case 'fuego':
-      s.puff(at, color, 1.05 * size, 0.8, 1);
-      for (let i = 0; i < 2; i++)
-        s.puff(near(0.7), color, 0.7 * size, 1.2, 0.45, V(rand(0.6), 1.7, rand(0.6)));
-      flames(s, base, color, 1.25 * size, 1);
-      splash(s, base, color, 2.2 * size, 1.8);
-      s.burst(at, color, 20, 1.1);
+      flames(s, base, color, 1.15 * size, 0.85, 2);
+      s.puff(at, color, 0.75 * size, 0.5, 1);
+      splash(s, base, color, 2 * size, 1.5);
       break;
     case 'veneno':
-      for (let i = 0; i < 4; i++)
-        s.puff(near(1.1), color, 0.62 * size, 1.15, 0, V(rand(0.8), 0.35, rand(0.8)));
-      bubbles(s, at, color, 18, size);
-      splash(s, base, color, 1.8 * size, 1.4);
-      s.shed(at, color, 0.8, 4, 0.6);
+      for (let i = 0; i < 3; i++)
+        s.puff(near(1), color, 0.5 * size, 0.9, 0, V(rand(0.8), 0.5, rand(0.8)));
+      splash(s, base, color, 2 * size, 1.6);
       break;
     case 'luz':
-      geyser(s, base, color, 0.6 * size, 4.4, 0.6);
-      s.impact(at, color, 1.3 * size);
-      s.burst(at, color, 18, 0.8);
+      geyser(s, base, color, 0.6 * size, 3.6, 0.6);
+      s.loop(at, s.camera.position, color, 1.2 * size, 0.5);
       break;
     case 'sombra':
-      s.slash(at, color, 1.35 * size, 2.1);
-      for (let i = 0; i < 4; i++)
-        s.puff(near(0.9), color, 0.75 * size, 1, 0, V(rand(1.4), 0.7, rand(1.4)));
-      s.gather(at, color, 24, 1.2);
-      s.shed(at, color, 1, 4.5, 0.5);
+      s.slash(at, color, 1.2 * size, 2.1);
+      for (let i = 0; i < 2; i++)
+        s.puff(near(0.8), color, 0.55 * size, 0.8, 0, V(rand(1.2), 0.7, rand(1.2)));
+      s.loop(at, s.camera.position, color, 1.5 * size, 0.4, true);
   }
 }
 /** The last blow of a chain. */
 export function finisher(s: Stage, at: Vector3, base: Vector3, color: string, size = 1) {
-  s.slash(at, color, 1.55 * size, 0.7);
-  swirl(s, at, color, 1.5 * size, { n: 2, life: 0.5 });
-  splash(s, base, color, 3 * size, 1.6);
-  s.gash(at, color, 5 * size, -0.75, 0.36);
-  s.gash(at, color, 5 * size, 0.6, 0.42);
-  s.impact(at, color, 2.6 * size);
-  s.shockwave(base, color, 1.3 * size);
-  s.dust(base, '#a89880', 1.25 * size);
-  s.puff(at, color, 1.15 * size, 0.55);
-  s.burst(at, color, 22, 1.6);
-  debris(s, V(base.x, base.y + 0.3, base.z), '#8a8078', 9, 1.1, 0.07);
-  s.punch(at, color, { smear: 0.7, lines: 0.75, dark: 0.95 });
+  s.slash(at, color, 1.5 * size, 0.7);
+  s.gash(at, color, 4.6 * size, -0.75, 0.34);
+  s.impact(at, color, 1.5 * size, 0.4);
+  s.shockwave(base, color, 1.2 * size);
+  splash(s, base, color, 2.4 * size, 1.3);
+  s.dust(base, '#a89880', 1.1 * size, 5);
+  s.burst(at, color, 20, 1.6);
+  s.strew(at, color, 7, 1.4, 1.6, 1.2);
+  s.punch(at, color, { smear: 0.4, lines: 0.4, dark: 0.3 });
   s.shake = Math.max(s.shake, 0.55);
 }

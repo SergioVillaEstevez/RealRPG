@@ -26,7 +26,7 @@ import { Anim } from './actor';
 import { facet, loft } from './kit';
 import { claws, flames, geyser, lightning } from './strike';
 import { aura, splash, swirl } from './aura';
-import { mineral, moon, stroke, styleOf, TONES } from './fx';
+import { kin, mineral, moon, stroke, styleOf, tonesOf, TONES } from './fx';
 import { arrow } from './doubles';
 import { paint, Stage } from './stage';
 
@@ -152,47 +152,42 @@ const NOISE = `float h(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*
 float noise(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
   mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
-/** Boiling ball: white heart, coloured flames, ragged edge. `dark` turns it into a hole. */
+/** Boiling ball, painted in flat tones with a ragged edge. `dark` turns it into a hole. */
 function boil(color: string, dark = false) {
   return new ShaderMaterial({
     transparent: true,
     premultipliedAlpha: !dark,
     depthWrite: false,
     side: DoubleSide,
-    uniforms: { c: { value: new Color(color) }, t: { value: Math.random() * 9 }, o: { value: 1 } },
+    uniforms: { ...tonesOf(color), t: { value: Math.random() * 9 }, o: { value: 1 } },
     vertexShader: `${NOISE} uniform float t; varying vec3 n,v,q;
-void main(){ q=position; float d=noise(position*2.6+vec3(0.,-t*4.,t));
-  vec4 m=modelViewMatrix*vec4(position*(1.+(d-.4)*${dark ? '.12' : '.55'}),1.);
+void main(){ q=position; float d=noise(position*2.2+vec3(0.,-t*4.,t));
+  vec4 m=modelViewMatrix*vec4(position*(1.+(d-.4)*${dark ? '.12' : '.7'}),1.);
   n=normalize(normalMatrix*normal); v=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`,
-    fragmentShader: `${NOISE} uniform vec3 c; uniform float t,o; varying vec3 n,v,q;
-void main(){ float f=abs(dot(n,v)); float w=noise(q*4.+vec3(0.,-t*5.,t*2.));
+    fragmentShader: `${NOISE} ${TONES} uniform float t,o; varying vec3 n,v,q;
+void main(){ float f=abs(dot(n,v)); float w=noise(q*3.+vec3(0.,-t*5.,t*2.));
   ${
     dark
-      ? 'float r=pow(1.-f,2.2); gl_FragColor=vec4(mix(vec3(.01,.0,.03),c*2.2+.15,smoothstep(.25,.8,r+w*.2)),o);'
-      : `${TONES} float g=noise(q*9.+vec3(t,-t*6.,0.)), e=f*(.5+w*.85), a=smoothstep(.06,.5,e);
-  // A crust that breaks over something much hotter.
-  float h=w*.75+g*.35, open=smoothstep(.32,.8,h);
-  vec3 s=mix(deep*.35,neon,open); s=mix(s,pale*1.25,smoothstep(.55,.85,h)); s=mix(s,white*1.5,smoothstep(.78,1.02,h));
-  s+=neon*pow(1.-f,2.)*.9;
-  gl_FragColor=vec4(s*a*o,a*.85*o);`
+      ? 'float r=pow(1.-f,2.2)+w*.12; gl_FragColor=vec4(mix(vec3(.012,.0,.03),ramp(r*.9),cutout(r-.34)),o);'
+      : `float s=f*(.75+w*.6)-.2, a=cutout(s)*o; if(a<.004) discard;
+  gl_FragColor=vec4(ramp(.1+s*1.05)*a,a*.95);`
   } }`,
   });
 }
-/** Beam of light, torn by what runs along it. */
+/** Beam of light: a white core in a band of colour, with threads that run along it. */
 function ray(color: string) {
   return new ShaderMaterial({
     transparent: true,
     premultipliedAlpha: true,
     depthWrite: false,
     side: DoubleSide,
-    uniforms: { c: { value: new Color(color) }, t: { value: 0 }, o: { value: 1 } },
+    uniforms: { ...tonesOf(color), t: { value: 0 }, o: { value: 1 } },
     vertexShader: `varying vec2 p; varying vec3 n,v; void main(){ p=uv; vec4 m=modelViewMatrix*vec4(position,1.); n=normalize(normalMatrix*normal); v=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`,
-    fragmentShader: `${NOISE} uniform vec3 c; uniform float t,o; varying vec2 p; varying vec3 n,v;
-void main(){ ${TONES} float f=abs(dot(n,v));
-  float w=noise(vec3(sin(p.x*6.283)*2.,cos(p.x*6.283)*2.+t*2.,p.y*7.-t*14.)), th=pow(max(0.,1.-abs(w*2.-1.)),4.);
-  float e=f*(.6+w*.6), a=min(1.,o)*(1.-smoothstep(.5,1.,p.y));
-  float haze=smoothstep(.05,.7,e), core=smoothstep(.72,1.08,e);
-  gl_FragColor=vec4((neon*haze*(.28+th*.55)+pale*th*core*.6+white*core*.7*calm)*calm*a,min(1.,haze*.35+core)*mix(.85,.5,calm)*a); }`,
+    fragmentShader: `${NOISE} ${TONES} uniform float t,o; varying vec2 p; varying vec3 n,v;
+void main(){ float f=abs(dot(n,v));
+  float w=noise(vec3(sin(p.x*6.283)*1.6,cos(p.x*6.283)*1.6+t*2.,p.y*4.-t*12.));
+  float s=f*(.8+w*.5)-.28-smoothstep(.45,1.,p.y)*.9, a=cutout(s)*min(1.,o); if(a<.004) discard;
+  a*=mix(.35,.95,smoothstep(.05,.45,s)); gl_FragColor=vec4(ramp(.2+s*1.05)*a,a*.95); }`,
   });
 }
 let cracked: Texture | undefined;
@@ -406,11 +401,11 @@ export function hurl(
   let last = 0;
   s.spawn(g, time, (k, dt) => {
     g.position.lerpVectors(from, to, k);
-    s.shed(g.position, color, 1 + size, 5 + size * 4, 0.2);
+    s.shed(g.position, color, 0.6 + size * 0.6, 5 + size * 4, 0.2);
     // It leaves its smoke in the air.
     if (k - last > 0.22) {
       last = k;
-      s.puff(g.position.clone(), color, size * 0.9, 0.9, 0.5, V(rand(0.4), 0.5, rand(0.4)));
+      s.puff(g.position.clone(), color, size * 0.7, 0.5, 0.5, V(rand(0.4), 0.5, rand(0.4)));
     }
     g.scale.setScalar(size);
     m.uniforms['t'].value += dt;
@@ -436,9 +431,8 @@ function blast(s: Stage, at: Vector3, color: string, size: number) {
     );
   }
   // Smoke that is left when the fire is gone.
-  s.puff(at.clone().add(V(0, size * 0.6, 0)), color, size * 1.1, 1.7, 0.2, V(rand(0.4), 1.5, 0));
-  s.burst(at, color, 26, 1.2 + size * 0.5);
-  s.flash(at, color, size * 2);
+  s.puff(at.clone().add(V(0, size * 0.6, 0)), '#6b5f5c', size * 0.8, 1.2, 0, V(rand(0.4), 1.5, 0));
+  s.burst(at, color, 22, 1.2 + size * 0.5);
   if (size > 0.8) s.press(at, size * 3);
 }
 /** Beam between two points that thins until it breaks. */
@@ -447,7 +441,7 @@ function beam(s: Stage, from: Vector3, to: Vector3, color: string, width: number
   const g = new CylinderGeometry(1, 1, L, 18, 1, true).translate(0, L / 2, 0);
   const a = ray(color);
   const o = new Group().add(new Mesh(g, a));
-  s.shed(from.clone().lerp(to, 0.4), color, 1.3 + width * 2, 7, life);
+  s.shed(from.clone().lerp(to, 0.4), color, 0.8 + width, 7, life);
   o.position.copy(from);
   o.quaternion.setFromUnitVectors(UP, to.clone().sub(from).normalize());
   s.spawn(o, life, (k, dt) => {
@@ -535,11 +529,10 @@ function hole(s: Stage, at: Vector3, color: string, size: number, life: number) 
     m.uniforms['t'].value += dt;
     if (k < 1 || done) return;
     done = true;
-    s.flash(at, color, size * 2.6);
     s.shockwave(at, color, size * 1.7);
-    s.puff(at, color, size * 2, 0.7);
-    s.dust(at, color, size * 1.7, 8);
-    s.burst(at, color, 34, 2.4);
+    s.impact(at, color, size * 2);
+    s.puff(at, color, size * 1.5, 0.6);
+    s.burst(at, color, 30, 2.2);
     s.shake = Math.max(s.shake, 0.9);
   });
 }
@@ -597,46 +590,41 @@ export interface Cast {
 }
 /** Starts a skill. Its first blow lands 170 ms later; what comes back is called on each one. */
 export function castSpell(s: Stage, c: Cast): (i: number) => void {
+  c = { ...c, skill: { ...c.skill, color: kin(c.skill.color) } };
   const { color, hits, mult } = c.skill;
   const { big, foe, me, base } = c;
   const w = (big ? 1.25 : 1) * Math.min(1.35, c.size);
   // Energy comes to the hands before it goes out.
-  s.gather(me, color, big ? 46 : 24, big ? 1.5 : 1);
-  aura(s, c.team[0], color, big ? 1.35 : 1, big ? 1.3 : 0.7);
-  if (big) swirl(s, me, color, 1.5, { n: 3, life: 0.45 });
-  if (big) s.punch(foe, color, { dark: 1.35, lines: 0.5 });
+  s.gather(me, color, big ? 26 : 14, big ? 1.4 : 1);
+  aura(s, c.team[0], color, big ? 1.15 : 0.85, big ? 1.1 : 0.6);
+  if (big) swirl(s, me, color, 1.4, { n: 2, life: 0.45 });
+  if (big) s.punch(foe, color, { dark: 0.75, lines: 0.3 });
   const land = shape(s, c);
   return (i) => {
     land(i);
     if (!mult) return;
     const last = i === hits - 1;
     // Night lasts until the end, so that only the power shines.
-    if (big) s.punch(foe, color, { dark: 1.2 });
+    if (big) s.punch(foe, color, { dark: 0.6 });
     s.impact(
       last ? foe : foe.clone().add(V(rand(1), rand(0.9), 0.2)),
       color,
-      (last ? 2.7 : 1.4) * w,
+      (last ? 2.1 : 1.1) * w,
       last ? 0.36 : 0.24,
     );
     if (!last) return;
     // The last blow of an ultimate takes the colour of the world for a moment.
-    swirl(s, foe, color, (big ? 1.9 : 1.4) * w, { n: big ? 4 : 1, life: big ? 0.75 : 0.45 });
-    s.punch(
-      foe,
-      color,
-      big ? { smear: 1.3, lines: 1, flare: 1.7 } : { smear: 0.75, lines: 0.7, dark: 1 },
-    );
+    swirl(s, foe, color, (big ? 1.9 : 1.4) * w, { n: big ? 3 : 1, life: big ? 0.7 : 0.45 });
+    s.punch(foe, color, big ? { smear: 0.8, lines: 0.6, dark: 0.5 } : { smear: 0.35, lines: 0.3 });
     if (big) {
-      geyser(s, base, color, 1.2 * w, 9, 0.8);
-      s.shockwave(base, color, 2.4 * w);
-      s.puff(foe, color, 1.2 * w, 0.8, 0.8);
-      s.dust(base, '#a89880', 1.05 * w, 7);
-      s.burst(foe, color, 40, 2.6);
-      debris(s, V(base.x, base.y + 0.3, base.z), '#8a8078', 16, 1.7, 0.1);
+      s.shockwave(base, color, 2.2 * w);
+      s.dust(base, '#a89880', 1.05 * w, 5);
+      s.burst(foe, color, 30, 2.2);
+      s.strew(foe, color, 14, 1.8, 1.7, 1.4);
     }
     if (styleOf(color) === 'rayo')
-      for (let n = 0; n < 4; n++)
-        lightning(s, foe, foe.clone().add(V(rand(5), rand(3), rand(5))), color, 0.9, 0.3);
+      for (let n = 0; n < 3; n++)
+        lightning(s, foe, foe.clone().add(V(rand(5), rand(3), rand(5))), color, 0.7, 0.3);
   };
 }
 function shape(s: Stage, c: Cast): (i: number) => void {
@@ -649,7 +637,7 @@ function shape(s: Stage, c: Cast): (i: number) => void {
   const off = (n: number) => foe.clone().add(V(rand(n), rand(n), 0.2));
   if (big) {
     splash(s, c.team[0], color, 4.2, 1.1);
-    s.flash(me, color, 4);
+    s.flash(me, color, 3);
   }
   switch (kind) {
     case 'quake':
@@ -657,12 +645,10 @@ function shape(s: Stage, c: Cast): (i: number) => void {
         decal(s, base, cracks(), color, 4.4 * w, 1.1);
         splash(s, base, color, 3.6 * w, 2);
         fangs(s, base, color, 9, 1.15 * w, 1.6, false);
-        s.dust(base, '#b9a58f', 1.9 * w, 9);
-        s.puff(V(base.x, low + 0.7, base.z), '#a08f7c', 1.2 * w, 1.2);
-        debris(s, V(base.x, low + 0.4, base.z), '#857a70', 22, 1.35, 0.12);
+        s.dust(base, '#b9a58f', 1.6 * w, 7);
+        debris(s, V(base.x, low + 0.4, base.z), '#857a70', 16, 1.35, 0.12);
         s.burst(V(base.x, low + 0.4, base.z), color, 24, 1.5);
         s.shockwave(base, color, 1.7 * w);
-        geyser(s, base, color, 1.15 * w, 4.2, 0.55);
         s.shake = Math.max(s.shake, big ? 1.3 : 0.9);
       };
     case 'blades':
@@ -672,9 +658,8 @@ function shape(s: Stage, c: Cast): (i: number) => void {
         if (!last(i)) return;
         s.slash(foe, color, 1.6 * w, 0.7);
         s.slash(foe, color, 1.6 * w, 2.4);
-        for (let n = 0; n < 6; n++) s.gash(off(0.5), color, 6 * w, n * 0.52 + rand(0.3), 0.5);
-        s.puff(foe, color, 1.3 * w, 0.6);
-        s.burst(foe, color, 34, 2);
+        for (let n = 0; n < 4; n++) s.gash(off(0.5), color, 5 * w, n * 0.79 + rand(0.3), 0.45);
+        s.burst(foe, color, 26, 1.8);
         s.shake = Math.max(s.shake, 0.8);
       };
     case 'cut':
@@ -684,7 +669,6 @@ function shape(s: Stage, c: Cast): (i: number) => void {
           s.slash(foe, color, 1.7 * w, i * 1.4);
           s.burst(foe, color, 20, 1.8);
           claws(s, foe, color, 1.9 * w, 0.8 - i * 0.8);
-          s.puff(foe, color, 1.05 * w, 0.55);
         }, 130);
         s.shake = Math.max(s.shake, 0.5);
       };
@@ -729,13 +713,12 @@ function shape(s: Stage, c: Cast): (i: number) => void {
       });
       halo(s, me, foe, color, 0.9);
       return () => {
-        fangs(s, base, color, 11, 1.3 * w, 1.7, true);
+        fangs(s, base, color, 9, 1.05 * w, 1.5, true);
         splash(s, base, color, 4 * w, 2.2);
-        debris(s, foe, '#bfeeff', 18, 1.1, 0.05, true);
-        s.puff(foe, '#d9ecf5', 1.05 * w, 1);
-        s.dust(base, '#dcebf2', 1.3 * w, 7);
-        s.shed(foe, color, 1.8, 7, 0.8);
-        s.burst(foe, '#a9e6ff', 24, 1.5);
+        s.dust(base, '#dcebf2', 1.2 * w, 6);
+        s.shed(foe, color, 0.8, 6, 0.6);
+        s.burst(foe, color, 24, 1.5);
+        s.strew(foe, color, 8, 1.2, 1.8, 1.5);
         s.shockwave(base, color, 1.4 * w);
         s.shake = Math.max(s.shake, 0.5);
       };
@@ -749,11 +732,11 @@ function shape(s: Stage, c: Cast): (i: number) => void {
           debris(s, at, '#4a403c', one ? 20 : 5, one ? 1.5 : 0.9, one ? 0.12 : 0.07);
           splash(s, at, color, r * 5, one ? 2.2 : 1.2);
           s.shockwave(at, color, r * 2.6);
-          flames(s, at, color, r * 2.1, one ? 1.5 : 0.8, one ? 5 : 2);
-          s.impact(at, color, r * 3.4);
+          flames(s, at, color, r * 1.9, one ? 1.2 : 0.7, one ? 3 : 1);
+          s.impact(at, color, r * 2.8);
           if (one) {
             decal(s, base, cracks(), color, 4.4 * w, 1.6);
-            s.dust(at, '#a58f86', 1.9 * w, 9);
+            s.dust(at, '#a58f86', 1.6 * w, 7);
           }
           s.shake = Math.max(s.shake, one ? 1.2 : 0.4);
         });
@@ -775,10 +758,9 @@ function shape(s: Stage, c: Cast): (i: number) => void {
       return (i) => {
         const at = V(base.x + (hits > 1 ? rand(0.9) : 0), low, base.z + rand(0.4));
         beam(s, at, at.clone().add(V(0, 7, 0)), color, (last(i) ? 0.5 : 0.24) * w, 0.55);
-        geyser(s, at, color, (last(i) ? 0.95 : 0.5) * w, last(i) ? 7 : 5, 0.5);
+        if (last(i)) geyser(s, at, color, 0.85 * w, 5.5, 0.55);
         s.burst(foe, color, 14, 1.5);
         s.shockwave(at, color, (last(i) ? 1.5 : 0.8) * w);
-        if (last(i)) s.flash(foe, color, 2.4 * w);
         s.shake = Math.max(s.shake, 0.4);
       };
     case 'ward':
@@ -813,8 +795,7 @@ function shape(s: Stage, c: Cast): (i: number) => void {
         [0.3, 0.6, 1].forEach((k, i) =>
           halo(s, me.clone().lerp(foe, k), foe.clone().add(dir), color, (0.5 + i * 0.4) * w, 0.45),
         );
-        s.burst(foe, color, 34, 2.2);
-        s.puff(foe, color, 1.1 * w, 0.8);
+        s.burst(foe, color, 26, 2);
         s.shake = Math.max(s.shake, big ? 1.3 : 0.7);
       };
     case 'wind':
@@ -878,6 +859,7 @@ export function warmUp(s: Stage) {
     s.puff(at, c);
     s.loop(at, up, c, 1);
     s.burst(at, c, 1);
+    s.strew(at, c, 1);
     s.shockwave(at, c);
     s.pillar(at, c);
     s.flash(at, c);

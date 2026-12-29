@@ -63,11 +63,8 @@ export function swirl(
 /** The aura of someone: flames of light behind the body, taller than it. */
 export function aura(s: Stage, base: Vector3, color: string, size = 1, life = 0.7) {
   const low = s.floor(base.x, base.z);
-  s.shed(new Vector3(base.x, low + 1.1, base.z), color, 0.9 * size, 4.5 * size, life);
-  for (const [wide, tall, back] of [
-    [3.1, 3.5, 0.6],
-    [2.1, 2.6, 0.4],
-  ]) {
+  s.shed(new Vector3(base.x, low + 1.1, base.z), color, 0.5 * size, 4.5 * size, life);
+  for (const [wide, tall, back] of [[2.2, 2.9, 0.5]]) {
     const m = blaze(color);
     const o = new Mesh(new PlaneGeometry(1, 1).translate(0, 0.5, 0), m);
     const from = V();
@@ -92,5 +89,4 @@ export function splash(s: Stage, at: Vector3, color: string, size: number, life 
   o.position.set(at.x, s.floor(at.x, at.z) + (s.open ? 0.2 : 0.03), at.z);
   o.scale.setScalar(size);
   s.spawn(o, life, (k) => (m.uniforms['k'].value = k));
-  s.shed(at, color, 0.5, 3 + size * 0.6, life * 0.5);
 }

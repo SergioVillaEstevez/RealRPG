@@ -243,7 +243,7 @@ export class Actor {
   }
   hit() {
     // Fast combos would otherwise keep the target solid white.
-    if (this.flash < 0.05) this.flash = 0.34;
+    if (this.flash < 0.05) this.flash = 0.2;
   }
   /** Back on its feet, as good as new. */
   rise() {

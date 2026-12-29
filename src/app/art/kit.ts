@@ -832,6 +832,15 @@ export class Rig {
     list.push(g);
     this.parts.set(this.bones[bone], list);
   }
+  /** Something with a material of its own that goes with a bone, and dies with the figure. */
+  wrap(bone: string, g: BufferGeometry, m: ShaderMaterial) {
+    const o = new Mesh(g, m);
+    o.frustumCulled = false;
+    o.renderOrder = 1;
+    this.skin.extra.push(m);
+    if (this.todo) this.todo.push(() => this.fresh.push([this.bones[bone], o]));
+    else this.bones[bone].add(o);
+  }
   /** Same part on both sides of a central bone. */
   pair(bone: string, geo: BufferGeometry, paint: Paint, at: Place = {}) {
     this.add(bone, geo, paint, at);
@@ -881,12 +890,14 @@ export class Rig {
       let n = inks.get(m);
       if (!n) {
         const { vertexShader, fragmentShader, side, polygonOffset, transparent, depthWrite } = m;
+        const { premultipliedAlpha } = m;
         n = new ShaderMaterial({
           vertexShader,
           fragmentShader,
           side,
           polygonOffset,
           transparent,
+          premultipliedAlpha,
           depthWrite,
           polygonOffsetFactor: m.polygonOffsetFactor,
           polygonOffsetUnits: m.polygonOffsetUnits,

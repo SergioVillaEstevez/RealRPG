@@ -410,7 +410,7 @@ export class Brawl {
     this.swing = 0.45 + k.hits * 0.05;
     this.since = 0;
     this.due = this.swing;
-    s.flash(this.at(hero), k.color, got.ultimate ? 4 : 2);
+    s.flash(this.at(hero), k.color, got.ultimate ? 3 : 1.6);
     if (got.ultimate) {
       this.slow = 0.35;
       ring.say(k.name, k.color);
@@ -617,7 +617,7 @@ export class Brawl {
             this.slow = Math.max(this.slow, 0.2);
           } else {
             const light = fight.cls === 'asesino' && !fight.shape ? 0.8 : 1;
-            s.slash(at, ring.hue(), (e.crit ? 1.5 : 1.15) * size * light);
+            s.slash(at, ring.hue(), (e.crit ? 1.35 : 1.05) * size * light);
             if (fight.cls === 'guerrero' && !fight.shape)
               s.gash(at, ring.hue(), 2.6 * size, e.step ? 0.7 : 0.1, 0.3);
             s.impact(at, ring.hue(), (e.crit ? 1.7 : 0.95) * size * light);

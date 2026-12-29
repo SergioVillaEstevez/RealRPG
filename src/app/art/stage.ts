@@ -34,7 +34,21 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { cloud, column, crown, cut, hoop, moon, PUNCH, sparks, star, stroke, TONES } from './fx';
+import {
+  cloud,
+  column,
+  crown,
+  cut,
+  hoop,
+  moon,
+  PUNCH,
+  sparks,
+  star,
+  stroke,
+  tonesOf,
+  TONES,
+  figures,
+} from './fx';
 import { facet, loft } from './kit';
 import { FLARES, GRADE, LAMPS, NATURE } from './nature';
 import { SUN } from './shade';
@@ -642,7 +656,7 @@ export class Stage {
   slash(at: Vector3, color: string, size = 1, angle = Math.random() * Math.PI) {
     const m = stroke(color);
     const o = new Mesh(moon(), m);
-    this.shed(at, color, 0.9, 4.5, 0.22);
+    this.shed(at, color, 0.5, 4.5, 0.22);
     o.position.copy(at);
     o.lookAt(this.camera.position);
     o.rotateZ(angle);
@@ -688,8 +702,8 @@ export class Stage {
   }
   /** Flare where a blow lands. */
   impact(at: Vector3, color: string, size = 1, life = 0.34) {
-    this.shed(at, color, 1 + size * 0.7, 3.5 + size * 1.6, life);
-    if (size > 2) this.press(at, size * 1.4);
+    this.shed(at, color, 0.6 + size * 0.35, 3.5 + size * 1.6, life);
+    if (size > 2.2) this.press(at, size * 1.2);
     const m = star(color, 13 + Math.floor(Math.random() * 9));
     const o = new Mesh(new PlaneGeometry(2, 2), m);
     o.position.copy(at).addScaledVector(this.camera.position.clone().sub(at).normalize(), 0.55);
@@ -708,7 +722,7 @@ export class Stage {
   puff(at: Vector3, color: string, size = 1, life = 0.6, hot = 0, drift?: Vector3) {
     // Indoors the camera is closer, and it would hide the foe.
     if (!this.open) [size, life] = [size * 0.6, life * 0.8];
-    if (hot > 0) this.shed(at, color, 1.4 + size, 4 + size * 2.4, life);
+    if (hot > 0) this.shed(at, color, 0.8 + size * 0.5, 4 + size * 2.4, life);
     const m = cloud(color, hot);
     drift ??= new Vector3(0, hot > 0 ? 0.9 : 0.35, 0);
     const o = new Mesh(new PlaneGeometry(2, 2), m);
@@ -774,16 +788,15 @@ export class Stage {
       premultipliedAlpha: true,
       depthWrite: false,
       side: DoubleSide,
-      uniforms: { c: { value: new Color(color) }, o: { value: 0 } },
+      uniforms: { ...tonesOf(color), o: { value: 0 } },
       vertexShader: `varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-      fragmentShader: `uniform vec3 c; uniform float o; varying vec2 p;
+      fragmentShader: `${TONES} uniform float o; varying vec2 p;
 void main(){
-  ${TONES}
-  // Threads behind the edge of the blade, that thin out as they get old.
-  float s=fract(sin(floor(p.y*23.)*91.7)*4375.5), age=max(0.,1.-p.x/max(o,.01));
-  float far=(p.y-.94)/.05, edge=exp(-far*far), veil=pow(max(0.,p.y),1.8)*(.35+.65*s)*smoothstep(s*.5,1.,age+.25);
-  float a=age*age*min(1.,o*2.);
-  gl_FragColor=vec4((neon*veil*1.1+white*edge*1.7)*a,min(1.,veil*.5+edge)*a*.45);
+  // A flat band behind the edge of the blade, that gets thinner as it gets old.
+  float age=max(0.,1.-p.x), s=p.y-1.+age*.85, a=cutout(s)*min(1.,o*2.);
+  if(a<.004) discard;
+  vec3 q=ramp(.15+s*.75+step(.95,p.y)*age*.6); a*=mix(.35,.9,smoothstep(.0,.6,s));
+  gl_FragColor=vec4(q*a,a*.92);
 }`,
     });
     const mesh = new Mesh(g, m);
@@ -792,17 +805,26 @@ void main(){
     this.scene.add(mesh);
     const v = new Vector3();
     let time = 0;
+    let level = 0;
+    const way = new Float32Array(N);
+    /** Samples since it began: it is never longer than the way that has been made. */
+    let laid = 0;
     const tick = (dt: number) => {
       const u = m.uniforms['o'];
       const lit = on();
-      if (lit && u.value < 0.05) for (let i = 0; i < N; i++) put(i);
-      u.value = Math.max(0, Math.min(1, u.value + dt * (lit ? 14 : -7)));
-      mesh.visible = u.value > 0;
+      if (lit && level < 0.05) {
+        for (let i = 0; i < N; i++) put(i);
+        laid = 0;
+      }
+      level = Math.max(0, Math.min(1, level + dt * (lit ? 14 : -7)));
+      mesh.visible = level > 0;
       if (!mesh.visible) return;
       // One sample every sixtieth of a second, whatever the screen does.
       time += dt;
       const steps = Math.min(4, Math.floor(time * 60));
       time -= steps / 60;
+      laid += steps;
+      u.value = Math.min(level, laid / (N - 1));
       if (steps) pos.copyWithin(steps * 6, 0, (N - steps) * 6);
       put(0);
       // Fills what fell between two frames.
@@ -810,6 +832,18 @@ void main(){
         for (let q = 0; q < 6; q++)
           pos[i * 6 + q] = pos[q] + ((pos[steps * 6 + q] - pos[q]) * i) / steps;
       g.attributes['position'].needsUpdate = true;
+      // It thins with the way made, not only with time: a whip of one frame has a point as well.
+      let sum = 0;
+      for (let i = 0; i < N; i++) {
+        const [a, b] = [i * 6 + 3, Math.max(0, i - 1) * 6 + 3];
+        sum += Math.hypot(pos[a] - pos[b], pos[a + 1] - pos[b + 1], pos[a + 2] - pos[b + 2]);
+        way[i] = sum;
+      }
+      for (let i = 0; i < N; i++) {
+        const old = i / (N - 1) / Math.max(0.01, u.value);
+        age[i * 4] = age[i * 4 + 2] = Math.min(1, Math.max(old, sum > 1e-4 ? way[i] / sum : 1));
+      }
+      g.attributes['uv'].needsUpdate = true;
     };
     const put = (i: number) => {
       o.localToWorld(v.set(0, y0, 0)).toArray(pos, i * 6);
@@ -821,14 +855,22 @@ void main(){
       this.free(mesh);
     };
   }
-  /** Sparks in every direction. */
+  /** Splinters in every direction, and among them a few figures of the element. */
   burst(at: Vector3, color: string, count = 14, power = 1) {
-    const { g, m } = sparks(at, color, Math.round(count * 1.4), power, {
-      low: this.floor(at.x, at.z),
-    });
+    const low = this.floor(at.x, at.z);
+    const { g, m } = sparks(at, color, Math.ceil(count * 0.55), power, { low, size: 0.9 });
     const o = new Mesh(g, m);
     o.frustumCulled = false;
-    this.spawn(o, 0.85, (k) => (m.uniforms['k'].value = k));
+    this.spawn(o, 0.6, (k) => (m.uniforms['k'].value = k));
+    this.strew(at, color, Math.min(12, Math.ceil(count * 0.4)), 0.7 + power * 0.3);
+  }
+  /** Small figures of the element that hang in the air for a while. */
+  strew(at: Vector3, color: string, count: number, power = 1, size = 1, life = 1) {
+    const { g, m } = figures(at, color, count, power, size);
+    const o = new Mesh(g, m);
+    o.frustumCulled = false;
+    o.renderOrder = 1;
+    this.spawn(o, life, (k) => (m.uniforms['k'].value = k));
   }
   flash(at: Vector3, color: string, size = 1) {
     const s = new Sprite(
@@ -846,7 +888,7 @@ void main(){
     const most = Math.min(3, size);
     this.spawn(s, 0.22, (k) => {
       s.scale.setScalar(most * (0.6 + k * 1.3));
-      s.material.opacity = 0.34 * (1 - k);
+      s.material.opacity = 0.16 * (1 - k);
     });
   }
   shockwave(at: Vector3, color: string, size = 1) {

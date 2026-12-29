@@ -1,7 +1,8 @@
 import { ELEMENTS, ElementId, elementOf } from '../core/elements';
 import { BoxGeometry, OctahedronGeometry, SphereGeometry, TorusGeometry } from 'three';
 import { ClassId, Item, Slot } from '../core/models';
-import { alpha, blot, cel, dusk, mix, pen, steel } from './ink';
+import { Edge, infuse } from './infuse';
+import { alpha, blot, cel, dusk, mix, pen, rnd, steel } from './ink';
 import { facet, loft, lock, Paint, panel, Rig, spike, tube, V3 } from './kit';
 
 export interface Palette {
@@ -62,55 +63,160 @@ export const fin = (pts: V3[], w: number, t = w * 0.3) => lock(pts, w, t, 8, 6, 
 /** Half widths along the blade, as in the drawings of portrait-arms.ts. */
 type Outline = [t: number, half: number][];
 const CLAYMORE: Outline = [
-  [0, 0.86],
-  [0.07, 0.8],
-  [0.12, 1.75],
-  [0.17, 0.9],
-  [0.8, 0.8],
-  [0.9, 0.58],
+  [0, 0.7],
+  [0.05, 0.75],
+  [0.1, 1.75],
+  [0.15, 1.05],
+  [0.2, 0.86],
+  [0.55, 0.92],
+  [0.78, 1.12],
+  [0.88, 0.8],
   [1, 0],
 ];
 const CLEAVER: Outline = [
-  [0, 0.9],
-  [0.06, 1],
-  [0.1, 1.5],
-  [0.72, 1.56],
-  [0.9, 1.3],
-  [0.985, 0.7],
+  [0, 0.8],
+  [0.06, 0.95],
+  [0.11, 1.5],
+  [0.3, 1.34],
+  [0.6, 1.46],
+  [0.82, 1.62],
+  [0.93, 1],
   [1, 0],
 ];
 const ODACHI: Outline = [
-  [0, 0.58],
-  [0.3, 0.62],
-  [0.6, 0.6],
-  [0.86, 0.5],
-  [0.95, 0.3],
+  [0, 0.62],
+  [0.3, 0.66],
+  [0.6, 0.66],
+  [0.86, 0.58],
+  [0.95, 0.36],
   [1, 0],
 ];
 const LEAF: Outline = [
-  [0, 0.8],
-  [0.12, 0.6],
-  [0.4, 1.05],
-  [0.6, 1.1],
-  [0.85, 0.6],
+  [0, 0.75],
+  [0.08, 1.2],
+  [0.16, 0.72],
+  [0.42, 1.05],
+  [0.62, 1.14],
+  [0.85, 0.62],
   [1, 0],
 ];
 const FANG: Outline = [
   [0, 0.9],
-  [0.13, 1.15],
-  [0.2, 0.95],
-  [0.5, 0.86],
-  [0.8, 0.5],
+  [0.13, 1.3],
+  [0.22, 0.95],
+  [0.5, 0.92],
+  [0.8, 0.55],
   [1, 0],
 ];
 const KUKRI: Outline = [
   [0, 0.7],
-  [0.25, 0.66],
-  [0.62, 1.3],
-  [0.8, 1.4],
+  [0.25, 0.68],
+  [0.62, 1.35],
+  [0.8, 1.45],
   [0.93, 0.85],
   [1, 0],
 ];
+/** A letter of a tongue that nobody speaks: a stem with one or two strokes. */
+function rune(g: CanvasRenderingContext2D, x: number, y: number, k: number, seed: number) {
+  g.beginPath();
+  g.moveTo(x, y - 13 * k);
+  g.lineTo(x, y + 13 * k);
+  for (let i = 0; i < 2; i++) {
+    const at = y + (rnd(seed + i * 7) - 0.5) * 18 * k;
+    const s = rnd(seed + i * 3 + 1) < 0.5 ? -1 : 1;
+    g.moveTo(x, at);
+    g.lineTo(x + s * 8 * k, at + (rnd(seed + i) < 0.5 ? -8 : 8) * k);
+    if (i) g.lineTo(x + s * 8 * k, at + 2 * k);
+  }
+  g.stroke();
+}
+/** The painting of a blade: `v` runs from the guard to the point, and each face is half of it. */
+function etch(rig: Rig, c: Palette, r: number, wavy: boolean, element?: ElementId | null) {
+  return rig.cloth(256, 640, (g, W, H) => {
+    const base = mix(c.steel, '#dde5f2', 0.4);
+    const q = W / 4;
+    const deep = mix(dusk(c.plate, 0.5), c.dark, 0.35);
+    for (const o of [0, W / 2, W]) {
+      // One slope in the light and the other in shade, with a clean line between them.
+      blot(g, `M${o - q} -8 L${o} -8 L${o} ${H + 8} L${o - q} ${H + 8}Z`, dusk(base, 0.34));
+      blot(g, `M${o} -8 L${o + q} -8 L${o + q} ${H + 8} L${o} ${H + 8}Z`, base);
+      // Colour of the metal, that climbs from the guard.
+      const wash = g.createLinearGradient(0, 0, 0, H);
+      wash.addColorStop(0, alpha(deep, 0.85));
+      wash.addColorStop(0.35, alpha(c.plate, 0.35));
+      wash.addColorStop(0.7, alpha(c.plate, 0));
+      g.fillStyle = wash;
+      g.fillRect(o - q, -8, q * 2, H + 16);
+      if (element) {
+        const tip = g.createLinearGradient(0, H * 0.5, 0, H);
+        tip.addColorStop(0, alpha(c.glow, 0));
+        tip.addColorStop(1, alpha(c.glow, 0.5));
+        g.fillStyle = tip;
+        g.fillRect(o - q, -8, q * 2, H + 16);
+      }
+      // Grain of the forge: long flakes of two tones.
+      for (let i = 0; i < 26; i++) {
+        const [x, y] = [o + (rnd(i * 3) - 0.5) * q * 1.5, rnd(i * 5 + 2) * H];
+        const l = 30 + rnd(i) * 90;
+        blot(
+          g,
+          `M${x} ${y} l3 ${l * 0.4} l-2 ${l * 0.6} l-3 ${-l * 0.5}Z`,
+          alpha(i % 2 ? '#ffffff' : c.dark, i % 2 ? 0.2 : 0.16),
+        );
+      }
+      // The edge that cuts: pale, with the line of the temper.
+      for (const s of [1, -1]) {
+        let d = `M${o + s * (q + 4)} -8`;
+        for (let y = -8; y <= H + 8; y += 16) {
+          const w = wavy ? Math.sin(y * 0.05) * 4 + Math.sin(y * 0.13) * 2.5 : (y / 16) % 6 ? 0 : 3;
+          d += ` L${o + s * (q * 0.67 + w)} ${y}`;
+        }
+        d += ` L${o + s * (q + 4)} ${H + 8}Z`;
+        blot(g, d, mix(base, '#ffffff', s > 0 ? 0.78 : 0.45));
+        g.strokeStyle = alpha(deep, 0.55);
+        g.lineWidth = 2;
+        g.stroke(new Path2D(d));
+      }
+      // Channel down the middle, with letters that shine when there is power in it.
+      const end = H * 0.66;
+      cel(
+        g,
+        `M${o - 13} -8 L${o + 13} -8 L${o + 12} ${end - 60} L${o} ${end} L${o - 12} ${end - 60}Z`,
+        deep,
+        undefined,
+        4,
+      );
+      const lit = r >= 2 || !!element;
+      g.lineWidth = 3.4;
+      g.lineJoin = 'round';
+      g.strokeStyle = lit ? mix(c.glow, '#ffffff', 0.35) : mix(deep, base, 0.4);
+      for (let i = 0; i < 9; i++) rune(g, o, 118 + i * 31, 0.8, i * 11 + (o ? 5 : 0));
+      // Plate by the guard: arrows of the metal of the ornaments.
+      for (let i = 0; i < (r >= 3 ? 3 : 2); i++) {
+        const y = 14 + i * 26;
+        const w = q * (0.92 - i * 0.2);
+        cel(
+          g,
+          `M${o - w} ${y} L${o} ${y + 30} L${o + w} ${y} L${o + w} ${y + 11} L${o} ${y + 43} L${o - w} ${y + 11}Z`,
+          i % 2 ? c.plate : c.trim,
+          undefined,
+          3,
+        );
+      }
+      // Two clean glints across it, those of a drawing.
+      for (const [y, h] of [
+        [0.5, 26],
+        [0.56, 9],
+        [0.82, 14],
+      ])
+        blot(
+          g,
+          `M${o + 2} ${H * y} L${o + q} ${H * y - 58} l0 ${h} L${o + 2} ${H * y + h}Z`,
+          'rgba(255,255,255,.62)',
+        );
+    }
+  });
+}
 function blade(
   rig: Rig,
   bone: string,
@@ -120,69 +226,60 @@ function blade(
   c: Palette,
   r: number,
   shape: Outline,
-  lit = false,
+  element?: ElementId | null,
 ) {
-  const base = c.steel;
-  const lamp = r >= 2 || lit;
-  const map = rig.cloth(160, 420, (g, W, H) => {
-    // v runs from the guard to the point; each face is half the width of the picture.
-    g.fillStyle = base;
-    g.fillRect(-4, -4, W + 8, H + 8);
-    for (const o of [0, W / 2, W]) {
-      // Fuller: a darker channel down the middle, lit inside when the weapon has power.
-      const d = `M${o - 13} -6 L${o + 13} -6 L${o + 11} ${H * 0.62} L${o} ${H * 0.86} L${o - 11} ${H * 0.62}Z`;
-      cel(g, d, dusk(base, 0.55), undefined, 4);
-      if (lamp) pen(g, [o, 0], [o, H * 0.4], [o, H * 0.82], 11, c.glow, 0.5);
-      // Both slopes of the edge.
-      blot(
-        g,
-        `M${o + 15} -6 L${o + 24} -6 L${o + 22} ${H * 0.7} L${o + 3} ${H * 0.9} L${o + 13} ${H * 0.62}Z`,
-        mix(base, '#ffffff', 0.55),
-      );
-      blot(
-        g,
-        `M${o - 15} -6 L${o - 27} -6 L${o - 24} ${H * 0.7} L${o - 3} ${H * 0.9} L${o - 13} ${H * 0.62}Z`,
-        dusk(base, 0.24),
-      );
-      for (const y of [0.16, 0.44, 0.7])
-        blot(
-          g,
-          `M${o - 34} ${H * y} l68 -44 l0 13 l-68 44Z`,
-          alpha(mix(base, '#ffffff', 0.7), 0.4),
-        );
-    }
-  });
   const y0 = 0.03;
+  const at = (t: number) => y0 + (len - y0) * t;
   rig.add(
     bone,
     tube(
       shape.map(([t, k]) => [
-        y0 + (len - y0) * t,
+        at(t),
         Math.max(0.0008, w * k),
-        0.013 * (1 - t * 0.65),
+        0.0145 * (1 - t * 0.6),
         0,
         curve * t * t,
       ]),
       12,
       3,
     ),
-    { color: '#ffffff', map, metal: 0.5 },
+    { color: '#ffffff', map: etch(rig, c, r, shape === ODACHI, element), metal: 0.32 },
   );
-  if (r >= 3)
-    for (let i = 0; i < r - 2; i++)
-      rig.add(
-        bone,
-        fin(
-          [
-            [-w * 0.6, len * (0.07 + i * 0.1), 0],
-            [-w * 1.5, len * (0.12 + i * 0.1), 0],
-            [-w * 1.75, len * (0.24 + i * 0.1), 0],
-          ],
-          w * 0.26,
-          0.006,
-        ),
-        i === 0 && r === 5 ? G(c.glow) : M(c.trim),
-      );
+  // Barbs that grow by the guard: they are what tells a fine weapon from a common one.
+  if (r >= 2)
+    for (const s of [1, -1])
+      for (let i = 0; i < Math.min(3, r - 1); i++)
+        rig.add(
+          bone,
+          fin(
+            [
+              [s * w * 0.5, len * (0.07 + i * 0.07), 0],
+              [s * w * (1.9 - i * 0.3), len * (0.1 + i * 0.07), 0],
+              [s * w * (2.3 - i * 0.35), len * (0.2 + i * 0.07), 0],
+            ],
+            w * 0.3,
+            0.009,
+          ),
+          i % 2 ? M(c.plate) : M(c.trim),
+        );
+  // A gem set in the blade.
+  if (r >= 1)
+    for (const s of [1, -1])
+      rig.add(bone, facet(new OctahedronGeometry(w * 0.42)), G(c.glow), {
+        p: [curve * 0.017, at(0.13), s * 0.012],
+        s: [0.7, 1.7, 0.3],
+      });
+  // The aura follows the outline and goes past the point.
+  if (!element && r < 4) return;
+  const edge: Edge = [];
+  for (let i = 0; i <= 14; i++) {
+    const t = (i / 14) * 1.12;
+    const j = shape.findIndex(([q]) => q >= Math.min(1, t));
+    const [[a, ka], [b, kb]] = [shape[Math.max(0, j - 1)], shape[Math.max(1, j)]];
+    const k = t >= 1 ? 0 : ka + ((kb - ka) * (t - a)) / Math.max(1e-3, b - a);
+    edge.push([at(t), w * Math.max(0, k), curve * t * t]);
+  }
+  infuse(rig, bone, edge, c.glow, element ?? 'puro', 0.045 + w * 0.7, element ? 1 : 0.5);
 }
 function guard(rig: Rig, bone: string, span: number, grip: number, c: Palette, r: number) {
   rig.add(
@@ -244,106 +341,10 @@ function guard(rig: Rig, bone: string, span: number, grip: number, c: Palette, r
   });
 }
 
-/** The element growing on the weapon: `y0..y1` is the stretch it covers, `w` how wide it is there. */
-function elemental(rig: Rig, bone: string, e: ElementId, y0: number, y1: number, w: number, z = 0) {
-  const color = ELEMENTS[e].color;
-  const glow = { ...G(color), ink: false };
-  const n = Math.max(4, Math.round((y1 - y0) / 0.1));
-  for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n;
-    const y = y0 + (y1 - y0) * t;
-    const s = i % 2 ? 1 : -1;
-    const k = 0.75 + 0.5 * Math.abs(Math.sin(i * 2.4));
-    switch (e) {
-      case 'fuego':
-        rig.add(
-          bone,
-          lock(
-            [
-              [s * w * 0.7, y - 0.03, z],
-              [s * (w + 0.035 * k), y + 0.03, z],
-              [s * (w + 0.012), y + 0.09 * k, z],
-              [s * (w + 0.04 * k), y + 0.17 * k, z],
-            ],
-            0.021 * k,
-            0.012,
-            8,
-            4,
-          ),
-          { ...glow, color: i % 3 ? color : '#ffc23d', sway: 0.35 },
-        );
-        break;
-      case 'hielo':
-        rig.add(bone, spike(0.11 * k, 0.017), i % 3 ? glow : { color: '#dff8ff', metal: 1 }, {
-          p: [s * w * 0.75, y, z],
-          r: [(i % 3) * 0.35 - 0.35, 0, -s * (0.75 + 0.25 * k)],
-        });
-        break;
-      case 'rayo':
-        // A broken arc jumping from side to side.
-        for (const [a, b] of [
-          [0, 1],
-          [1, 2],
-        ]) {
-          const at = (q: number): V3 => [
-            (q % 2 ? -1 : 1) * s * (w + 0.012 + 0.02 * k),
-            y + (q - 1) * ((y1 - y0) / n) * 0.62,
-            z + (q - 1) * 0.02 * s,
-          ];
-          rig.add(bone, lock([at(a), at(b)], 0.007, 0.007, 2, 4, 0.7), glow);
-        }
-        break;
-      case 'veneno':
-        rig.add(bone, new SphereGeometry(0.012 + 0.01 * k, 8, 6), glow, {
-          p: [s * (w + 0.008), y, z],
-        });
-        rig.add(
-          bone,
-          lock(
-            [
-              [s * w * 0.9, y + 0.01, z],
-              [s * (w + 0.012), y - 0.04, z],
-              [s * (w + 0.01), y - 0.1 * k, z],
-            ],
-            0.009,
-            0.009,
-            5,
-            5,
-          ),
-          { ...glow, sway: 0.1 },
-        );
-        break;
-      case 'luz':
-        if (i % 2 === 0)
-          rig.add(bone, new TorusGeometry(w + 0.035 + 0.012 * k, 0.0045, 4, 26), glow, {
-            p: [0, y, z],
-            r: [Math.PI / 2 + 0.25, 0.15, 0],
-          });
-        else
-          rig.add(bone, facet(new OctahedronGeometry(0.013)), glow, {
-            p: [s * (w + 0.05), y, z],
-            s: [0.6, 2.2, 0.6],
-          });
-        break;
-      case 'sombra':
-        rig.add(
-          bone,
-          lock(
-            [
-              [s * w * 0.6, y - 0.05, z],
-              [s * (w + 0.05 * k), y, z + 0.02],
-              [s * (w + 0.02), y + 0.07, z - 0.02],
-              [s * (w + 0.075 * k), y + 0.15 * k, z - 0.03],
-            ],
-            0.02 * k,
-            0.012,
-            9,
-            4,
-          ),
-          i % 3 === 0 ? { color: '#140a24', sway: 0.45 } : { ...glow, sway: 0.45 },
-        );
-    }
-  }
+/** The element around a stretch of something round, such as a staff or the limb of a bow. */
+function wrap(rig: Rig, bone: string, e: ElementId, y0: number, y1: number, w: number, z = 0) {
+  const edge: Edge = Array.from({ length: 9 }, (_, i) => [y0 + ((y1 - y0) * i) / 8, w, 0, z]);
+  infuse(rig, bone, edge, ELEMENTS[e].color, e, 0.05 + w * 0.5);
 }
 
 export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', left = 'handL') {
@@ -359,26 +360,23 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         rig,
         right,
         1.05 * big,
-        0.052 * big,
+        0.06 * big,
         v === 2 ? 0.16 : 0,
         c,
         r,
         [CLAYMORE, CLEAVER, ODACHI][v],
-        !!e,
+        e,
       );
-      if (e) elemental(rig, right, e, 0.14, 0.92 * big, 0.05 * big);
       break;
     case 'asesino':
       for (const b of [right, left]) {
         guard(rig, b, 0.05, 0.1, c, r);
-        blade(rig, b, 0.42 * big, 0.027, [0, 0.1, 0.13][v], c, r, [LEAF, FANG, KUKRI][v], !!e);
-        if (e) elemental(rig, b, e, 0.07, 0.36 * big, 0.026);
+        blade(rig, b, 0.44 * big, 0.031, [0, 0.1, 0.13][v], c, r, [LEAF, FANG, KUKRI][v], e);
       }
       break;
     case 'tanque': {
       guard(rig, right, 0.09, 0.12, c, r);
-      blade(rig, right, 0.74 * big, 0.034, 0, c, r, [LEAF, CLEAVER, CLAYMORE][v], !!e);
-      if (e) elemental(rig, right, e, 0.12, 0.62 * big, 0.034);
+      blade(rig, right, 0.76 * big, 0.04, 0, c, r, [LEAF, CLEAVER, CLAYMORE][v], e);
       const s = (0.95 + r * 0.05) * (v === 0 ? 1.2 : 1);
       const face = rig.cloth(300, 440, (g, W, H) => {
         const o = W / 2;
@@ -523,8 +521,8 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         { p: [0, 0, 0.03] },
       );
       if (e) {
-        elemental(rig, left, e, 0.14, L * 0.85, 0.022, 0.08);
-        elemental(rig, left, e, -L * 0.85, -0.14, 0.022, 0.08);
+        wrap(rig, left, e, 0.14, L * 0.85, 0.022, 0.08);
+        wrap(rig, left, e, -L * 0.85, -0.14, 0.022, 0.08);
       }
       rig.add(left, new BoxGeometry(0.004, L * 2, 0.004), G(r >= 2 ? c.glow : '#d8d8e0'), {
         p: [0, 0, -0.1],
@@ -558,7 +556,7 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         G(r === 0 && !e ? '#4f7fd6' : c.glow),
         { p: [0, y, 0], s: [0.85, 1.35, 0.85] },
       );
-      if (e) elemental(rig, right, e, y - 0.1, y + 0.22, 0.06);
+      if (e) wrap(rig, right, e, y - 0.12, y + 0.3, 0.055);
       const wood = M(r ? c.trim : '#5a4030', r ? 1 : 0.1);
       /** Metal that grows from the shaft: the points are mirrored by `s`. */
       const branch = (pts: V3[], w: number, m = wood) =>
