@@ -3,9 +3,11 @@
     python3 tools/vroid.py model.vrm name public/modelos
 
 Hair, skin and eyes come out ready to take any colour. Needs numpy and Pillow.
+Where each model comes from is written in public/modelos/LICENCIAS.txt.
 """
 import io
 import json
+import os
 import struct
 import sys
 
@@ -85,6 +87,20 @@ def grey(a, mask, to=0.5):
     return out
 
 
+def scalp(a, hair, material, part):
+    """Old models are bald under the hair. They get the roots of the new ones, painted in the same place."""
+    if hair.mean() > 0.004:
+        return grey(a, hair, 0.42), hair
+    h, w = hair.shape
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f'raices-{part}-{material[0]}.png')
+    if not os.path.exists(path):
+        return a, hair
+    hair = np.asarray(Image.open(path).resize((w, h), Image.BICUBIC)) / 255
+    out = a.copy()
+    out[..., :3] = a[..., :3] * (1 - hair[..., None]) + 0.42 * hair[..., None]
+    return out, hair
+
+
 def dress(kind, material, img, flesh):
     """The painting of a piece and which parts of it take the colour of hair, skin and eyes."""
     a = np.asarray(img).astype(float) / 255
@@ -104,18 +120,29 @@ def dress(kind, material, img, flesh):
         else:
             hair = np.ones((h, w))
         a = grey(a, hair)
+    elif 'HairBack' in material:
+        hair = np.ones((h, w))
+        a = grey(a, hair, 0.42)
     elif 'Body' in material:
         # The palest skins are almost white: whatever is close to that of the face counts too.
         near = np.abs(a[..., :3] - flesh).max(-1)
         skin = np.maximum(fleshy(a), np.clip((0.12 - near) * 20, 0, 1))
         spot = (abs(x - 0.5) < 0.14) & (y > 0.76)
         hair = spot * (1 - skin)
-        a = grey(a, hair, 0.42)
+        a, hair = scalp(a, hair, material, 'cuerpo')
+        skin = skin * (1 - hair)
     elif 'Face_00_SKIN' in material:
         away = np.hypot(x - 0.5, (y - 0.62) * 0.95)
         hair = np.clip((away - 0.3) * 30, 0, 1) * np.clip((0.66 - y) * 30, 0, 1) * (1 - fleshy(a))
-        skin = fleshy(a) * (1 - hair)
-        a = grey(a, hair, 0.42)
+        skin = fleshy(a)
+        # Paint on the cheeks is not hair: that reaches the top.
+        if fleshy(a)[int(h * 0.02) : int(h * 0.06), int(w * 0.45) : int(w * 0.55)].mean() > 0.5:
+            hair = zero
+            # All that is light and warm is skin, even if it is painted white or pink.
+            r, g, b = a[..., 0], a[..., 1], a[..., 2]
+            skin = np.maximum(skin, np.clip((lum(a) - 0.5) * 8, 0, 1) * np.clip((r - g + 0.03) * 40, 0, 1))
+        a, hair = scalp(a, hair, material, 'cara')
+        skin = skin * (1 - hair)
     elif 'Brow' in material:
         hair = np.ones((h, w))
         a = grey(a, hair, 0.36)
@@ -129,8 +156,16 @@ def dress(kind, material, img, flesh):
 EDGE = 12
 #          order, sides of the painting, what it is
 FACE = [('Face_00_SKIN', 1024, 1), ('EyeWhite', 384, 3), ('FaceMouth', 128, 4), ('EyeIris', 384, 2)]
-OVER = [('FaceEyeline', 512, 5), ('FaceBrow', 384, 5), ('EyeHighlight', 256, 6)]
-BODY = [('Body', 1024, 1), ('Tops', 1024, 0), ('Bottoms', 768, 0), ('Shoes', 512, 0)]
+OVER = [('FaceEyeline', 512, 5), ('FaceEyelash', 512, 5), ('FaceBrow', 384, 5), ('EyeHighlight', 256, 6)]
+BODY = [
+    ('Body', 1024, 1),
+    ('Tops', 1024, 7),
+    ('Onepice', 1024, 7),
+    ('Bottoms', 768, 0),
+    ('Accessory', 256, 0),
+    ('Shoes', 512, 0),
+    ('HairBack', 384, 1),
+]
 
 
 def pack(boxes, wide):
@@ -145,7 +180,10 @@ def pack(boxes, wide):
 
 
 def piece(m, kind, name, out):
-    mesh = next(q for q in m.j['meshes'] if q['name'].startswith({'cuerpo': 'Body', 'cara': 'Face', 'pelo': 'Hair'}[kind]))
+    word = {'cuerpo': 'Body', 'cara': 'Face', 'pelo': 'Hair'}[kind]
+    mesh = next((q for q in m.j['meshes'] if q['name'].startswith(word)), None)
+    if not mesh:
+        return None
     prims = mesh['primitives']
     att = prims[0]['attributes']
     flip = np.array([-1, 1, -1])
@@ -226,7 +264,7 @@ def piece(m, kind, name, out):
                     seen[key] = len(keep)
                     q = (uv[v] - lo) / (hi - lo) * [w, h] + np.array(at[k]) + EDGE
                     # In hair, how far along the strand it is.
-                    keep.append((int(v), q[0] / wide, q[1] / tall, round(float(uv[v][1]) * 255) if kind == 'pelo' else what))
+                    keep.append((int(v), q[0] / wide, q[1] / tall, round(min(1, max(0, float(uv[v][1]))) * 255) if kind == 'pelo' else what))
                 index.append(seen[key])
         runs.append([start, len(index) - start])
     ids = np.array([k[0] for k in keep])
@@ -329,17 +367,19 @@ def piece(m, kind, name, out):
     }
     if kind != 'pelo':
         info['flesh'] = [round(float(x), 4) for x in flesh]
-    # Size of the head, to fit the pieces of one on another.
+    # Where the face is sewn to the head: the pieces of one fit on another by it.
     f = next(q for q in m.j['meshes'] if q['name'].startswith('Face'))['primitives'][0]['attributes']
     b = next(q for q in m.j['meshes'] if q['name'].startswith('Body'))['primitives'][0]['attributes']
-    q, r = m.read(f['POSITION']) * flip, m.read(b['POSITION']) * flip
-    r = r[r[:, 1] > head[1] + 0.06]
-    info['skull'] = [round(float(x), 5) for x in (np.ptp(q[:, 0]), r[:, 1].max() - head[1], q[:, 2].max() - head[2], r[:, 2].min() - head[2])]
+    q, r = m.read(f['POSITION']) * flip - head, m.read(b['POSITION']) * flip - head
+    there = {tuple(x) for x in np.round(r, 4)}
+    q = np.array([x for x in q if tuple(np.round(x, 4)) in there])
+    info['seam'] = [[round(float(x), 5) for x in v] for v in (q.min(0), q.max(0))]
+    info['top'] = round(float(r[:, 1].max()), 5)
     text = json.dumps(info, separators=(',', ':')).encode()
     text += b' ' * (-len(text) % 4)
     path = f'{out}/{kind}-{name}.bin'
     open(path, 'wb').write(struct.pack('<I', len(text)) + text + b''.join(blobs))
-    print(path, (4 + len(text) + sum(map(len, blobs))) // 1024, 'KB', len(ids), 'vertices', len(index) // 3, 'faces', f'{wide}x{tall}', len(bones), 'bones', info['skull'], info.get('flesh'))
+    print(path, (4 + len(text) + sum(map(len, blobs))) // 1024, 'KB', len(ids), 'vertices', len(index) // 3, 'faces', f'{wide}x{tall}', len(bones), 'bones', info['seam'], info.get('flesh'))
     return sheet, masks
 
 
@@ -347,7 +387,8 @@ if __name__ == '__main__':
     path, name, out = sys.argv[1:4]
     model = Model(path)
     for kind in ('cuerpo', 'cara', 'pelo'):
-        a, b = piece(model, kind, name, out)
-        if len(sys.argv) > 4:
+        made = piece(model, kind, name, out)
+        if made and len(sys.argv) > 4:
+            a, b = made
             a.save(f'{sys.argv[4]}/{kind}-{name}.png')
             b.save(f'{sys.argv[4]}/{kind}-{name}-m.png')

@@ -15,6 +15,7 @@ import {
   SRGBColorSpace,
   Texture,
   Vector3,
+  Vector4,
 } from 'three';
 import type { Kit, Look } from '../core/models';
 import { GRAIN, Rig } from './kit';
@@ -27,23 +28,54 @@ import { NATURE_GLSL } from './nature';
 
 /** Letters of the pieces that each sex can wear. They are made by tools/vroid.py. */
 export const SUITS: Record<Look['body'], { id: string; name: string }[]> = {
-  a: [{ id: 'c', name: 'Táctico' }],
+  a: [
+    { id: 'c', name: 'Táctico' },
+    { id: 'm', name: 'Uniforme' },
+    { id: 'o', name: 'Sudadera' },
+  ],
   b: [
     { id: 'a', name: 'Chaqueta clara' },
     { id: 'b', name: 'Cazadora' },
+    { id: 'n', name: 'Abrigo gótico' },
+    { id: 'f', name: 'Hechicera' },
+    { id: 'd', name: 'Uniforme' },
+    { id: 'e', name: 'Vestido verde' },
+    { id: 'g', name: 'Vestido rosa' },
+    { id: 'h', name: 'Vestido blanco' },
   ],
 };
 export const FACES: Record<Look['body'], { id: string; name: string }[]> = {
-  a: [{ id: 'c', name: 'Serio' }],
+  a: [
+    { id: 'c', name: 'Serio' },
+    { id: 'm', name: 'Fino' },
+    { id: 'o', name: 'Noble' },
+    { id: 'p', name: 'Tranquilo' },
+  ],
   b: [
     { id: 'a', name: 'Serena' },
     { id: 'b', name: 'Viva' },
+    { id: 'd', name: 'Decidida' },
+    { id: 'e', name: 'Dulce' },
+    { id: 'g', name: 'Tierna' },
+    { id: 'h', name: 'Clara' },
+    { id: 'i', name: 'Risueña' },
+    { id: 'f', name: 'Mística' },
+    { id: 'n', name: 'Elfa' },
   ],
 };
+// New ones go last: characters keep the position.
 export const HAIRS = [
   { id: 'c', name: 'Corto desfilado' },
   { id: 'a', name: 'Media melena' },
   { id: 'b', name: 'Largo con lazos' },
+  { id: 'm', name: 'Despeinado' },
+  { id: 'o', name: 'Corto con mechón' },
+  { id: 'd', name: 'Bob recto' },
+  { id: 'e', name: 'Bob con moños' },
+  { id: 'i', name: 'Largo liso' },
+  { id: 'g', name: 'Coleta lateral' },
+  { id: 'h', name: 'Coletas y orejas' },
+  { id: 'f', name: 'Corto con cuernos' },
 ];
 const pick = <T>(list: T[], i: number) => list[i] ?? list[0];
 const piecesOf = (body: Look['body'], kit: Kit) => ({
@@ -64,8 +96,9 @@ interface Info {
   balls: [number, number, number, number, number][];
   head: V3;
   flesh?: V3;
-  /** Width of the head, and how far it goes up, forwards and backwards. */
-  skull: [number, number, number, number];
+  /** Corners of the line where the face is sewn to the head, and how far the head goes up. */
+  seam: [V3, V3];
+  top: number;
 }
 interface Piece {
   info: Info;
@@ -158,6 +191,7 @@ export const isHere = (look: Look) =>
 /* ---------- paint ---------- */
 const VERT = /* glsl */ `
 attribute float what;
+uniform sampler2D uMask;
 uniform float uOutline, uFace, uBlink, uFierce;
 #ifdef FACE
 attribute vec3 blink, angry;
@@ -170,6 +204,10 @@ void main() {
   vM = uv;
   vWhat = what;
   vec3 p = position;
+  #ifndef LOCKS
+    // The painted roots stay well under whatever hair is worn.
+    if (abs(what - 1.) < .1) p -= normal * .007 * texture2D(uMask, uv).r;
+  #endif
   #ifdef FACE
     p += blink * uBlink + angry * uFierce * (1. - uBlink);
   #endif
@@ -192,6 +230,7 @@ uniform sampler2D uMap, uMask;
 uniform vec3 uKey, uRimA, uRimB, uFlashColor, uFog, uHue, uTone;
 uniform vec3 uHair, uTip, uSkin, uFlesh, uIris;
 uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge, uShade, uFade;
+uniform vec4 uCloth;
 uniform float uFace, uLocks, uOver;
 varying vec3 vN, vW;
 centroid varying vec2 vM;
@@ -220,6 +259,8 @@ void main() {
   vec3 lock = mix(uHair, uTip, uLocks > .5 ? smoothstep(.45, 1., vWhat / 255.) : 0.);
   lock = lock * min(k, 1.7) + (lock * .5 + .06) * max(0., k - 1.7);
   vec3 base = tex.rgb;
+  if (uCloth.a > .5 && abs(vWhat - 7.) < .1 && uLocks < .5)
+    base = uCloth.rgb * (.2 + .95 * sqrt(dot(tex.rgb, vec3(.3, .55, .15))));
   base = mix(base, lock, m.r);
   base = mix(base, min(tex.rgb / uFlesh, vec3(1.25)) * uSkin, m.g);
   base = mix(base, uIris * min(k, 2.2) + max(0., k - 1.5) * .12, m.b);
@@ -259,7 +300,7 @@ void main() {
   c *= mix(vec3(1.), vec3(.56, .6, .76), under);
   vec3 glare = lamps(vW, n);
   c = c * uTone + base * glare * .8;
-  c *= uDim * min(1., .9 / max(.001, max(c.r, max(c.g, c.b))));
+  c *= uDim * min(1., .84 / max(.001, max(c.r, max(c.g, c.b))));
   float lum = dot(c, vec3(.3, .55, .15));
   c = mix(c, uHue * (.18 + lum * 1.5), uTinge);
   if (uGhost > 0.) {
@@ -343,7 +384,7 @@ export class Puppet {
       }
     });
     const { rest } = this;
-    this.size = (look.body === 'b' ? 1.7 : 1.82) / (info.head[1] + info.skull[1]);
+    this.size = (look.body === 'b' ? 1.7 : 1.82) / (info.head[1] + info.top);
     this.group.scale.setScalar(this.size);
     const legs = rest['leftUpperLeg'].clone().add(rest['rightUpperLeg']).multiplyScalar(0.5);
     this.sit = rest['hips'].clone().sub(legs);
@@ -358,15 +399,18 @@ export class Puppet {
       1,
     );
     for (const p of [face, hair]) {
-      // It sits on the head, as large as this one needs.
-      const [mine, its] = [info.skull, p.info.skull];
-      const fit = p === face ? mine[0] / its[0] : (mine[0] / its[0] + mine[1] / its[1]) / 2;
-      // Hair made for another head goes a little loose, so that no ear comes through.
-      const k = p === hair && names.hair.at(-1) !== names.body.at(-1) ? fit * 1.035 : fit;
+      // It is stretched until its seam falls on that of this head.
+      const [mine, its] = [info.seam, p.info.seam];
       const seat = new Bone();
-      seat.scale.setScalar(k);
-      if (p === hair)
-        seat.position.set(0, mine[1] - its[1] * k, (mine[2] + mine[3] - (its[2] + its[3]) * k) / 2);
+      const fit = [0, 1, 2].map((i) => (mine[1][i] - mine[0][i]) / (its[1][i] - its[0][i]));
+      // Hair made for another head goes a little loose, so that nothing comes through.
+      const loose = p === hair && names.hair.at(-1) !== names.body.at(-1) ? 1.035 : 1;
+      const [sx, sy, sz] = fit.map((k) => k * loose);
+      seat.scale.set(sx, sy, sz);
+      // From the middle of the head, that is where it grows from.
+      const mid = (s: [V3, V3], i: number) => (s[0][i] + s[1][i]) / 2;
+      seat.position.set(0, mid(mine, 1) - mid(its, 1) * sy, mid(mine, 2) - mid(its, 2) * sz);
+      const k = (sx + sy + sz) / 3;
       this.bones['head'].add(seat);
       const own = p.info.bones.map((b) => (b.n === 'head' ? seat : this.bones[b.n]));
       p.info.bones.forEach((b, i) => {
@@ -391,6 +435,8 @@ export class Puppet {
     const { u } = rig.skin;
     const face = !!p.geometry.attributes['blink'];
     const flesh = p.info.flesh ?? [1, 1, 1];
+    const dye = new Color(look.cloth ?? '#fff');
+    const cloth = new Vector4(dye.r, dye.g, dye.b, look.cloth ? 1 : 0);
     const uniforms = {
       ...u,
       uFierce: this.mood,
@@ -401,6 +447,7 @@ export class Puppet {
       uSkin: { value: new Color(look.skin) },
       uFlesh: { value: new Color().setRGB(flesh[0], flesh[1], flesh[2], SRGBColorSpace) },
       uIris: { value: new Color(look.eyes ?? look.aura) },
+      uCloth: { value: cloth },
       uFace: { value: face ? 1 : 0 },
       uLocks: { value: p.info.flesh ? 0 : 1 },
     };
@@ -408,7 +455,7 @@ export class Puppet {
       const m = new ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
-        defines: face ? { FACE: '' } : {},
+        defines: face ? { FACE: '' } : p.info.flesh ? {} : { LOCKS: '' },
         side: o.line ? BackSide : DoubleSide,
         transparent: !!o.over,
         depthWrite: !o.over,

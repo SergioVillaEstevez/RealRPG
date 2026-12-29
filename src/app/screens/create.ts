@@ -33,6 +33,7 @@ type RowKey =
   | 'fringe'
   | 'hairColor'
   | 'hairTip'
+  | 'cloth'
   | 'aura';
 interface Row {
   key: RowKey;
@@ -75,6 +76,16 @@ const ROWS: Record<Tab, Row[]> = {
     { key: 'hairTip', label: 'Puntas', colors: HAIR_COLORS },
   ],
 };
+const CLOTHS = [
+  '#f4f4f8',
+  '#2a2c36',
+  '#a3202e',
+  '#27488f',
+  '#2c6e55',
+  '#5e3a8c',
+  '#d8a63a',
+  '#8a5a3c',
+];
 /** What can be chosen in a figure made of pieces. */
 const kitRows = (body: Look['body']): Record<Tab, Row[]> => {
   const part = (part: keyof Kit, label: string, list: { name: string }[]): Row => ({
@@ -94,7 +105,11 @@ const kitRows = (body: Look['body']): Record<Tab, Row[]> => {
       { key: 'eyes', label: 'Ojos', colors: EYES },
       { key: 'skin', label: 'Piel', colors: SKINS },
     ],
-    gesto: [part('suit', 'Ropa', SUITS[body]), { key: 'aura', label: 'Aura', colors: AURAS }],
+    gesto: [
+      part('suit', 'Ropa', SUITS[body]),
+      { key: 'cloth', label: 'Tono', colors: CLOTHS },
+      { key: 'aura', label: 'Aura', colors: AURAS },
+    ],
   };
 };
 const kitFor = (body: Look['body']): Kit => ({ face: 0, suit: 0, hair: body === 'a' ? 0 : 1 });
@@ -258,13 +273,13 @@ import { wide } from '../ui/wide';
                         </button>
                       }
                     } @else {
-                      @if (row.key === 'hairTip') {
+                      @if (row.key === 'hairTip' || row.key === 'cloth') {
                         <button
                           class="cut"
-                          [class.on]="!look().hairTip"
-                          (click)="set({ hairTip: undefined })"
+                          [class.on]="!look()[row.key]"
+                          (click)="put(row, undefined)"
                         >
-                          Igual
+                          {{ row.key === 'cloth' ? 'Original' : 'Igual' }}
                         </button>
                       }
                       @if (row.key !== 'skin') {
@@ -639,10 +654,10 @@ export class Create {
     const v = this.look()[row.key];
     return typeof v === 'string' && !row.colors!.includes(v) ? v : '';
   }
-  protected put({ key, part }: Row, value: string | number) {
-    if (part) return this.set({ kit: { ...this.look().kit!, [part]: +value } });
+  protected put({ key, part }: Row, value: string | number | undefined) {
+    if (part) return this.set({ kit: { ...this.look().kit!, [part]: +value! } });
     // Each cut brings the fringe it was designed with; another can be chosen afterwards.
-    this.set(key === 'hair' ? { hair: +value, fringe: undefined } : { [key]: value });
+    this.set(key === 'hair' ? { hair: +value!, fringe: undefined } : { [key]: value });
   }
   protected random() {
     const next: Partial<Record<RowKey, string | number | undefined>> = {};
@@ -657,6 +672,7 @@ export class Create {
       const i = Math.floor(Math.random() * list.length);
       next[r.key] = r.names ? this.id(r, i) : list[i];
     }
+    if ('cloth' in next && Math.random() < 0.4) next.cloth = undefined;
     // Two colours at once would be too common otherwise.
     if ('hairTip' in next && Math.random() < 0.6) next.hairTip = undefined;
     this.set({ ...(next as Partial<Look>), kit });

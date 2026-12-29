@@ -1,0 +1,16 @@
+Piezas hechas con tools/vroid.py a partir de los modelos de muestra oficiales de VRoid Studio.
+
+a, b, c    AvatarSample_A, AvatarSample_B y AvatarSample_C, de VRoid Project (pixiv).
+           Se permite a todos usarlos, modificarlos y redistribuirlos, también con fines comerciales, sin citar.
+d          AvatarSample_D (Sendagaya Shibu)      CC0
+e          AvatarSample_E (Vivi)                 CC0
+f          AvatarSample_F (Vita)                 CC0
+g          AvatarSample_G (Victoria Rubin)       CC0
+h          HairSample_Female                     CC0
+i          Sendagaya Shino                       CC0
+m          Sakurada Fumiriya                     CC0
+n          AvatarSample_D_Darkness               CC0
+o          HairSample_Male                       CC0
+p          Base_Male                             CC0
+
+Los CC0 son de VRoid Project (pixiv), bajados de https://opengameart.org/content/vroid-studio-cc0-models

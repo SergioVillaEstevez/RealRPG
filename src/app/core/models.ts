@@ -31,6 +31,8 @@ export interface Look {
   mark?: number;
   /** Made of ready pieces instead of drawn: which face, clothes and hair. */
   kit?: Kit;
+  /** Colour of its clothes, when it is not their own. */
+  cloth?: string;
 }
 /** Positions in the lists of art/vroid.ts. */
 export interface Kit {
