@@ -1,4 +1,4 @@
-import { beyond, CUES, PAD, readPad, stick } from './controls';
+import { beyond, Cue, CUES, PAD, PadState, readPad, stick } from './controls';
 
 const pad = (id: string, mapping: string, on: number[], axes: number[], n = 18) =>
   ({
@@ -50,6 +50,22 @@ describe('controls', () => {
     expect(new Set(all.map((c) => c.key)).size).toBe(all.length);
     // The one that fixes a foe turns the view when there is none.
     expect(CUES.camera.pad).toBe(CUES.lock.pad);
-    expect(new Set(all.map((c) => c.pad)).size).toBe(all.length - 1);
+    expect(new Set(all.map((c) => `${c.hold}${c.pad}`)).size).toBe(all.length - 1);
+  });
+  it('casts with L1 and square, triangle or circle, and does nothing else with them', () => {
+    const none = { x: 0, y: 0 };
+    const done = (...on: (keyof typeof PAD)[]) => {
+      const now = Object.keys(PAD).map((k) => on.includes(k as keyof typeof PAD));
+      const p = new PadState(none, none, now, []);
+      return (Object.keys(CUES) as Cue[]).filter((c) => p.did(c));
+    };
+    expect([done('lb', 'x'), done('lb', 'y'), done('lb', 'b')]).toEqual([
+      ['one'],
+      ['two'],
+      ['ult'],
+    ]);
+    expect([done('x'), done('y'), done('b')]).toEqual([['potion'], ['use'], ['dodge']]);
+    expect(done('lb')).toEqual([]);
+    expect(done('lb', 'a')).toEqual(['jump']);
   });
 });

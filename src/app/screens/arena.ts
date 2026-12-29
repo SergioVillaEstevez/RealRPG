@@ -978,11 +978,10 @@ export abstract class Arena implements Playable {
     if (p.hit(CUES.hit.pad)) this.lay();
     else if (p.hit(CUES.heavy.pad)) this.lay(true);
     else if (p.freed(CUES.hit.pad) || p.freed(CUES.heavy.pad)) this.unhold();
-    if (p.hit('b')) this.dodge(true);
+    if (p.did('dodge')) this.dodge(true);
     else if (p.freed('b')) this.dodge(false);
     for (const c of Object.keys(CUES) as Cue[])
-      if (!['hit', 'heavy', 'dodge', 'lock', 'camera'].includes(c) && p.hit(CUES[c].pad))
-        this.perform(c);
+      if (!['hit', 'heavy', 'dodge', 'lock', 'camera'].includes(c) && p.did(c)) this.perform(c);
     // With nobody to fix, the same button turns the view to one's own.
     if (p.hit(CUES.lock.pad))
       this.perform(this.fight.lock || this.brawl()!.close().length ? 'lock' : 'camera');

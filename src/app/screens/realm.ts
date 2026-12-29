@@ -111,7 +111,7 @@ import {
 import { randomSeed, Rng } from '../core/rng';
 import { chestLoot, neighbour, pale, rollLoot } from '../core/rules';
 import { CueKey } from '../ui/cue';
-import { Cue } from '../ui/controls';
+import { Cue, PadState } from '../ui/controls';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
 import { DuelBars, DuelPad } from '../ui/duel';
@@ -2272,6 +2272,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   override strike() {
     if (this.building()) this.put();
     else super.strike();
+  }
+  override pad(p: PadState, dt: number) {
+    super.pad(p, dt);
+    // The shoulder and the trigger of the left go through the pieces.
+    const by = +p.hit('lt') - +p.hit('lb');
+    if (by && this.building() && !this.busy()) this.step(by);
   }
   protected override perform(c: Cue) {
     if (!this.building() || this.busy()) return super.perform(c);

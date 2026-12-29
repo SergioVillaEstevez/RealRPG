@@ -54,17 +54,18 @@ const SONY: Record<PadKey, string> = {
   select: 'Panel táctil',
   start: 'Options',
 };
-/** Everything one can do, with its key and its button. */
-export const CUES = {
+/** What one does, with its key and its button, and the one to be held meanwhile. */
+type Way = { key: string; pad: PadKey; hold?: PadKey; text: string };
+const WAYS = {
   hit: { key: 'Clic', pad: 'rb', text: 'Atacar; mantenido, golpe cargado' },
   heavy: { key: 'Clic der.', pad: 'rt', text: 'Golpe fuerte; mantenido, se carga' },
   dodge: { key: 'Mayús', pad: 'b', text: 'Esquivar; mantenido, correr' },
   jump: { key: 'Espacio', pad: 'a', text: 'Saltar y planear' },
   use: { key: 'E', pad: 'y', text: 'Hablar, abrir, recoger' },
   lock: { key: 'Q', pad: 'r3', text: 'Fijar al enemigo' },
-  one: { key: '1', pad: 'lb', text: 'Primera habilidad' },
-  two: { key: '2', pad: 'lt', text: 'Segunda habilidad' },
-  ult: { key: '3', pad: 'l3', text: 'Definitiva' },
+  one: { key: '1', hold: 'lb', pad: 'x', text: 'Primera habilidad' },
+  two: { key: '2', hold: 'lb', pad: 'y', text: 'Segunda habilidad' },
+  ult: { key: '3', hold: 'lb', pad: 'b', text: 'Definitiva' },
   arms: { key: 'R', pad: 'down', text: 'Cambiar de arma' },
   form: { key: 'F', pad: 'left', text: 'Transformarse' },
   potion: { key: 'H', pad: 'x', text: 'Beber poción' },
@@ -73,8 +74,10 @@ export const CUES = {
   menu: { key: 'Tab', pad: 'start', text: 'Menú' },
   bag: { key: 'I', pad: 'up', text: 'Mochila y construir' },
   camera: { key: 'C', pad: 'r3', text: 'Ver a tu personaje' },
-} satisfies Record<string, { key: string; pad: PadKey; text: string }>;
-export type Cue = keyof typeof CUES;
+} satisfies Record<string, Way>;
+export type Cue = keyof typeof WAYS;
+export const CUES: Record<Cue, Way> = WAYS;
+const CHORDS = Object.values(CUES).filter((c) => c.hold);
 
 /** A stick as it was read: nothing near the middle, and full before the edge. */
 export function stick(x: number, y: number): { x: number; y: number } {
@@ -148,6 +151,12 @@ export class PadState {
   hit(k: PadKey) {
     return !!this.now[PAD[k]] && !this.old[PAD[k]];
   }
+  /** Whether that was asked for. With the other button held, a button does only what the pair does. */
+  did(c: Cue) {
+    const { pad, hold } = CUES[c];
+    if (!this.hit(pad)) return false;
+    return hold ? this.held(hold) : !CHORDS.some((o) => o.pad === pad && this.held(o.hold!));
+  }
   freed(k: PadKey) {
     return !this.now[PAD[k]] && !!this.old[PAD[k]];
   }
@@ -213,10 +222,11 @@ export class Controls {
   name(c: Cue): string {
     if (this.device() !== 'pad') return CUES[c].key;
     // The three lines printed next to it.
-    return c === 'menu' ? '≡' : this.names()[CUES[c].pad];
+    return c === 'menu' ? '≡' : this.padName(c);
   }
   padName(c: Cue): string {
-    return this.names()[CUES[c].pad];
+    const { hold, pad } = CUES[c];
+    return (hold ? this.names()[hold] + '+' : '') + this.names()[pad];
   }
   private use(d: Device) {
     document.documentElement.dataset['by'] = d;
