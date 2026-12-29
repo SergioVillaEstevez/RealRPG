@@ -35,7 +35,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { cloud, column, crown, cut, hoop, moon, PUNCH, sparks, star, stroke, TONES } from './fx';
 import { facet, loft } from './kit';
-import { GRADE } from './nature';
+import { FLARES, GRADE, LAMPS, NATURE } from './nature';
 import { SUN } from './shade';
 import { IcosahedronGeometry } from 'three';
 
@@ -253,6 +253,7 @@ export class Stage {
       this.camera.rotation.x += Math.cos(this.time * 83) * 0.012 * this.shake;
     }
     this.settle(dt);
+    this.kindle(dt);
     this.beforeDraw?.();
     this.develop();
     if (this.composer) this.composer.render(dt);
@@ -290,7 +291,15 @@ export class Stage {
     const lines = (u['lines'].value = Math.max(this.lines, this.rush * 0.55));
     // The great blows already fill the picture: less glow, so that their colour stays.
     this.bloom!.strength = this.shine * (1 - 0.6 * Math.min(1, u['smear'].value));
+    const { wave } = this;
+    if (wave && (wave.t += dt * 2.6) >= 1) this.wave = undefined;
+    const push = (u['push'].value = this.wave ? (1 - wave!.t) ** 1.5 : 0);
+    if (this.wave) {
+      const { x, y, t, reach } = this.wave;
+      u['wave'].value.set(x, y, reach * (1 - (1 - t) ** 2), 0);
+    }
     this.jolt.enabled =
+      push > 0.001 ||
       u['smear'].value > 0.003 ||
       u['flare'].value > 0.02 ||
       u['dark'].value > 0.003 ||
@@ -473,6 +482,50 @@ export class Stage {
   }
 
   /* ---------- effects ---------- */
+  /** Lights of the blows that are still on. */
+  private flares: {
+    at: Vector3;
+    color: Color;
+    reach: number;
+    k: number;
+    t: number;
+    life: number;
+  }[] = [];
+  /** Light that a blow throws on everything around it, for as long as it lasts. */
+  shed(at: Vector3, color: string, k = 1, reach = 6, life = 0.35) {
+    if (this.sample) return;
+    // What comes from the same place is one light.
+    const same = this.flares.find((f) => f.at.distanceTo(at) < 0.8);
+    if (same && same.k * (1 - same.t / same.life) > k) return;
+    if (same) this.flares.splice(this.flares.indexOf(same), 1);
+    this.flares.push({ at: at.clone(), color: new Color(color), reach, k, t: 0, life });
+  }
+  private kindle(dt: number) {
+    this.flares = this.flares.filter((f) => (f.t += dt) < f.life);
+    const now = (f: (typeof this.flares)[number]) => f.k * (1 - f.t / f.life) ** 1.6;
+    this.flares.sort((a, b) => now(b) - now(a));
+    for (let i = 0; i < FLARES; i++) {
+      const f = this.flares[i];
+      const v = NATURE.nAt.value[LAMPS + i];
+      if (!f) {
+        v.w = 0;
+        continue;
+      }
+      v.set(f.at.x, f.at.y, f.at.z, f.reach);
+      const live = now(f) * (0.88 + Math.random() * 0.24);
+      NATURE.nGlow.value[LAMPS + i].copy(f.color).multiplyScalar(live);
+    }
+  }
+  /** Wave of pressure that bends what is seen through it. */
+  press(at: Vector3, size: number) {
+    if (!this.jolt || this.sample || this.calm) return;
+    const p = this.ray.copy(at).project(this.camera);
+    const far = this.camera.position.distanceTo(at);
+    if (p.z > 1) return;
+    const reach = (size / far) * 0.9;
+    this.wave = { x: (p.x + 1) / 2, y: (p.y + 1) / 2, t: 0, reach: Math.min(0.75, reach) };
+  }
+  private wave?: { x: number; y: number; t: number; reach: number };
   spawn(o: Object3D, life: number, step: Fx['step'], roll?: number) {
     if (this.sample) {
       this.sample.add(o);
@@ -554,6 +607,7 @@ export class Stage {
   slash(at: Vector3, color: string, size = 1, angle = Math.random() * Math.PI) {
     const m = stroke(color);
     const o = new Mesh(moon(), m);
+    this.shed(at, color, 0.9, 4.5, 0.22);
     o.position.copy(at);
     o.lookAt(this.camera.position);
     o.rotateZ(angle);
@@ -599,7 +653,9 @@ export class Stage {
   }
   /** Flare where a blow lands. */
   impact(at: Vector3, color: string, size = 1, life = 0.34) {
-    const m = star(color, 11 + Math.floor(Math.random() * 7));
+    this.shed(at, color, 1 + size * 0.7, 3.5 + size * 1.6, life);
+    if (size > 2) this.press(at, size * 1.4);
+    const m = star(color, 13 + Math.floor(Math.random() * 9));
     const o = new Mesh(new PlaneGeometry(2, 2), m);
     o.position.copy(at).addScaledVector(this.camera.position.clone().sub(at).normalize(), 0.55);
     o.renderOrder = 2;
@@ -610,14 +666,16 @@ export class Stage {
         o.scale.setScalar(size * 0.95 * (0.9 + k * 0.25));
         m.uniforms['k'].value = k;
       },
-      Math.random() * 6,
+      0,
     );
   }
   /** Cloud of energy, or the ball of an explosion when it is `hot`. It may drift a little. */
   puff(at: Vector3, color: string, size = 1, life = 0.6, hot = 0, drift?: Vector3) {
     // Indoors the camera is closer, and it would hide the foe.
     if (!this.open) [size, life] = [size * 0.6, life * 0.8];
+    if (hot > 0) this.shed(at, color, 1.4 + size, 4 + size * 2.4, life);
     const m = cloud(color, hot);
+    drift ??= new Vector3(0, hot > 0 ? 0.9 : 0.35, 0);
     const o = new Mesh(new PlaneGeometry(2, 2), m);
     o.position.copy(at);
     o.renderOrder = hot ? 1 : 0;
@@ -625,8 +683,8 @@ export class Stage {
       o,
       life,
       (k, dt) => {
-        o.scale.setScalar(size * (0.75 + k * 0.45));
-        if (drift) o.position.addScaledVector(drift, dt * (1 - k));
+        o.scale.setScalar(size * (0.72 + k * 0.62));
+        o.position.addScaledVector(drift, dt * (1 - k));
         m.uniforms['k'].value = k;
       },
       0,
@@ -730,10 +788,12 @@ void main(){
   }
   /** Sparks in every direction. */
   burst(at: Vector3, color: string, count = 14, power = 1) {
-    const { g, m } = sparks(at, color, count, power);
+    const { g, m } = sparks(at, color, Math.round(count * 1.4), power, {
+      low: this.floor(at.x, at.z),
+    });
     const o = new Mesh(g, m);
     o.frustumCulled = false;
-    this.spawn(o, 0.55, (k) => (m.uniforms['k'].value = k));
+    this.spawn(o, 0.85, (k) => (m.uniforms['k'].value = k));
   }
   flash(at: Vector3, color: string, size = 1) {
     const s = new Sprite(
@@ -755,6 +815,7 @@ void main(){
     });
   }
   shockwave(at: Vector3, color: string, size = 1) {
+    if (size > 1.2) this.press(at, size * 2);
     const m = crown(color);
     const o = new Mesh(new PlaneGeometry(2, 2), m);
     o.rotation.x = -Math.PI / 2;
@@ -822,6 +883,8 @@ void main(){
       mat?.dispose?.();
     });
     this.kept.forEach((o) => this.free(o));
+    this.flares = [];
+    this.kindle(0);
     this.composer?.dispose();
     this.bloom?.dispose();
     this.renderer.dispose();

@@ -2,7 +2,7 @@ import {
   AdditiveBlending,
   BackSide,
   BoxGeometry,
-  BufferAttribute,
+  BufferGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -23,10 +23,10 @@ import {
 } from 'three';
 import { Skill } from '../core/data';
 import { Anim } from './actor';
-import { facet, spike } from './kit';
+import { facet, loft } from './kit';
 import { claws, flames, geyser, lightning } from './strike';
 import { aura, splash, swirl } from './aura';
-import { moon, stroke, styleOf, TONES } from './fx';
+import { mineral, moon, stroke, styleOf, TONES } from './fx';
 import { arrow } from './doubles';
 import { paint, Stage } from './stage';
 
@@ -169,10 +169,12 @@ void main(){ float f=abs(dot(n,v)); float w=noise(q*4.+vec3(0.,-t*5.,t*2.));
   ${
     dark
       ? 'float r=pow(1.-f,2.2); gl_FragColor=vec4(mix(vec3(.01,.0,.03),c*2.2+.15,smoothstep(.25,.8,r+w*.2)),o);'
-      : `${TONES} float e=f*(.55+w*.8);
-  // A white heart that goes out through its colour until there is only a haze.
-  float haze=smoothstep(.04,.6,e), body=smoothstep(.3,.8,e), core=smoothstep(.66,1.05,e);
-  gl_FragColor=vec4((neon*haze*.8+pale*body*.7+white*core*1.5)*o,min(1.,haze*.5+core)*.7*o);`
+      : `${TONES} float g=noise(q*9.+vec3(t,-t*6.,0.)), e=f*(.5+w*.85), a=smoothstep(.06,.5,e);
+  // A crust that breaks over something much hotter.
+  float h=w*.75+g*.35, open=smoothstep(.32,.8,h);
+  vec3 s=mix(deep*.35,neon,open); s=mix(s,pale*1.25,smoothstep(.55,.85,h)); s=mix(s,white*1.5,smoothstep(.78,1.02,h));
+  s+=neon*pow(1.-f,2.)*.9;
+  gl_FragColor=vec4(s*a*o,a*.85*o);`
   } }`,
   });
 }
@@ -260,7 +262,28 @@ export function hull(o: InstancedMesh, wide = 1.3, color = '#0b0714'): Instanced
   h.frustumCulled = false;
   return h;
 }
-/** Pieces that fly, spin and fall: stones, or splinters of light when they `glow`. */
+/** A stone with no two faces alike. */
+function shard(): BufferGeometry {
+  const g = new IcosahedronGeometry(1.05, 0);
+  const p = g.attributes['position'];
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const k = 0.72 + 0.5 * Math.abs(Math.sin(x * 5.1 + y * 7.3 + z * 3.7));
+    p.setXYZ(i, x * k * 1.2, y * k * 0.85, z * k);
+  }
+  return facet(g);
+}
+/** Narrower the higher it gets, as what the earth pushes up. */
+function pointed(g: BufferGeometry): BufferGeometry {
+  const p = g.attributes['position'];
+  for (let i = 0; i < p.count; i++) {
+    const k = 1.25 - Math.max(0, p.getY(i)) * 0.62;
+    p.setXYZ(i, p.getX(i) * k, p.getY(i), p.getZ(i) * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+/** Pieces that fly, spin, bounce and lie on the ground: stones, or embers when they `glow`. */
 export function debris(
   s: Stage,
   at: Vector3,
@@ -270,50 +293,50 @@ export function debris(
   size = 0.09,
   glow = false,
 ) {
-  const m = new MeshBasicMaterial({
-    color: glow ? '#ffffff' : color,
-    transparent: true,
-    fog: false,
-    ...(glow && { blending: AdditiveBlending, depthWrite: false }),
-  });
-  const o = new InstancedMesh(
-    glow ? new TetrahedronGeometry(1.4).scale(0.5, 0.22, 1.9) : new BoxGeometry(1.5, 1.5, 1.5),
-    m,
-    n,
-  );
+  const m = glow
+    ? new MeshBasicMaterial({
+        transparent: true,
+        fog: false,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      })
+    : mineral(color, false, true);
+  const o = new InstancedMesh(glow ? new TetrahedronGeometry(0.8) : shard(), m, n);
   o.frustumCulled = false;
   const c = new Color();
   const bits = Array.from({ length: n }, (_, i) => {
-    if (glow) c.set(color).lerp(new Color('#ffffff'), i % 3 ? 0.15 : 0.75);
-    else c.setScalar(0.6 + (i % 4) * 0.13);
-    o.setColorAt(i, c);
+    if (glow) {
+      c.set(color).lerp(new Color('#ffffff'), i % 3 ? 0.1 : 0.6);
+      o.setColorAt(i, c);
+    }
     return {
       p: at.clone().add(V(rand(0.3), rand(0.2), rand(0.3))),
       v: V(rand(4), 2 + Math.random() * 3.4, rand(4)).multiplyScalar(power),
       q: V(rand(1), rand(1), rand(1)).normalize(),
-      s: size * (0.5 + Math.random()),
+      a: Math.random() * 6,
+      s: size * (0.35 + Math.random() ** 2 * 1.5),
     };
   });
-  const floor = at.y - 1.6;
+  const low = s.floor(at.x, at.z);
   const [t, r, z] = [new Matrix4(), new Quaternion(), V()];
-  const all = new Group().add(...(glow ? [] : [hull(o)]), o);
-  s.spawn(all, 0.95, (k, dt) => {
+  s.spawn(o, glow ? 0.95 : 1.5, (k, dt) => {
     bits.forEach((b, i) => {
       b.v.y -= 11 * dt;
       b.p.addScaledVector(b.v, dt);
-      if (b.p.y < floor) b.p.y = floor;
-      const w = b.s * (1 - k ** 3);
-      t.compose(
-        b.p,
-        r.setFromAxisAngle(b.q, k * 14 + i),
-        z.set(w, w * (1 + (i % 3) * 0.3), w * 0.8),
-      );
+      const floor = low + b.s * 0.5;
+      if (b.p.y < floor) {
+        b.p.y = floor;
+        b.v.set(b.v.x * 0.5, Math.abs(b.v.y) > 1 ? -b.v.y * 0.32 : 0, b.v.z * 0.5);
+      }
+      b.a += dt * Math.min(16, b.v.length() * 4);
+      const w = b.s * (glow ? 1 - k ** 2 : 1 - Math.max(0, k - 0.75) * 4);
+      t.compose(b.p, r.setFromAxisAngle(b.q, b.a), z.set(w, w, w));
       o.setMatrixAt(i, t);
     });
     o.instanceMatrix.needsUpdate = true;
   });
 }
-/** Points that break out of the ground and then crumble. */
+/** Stone or ice that breaks out of the ground, stands for a while and falls to pieces. */
 export function fangs(
   s: Stage,
   at: Vector3,
@@ -324,41 +347,42 @@ export function fangs(
   glow: boolean,
 ) {
   const o = new Group();
-  const mat = new MeshBasicMaterial({ vertexColors: true, transparent: true, fog: false });
-  const tip = new Color(color).lerp(new Color('#ffffff'), glow ? 0.3 : 0.15);
-  const root = new Color(color).lerp(new Color(glow ? '#0b1030' : '#30263a'), glow ? 0.5 : 0.82);
-  const light = V(-0.5, 0.45, 0.75).normalize();
-  const [n3, c] = [V(), new Color()];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * 6.28 + rand(0.4);
-    const d = size * (0.42 + (i % 3) * 0.17);
-    const tall = size * (0.75 + Math.random() * 0.75);
-    const g = facet(spike(tall, size * 0.13, 0, 5));
-    const p = g.attributes['position'];
-    const q = g.attributes['normal'];
-    const tint = new Float32Array(p.count * 3);
-    for (let v = 0; v < p.count; v++) {
-      const up = Math.max(0, p.getY(v) / tall);
-      // Each face takes one tone, like cut stone.
-      const l = n3.fromBufferAttribute(q, v).dot(light) > 0.25 ? 1.15 : 0.6;
-      c.copy(root)
-        .lerp(tip, up ** (glow ? 1.6 : 2.2))
-        .multiplyScalar(l)
-        .toArray(tint, v * 3);
-    }
-    g.setAttribute('color', new BufferAttribute(tint, 3));
+  const mat = mineral(color, glow);
+  for (let i = 0; i < n * 2; i++) {
+    // Around each large one there are small ones, as crystals grow.
+    const small = i >= n;
+    const a = (i / n) * 6.28 + rand(0.7);
+    const d = size * (small ? 0.35 + Math.random() * 0.75 : 0.36 + (i % 3) * 0.17);
+    const tall = size * (small ? 0.2 + Math.random() * 0.35 : 0.7 + Math.random() * 0.85);
+    const wide = tall * (glow ? 0.16 : 0.2);
+    const g = glow
+      ? facet(
+          loft(
+            [
+              [-0.1, wide * 0.8, wide * 0.7],
+              [tall * 0.62, wide, wide * 0.85],
+              [tall * (0.8 + Math.random() * 0.1), wide * 0.6, wide * 0.4],
+              [tall, 0.004, 0.004],
+            ],
+            6,
+            1,
+          ),
+        )
+      : pointed(shard().translate(0, 0.6, 0)).scale(wide, tall * 0.66, wide * 0.85);
     const m = new Mesh(g, mat);
-    m.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
-    m.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5);
+    m.position.set(Math.cos(a) * d, -0.04, Math.sin(a) * d);
+    const lean = 0.3 + Math.random() * 0.4;
+    m.rotation.set(Math.sin(a) * lean, rand(3), -Math.cos(a) * lean);
     o.add(m);
   }
   o.position.set(at.x, s.floor(at.x, at.z), at.z);
   s.spawn(o, life, (k) => {
     o.children.forEach((c, i) => {
-      const up = Math.min(1, Math.max(0, k * 9 - i * 0.12));
-      c.scale.set(1, Math.max(0.01, 1 - (1 - up) ** 3), 1);
+      const up = Math.min(1, Math.max(0, k * life * 8 - (i % n) * 0.1));
+      const y = Math.max(0.01, 1 - (1 - up) ** 3);
+      c.scale.set(0.6 + y * 0.4, y, 0.6 + y * 0.4);
     });
-    mat.opacity = Math.min(1, (1 - k) * 3.5);
+    mat.uniforms['k'].value = k;
   });
 }
 /** A ball that flies and bursts. Gives how long it takes. */
@@ -379,8 +403,15 @@ export function hurl(
   g.position.copy(from);
   tail.quaternion.setFromUnitVectors(UP, from.clone().sub(to).normalize());
   let done = false;
+  let last = 0;
   s.spawn(g, time, (k, dt) => {
     g.position.lerpVectors(from, to, k);
+    s.shed(g.position, color, 1 + size, 5 + size * 4, 0.2);
+    // It leaves its smoke in the air.
+    if (k - last > 0.22) {
+      last = k;
+      s.puff(g.position.clone(), color, size * 0.9, 0.9, 0.5, V(rand(0.4), 0.5, rand(0.4)));
+    }
     g.scale.setScalar(size);
     m.uniforms['t'].value += dt;
     (tail.material as ShaderMaterial).uniforms['t'].value -= dt;
@@ -400,11 +431,15 @@ function blast(s: Stage, at: Vector3, color: string, size: number) {
       color,
       size * 0.6,
       0.75,
-      i % 2,
+      i % 2 ? 0.8 : 0.3,
       way.multiplyScalar(size * 2.4),
     );
   }
+  // Smoke that is left when the fire is gone.
+  s.puff(at.clone().add(V(0, size * 0.6, 0)), color, size * 1.1, 1.7, 0.2, V(rand(0.4), 1.5, 0));
+  s.burst(at, color, 26, 1.2 + size * 0.5);
   s.flash(at, color, size * 2);
+  if (size > 0.8) s.press(at, size * 3);
 }
 /** Beam between two points that thins until it breaks. */
 function beam(s: Stage, from: Vector3, to: Vector3, color: string, width: number, life: number) {
@@ -412,6 +447,7 @@ function beam(s: Stage, from: Vector3, to: Vector3, color: string, width: number
   const g = new CylinderGeometry(1, 1, L, 18, 1, true).translate(0, L / 2, 0);
   const a = ray(color);
   const o = new Group().add(new Mesh(g, a));
+  s.shed(from.clone().lerp(to, 0.4), color, 1.3 + width * 2, 7, life);
   o.position.copy(from);
   o.quaternion.setFromUnitVectors(UP, to.clone().sub(from).normalize());
   s.spawn(o, life, (k, dt) => {
@@ -567,7 +603,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
   // Energy comes to the hands before it goes out.
   s.gather(me, color, big ? 46 : 24, big ? 1.5 : 1);
   aura(s, c.team[0], color, big ? 1.35 : 1, big ? 1.3 : 0.7);
-  swirl(s, me, color, big ? 1.5 : 1.05, { n: big ? 4 : 2, life: 0.45 });
+  if (big) swirl(s, me, color, 1.5, { n: 3, life: 0.45 });
   if (big) s.punch(foe, color, { dark: 1.35, lines: 0.5 });
   const land = shape(s, c);
   return (i) => {
@@ -584,7 +620,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
     );
     if (!last) return;
     // The last blow of an ultimate takes the colour of the world for a moment.
-    swirl(s, foe, color, (big ? 1.9 : 1.4) * w, { n: big ? 6 : 3, life: big ? 0.75 : 0.5 });
+    swirl(s, foe, color, (big ? 1.9 : 1.4) * w, { n: big ? 4 : 1, life: big ? 0.75 : 0.45 });
     s.punch(
       foe,
       color,
@@ -593,10 +629,10 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
     if (big) {
       geyser(s, base, color, 1.2 * w, 9, 0.8);
       s.shockwave(base, color, 2.4 * w);
-      s.puff(foe, color, 1.5 * w, 0.7, 1);
-      s.dust(base, color, 1.05 * w, 7);
+      s.puff(foe, color, 1.2 * w, 0.8, 0.8);
+      s.dust(base, '#a89880', 1.05 * w, 7);
       s.burst(foe, color, 40, 2.6);
-      debris(s, foe, color, 16, 1.7, 0.1, true);
+      debris(s, V(base.x, base.y + 0.3, base.z), '#8a8078', 16, 1.7, 0.1);
     }
     if (styleOf(color) === 'rayo')
       for (let n = 0; n < 4; n++)
@@ -618,15 +654,15 @@ function shape(s: Stage, c: Cast): (i: number) => void {
   switch (kind) {
     case 'quake':
       return () => {
-        decal(s, base, cracks(), color, 4.4 * w, 1.5);
-        fangs(s, base, color, 9, 1.15 * w, 1.05, false);
+        decal(s, base, cracks(), color, 4.4 * w, 1.1);
+        splash(s, base, color, 3.6 * w, 2);
+        fangs(s, base, color, 9, 1.15 * w, 1.6, false);
         s.dust(base, '#b9a58f', 1.9 * w, 9);
-        s.puff(V(base.x, low + 0.7, base.z), color, 1.3 * w, 0.6);
-        debris(s, V(base.x, low + 0.4, base.z), '#8d8298', 16, 1.25, 0.13);
-        debris(s, V(base.x, low + 0.4, base.z), color, 10, 1.4, 0.06, true);
+        s.puff(V(base.x, low + 0.7, base.z), '#a08f7c', 1.2 * w, 1.2);
+        debris(s, V(base.x, low + 0.4, base.z), '#857a70', 22, 1.35, 0.12);
+        s.burst(V(base.x, low + 0.4, base.z), color, 24, 1.5);
         s.shockwave(base, color, 1.7 * w);
         geyser(s, base, color, 1.15 * w, 4.2, 0.55);
-        s.slash(foe, color, 1.9 * w, 1.6);
         s.shake = Math.max(s.shake, big ? 1.3 : 0.9);
       };
     case 'blades':
@@ -649,7 +685,6 @@ function shape(s: Stage, c: Cast): (i: number) => void {
           s.burst(foe, color, 20, 1.8);
           claws(s, foe, color, 1.9 * w, 0.8 - i * 0.8);
           s.puff(foe, color, 1.05 * w, 0.55);
-          halo(s, foe, s.camera.position, color, 1.6 * w);
         }, 130);
         s.shake = Math.max(s.shake, 0.5);
       };
@@ -680,7 +715,6 @@ function shape(s: Stage, c: Cast): (i: number) => void {
           done = true;
           s.slash(foe, color, 1.7 * w);
           s.burst(foe, color, 22, 1.7);
-          halo(s, foe, s.camera.position, color, 1.7 * w);
           s.shockwave(base, color, 1.1 * w);
           s.dust(base, color, 1.1 * w, 6);
           s.shake = Math.max(s.shake, 0.5);
@@ -695,11 +729,12 @@ function shape(s: Stage, c: Cast): (i: number) => void {
       });
       halo(s, me, foe, color, 0.9);
       return () => {
-        fangs(s, base, color, 11, 1.3 * w, 1.25, true);
-        decal(s, base, cracks(), '#c9f3ff', 3.6 * w, 1.3);
-        debris(s, foe, '#bfeeff', 18, 1.1, 0.08, true);
-        s.puff(foe, '#bfeeff', 1.25 * w, 0.65);
-        s.dust(base, '#d3f0ff', 1.3 * w, 7);
+        fangs(s, base, color, 11, 1.3 * w, 1.7, true);
+        splash(s, base, color, 4 * w, 2.2);
+        debris(s, foe, '#bfeeff', 18, 1.1, 0.05, true);
+        s.puff(foe, '#d9ecf5', 1.05 * w, 1);
+        s.dust(base, '#dcebf2', 1.3 * w, 7);
+        s.shed(foe, color, 1.8, 7, 0.8);
         s.burst(foe, '#a9e6ff', 24, 1.5);
         s.shockwave(base, color, 1.4 * w);
         s.shake = Math.max(s.shake, 0.5);
@@ -711,9 +746,10 @@ function shape(s: Stage, c: Cast): (i: number) => void {
         const r = (one ? 0.75 : 0.36) * w;
         hurl(s, at.clone().add(V(-2.4 + rand(1), 6, 0.6)), at, color, r, one ? 0.24 : 0.17, () => {
           blast(s, at, color, r * 1.55);
-          debris(s, at, color, one ? 22 : 7, one ? 1.4 : 0.9, 0.09, true);
+          debris(s, at, '#4a403c', one ? 20 : 5, one ? 1.5 : 0.9, one ? 0.12 : 0.07);
+          splash(s, at, color, r * 5, one ? 2.2 : 1.2);
           s.shockwave(at, color, r * 2.6);
-          flames(s, at, color, r * 2.1, one ? 1.1 : 0.6, one ? 5 : 2);
+          flames(s, at, color, r * 2.1, one ? 1.5 : 0.8, one ? 5 : 2);
           s.impact(at, color, r * 3.4);
           if (one) {
             decal(s, base, cracks(), color, 4.4 * w, 1.6);
@@ -778,8 +814,7 @@ function shape(s: Stage, c: Cast): (i: number) => void {
           halo(s, me.clone().lerp(foe, k), foe.clone().add(dir), color, (0.5 + i * 0.4) * w, 0.45),
         );
         s.burst(foe, color, 34, 2.2);
-        debris(s, foe, color, 14, 1.2, 0.07, true);
-        s.puff(foe, color, 1.3 * w, 0.6);
+        s.puff(foe, color, 1.1 * w, 0.8);
         s.shake = Math.max(s.shake, big ? 1.3 : 0.7);
       };
     case 'wind':
@@ -832,6 +867,7 @@ export function warmUp(s: Stage) {
     motes(s, at, c, 1);
     fangs(s, at, c, 1, 1, 1, true);
     debris(s, at, c, 1);
+    debris(s, at, c, 1, 1, 1, true);
     decal(s, at, cracks(), c, 1, 1);
     splash(s, at, c, 1);
     swirl(s, at, c, 1, { n: 1 });

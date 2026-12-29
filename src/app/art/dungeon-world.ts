@@ -24,6 +24,7 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
+import { lampLit } from './nature';
 import { Layout, tileAt } from '../core/dungeon';
 import { Rng } from '../core/rng';
 import { facet, loft, Paint, Rig, Skin, spike, V3 } from './kit';
@@ -209,7 +210,7 @@ class Soup {
     g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
     return new Mesh(
       g,
-      new MeshBasicMaterial({ map: map ?? null, vertexColors: true, side: DoubleSide }),
+      lampLit(new MeshBasicMaterial({ map: map ?? null, vertexColors: true, side: DoubleSide })),
     );
   }
 }

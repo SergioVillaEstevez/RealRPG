@@ -9,6 +9,7 @@ import {
   Vector2,
   Vector3,
   Vector4,
+  Material,
 } from 'three';
 import { Rng } from '../core/rng';
 import { SHADE, SHADE_GLSL } from './shade';
@@ -75,8 +76,8 @@ export const NATURE = {
   ...SHADE,
   nMap: { value: null as DataTexture | null },
   /** Where each lamp is, and how far it reaches; none when it is zero. */
-  nAt: { value: Array.from({ length: LAMPS }, () => new Vector4()) },
-  nGlow: { value: Array.from({ length: LAMPS }, () => new Color(0, 0, 0)) },
+  nAt: { value: Array.from({ length: LAMPS + 2 }, () => new Vector4()) },
+  nGlow: { value: Array.from({ length: LAMPS + 2 }, () => new Color(0, 0, 0)) },
   /** Relief of the materials, for those who can draw it. */
   nFine: { value: 1 },
 };
@@ -85,17 +86,20 @@ export function sow() {
   NATURE.nMap.value ??= grit();
   return NATURE;
 }
+/** Two more, for blows: they are born and die with them. The rest know nothing of these. */
+export const FLARES = 2;
+const ALL = LAMPS + FLARES;
 export function lamp(i: number, at: Vector3, color: string | Color, reach: number, k = 1) {
   NATURE.nAt.value[i].set(at.x, at.y, at.z, reach);
   NATURE.nGlow.value[i].set(color).multiplyScalar(k);
 }
 export function lampsOut() {
-  NATURE.nAt.value.forEach((v) => v.set(0, 0, 0, 0));
+  NATURE.nAt.value.slice(0, LAMPS).forEach((v) => v.set(0, 0, 0, 0));
 }
 /** What all that stands outdoors shares: sun, sky, lamps, relief and air. */
 export const NATURE_GLSL = /* glsl */ `
 ${SHADE_GLSL}
-uniform sampler2D nMap; uniform vec4 nAt[${LAMPS}]; uniform vec3 nGlow[${LAMPS}]; uniform float nFine;
+uniform sampler2D nMap; uniform vec4 nAt[${ALL}]; uniform vec3 nGlow[${ALL}]; uniform float nFine;
 // The sun, warm, and the light of the whole sky, cold, that fills the shadows.
 vec3 daylight(vec3 n, vec3 sun, float sh){
   float lit=smoothstep(-.1,.62,dot(n,sun))*(1.-sh);
@@ -104,7 +108,7 @@ vec3 daylight(vec3 n, vec3 sun, float sh){
 }
 vec3 lamps(vec3 w, vec3 n){
   vec3 o=vec3(0.);
-  for(int i=0;i<${LAMPS};i++){
+  for(int i=0;i<${ALL};i++){
     if(nAt[i].w<=0.) continue;
     vec3 d=nAt[i].xyz-w; float l=length(d), a=max(0.,1.-l/nAt[i].w);
     o+=nGlow[i]*a*a*(.3+.7*max(0.,dot(n,d/max(l,.01))));
@@ -117,6 +121,31 @@ vec3 airy(vec3 o, vec3 w, vec3 fog, float k){
   float near=max(0.,dot(e/max(l,.01),sSun)); near*=near; near*=near;
   return mix(o,fog*mix(vec3(1.),vec3(1.16,1.04,.9),near),1.-exp(-f*f));
 }`;
+/** Makes a plain material take the light of the lamps too. */
+export function lampLit<T extends Material>(m: T): T {
+  m.onBeforeCompile = (o) => {
+    Object.assign(o.uniforms, sow());
+    o.vertexShader = o.vertexShader
+      .replace('void main() {', 'varying vec3 vLit;\nvoid main() {')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+  vec4 lw = vec4(transformed, 1.);
+  #ifdef USE_INSTANCING
+    lw = instanceMatrix * lw;
+  #endif
+  vLit = (modelMatrix * lw).xyz;`,
+      );
+    o.fragmentShader = (NATURE_GLSL + 'varying vec3 vLit;\n' + o.fragmentShader).replace(
+      '#include <opaque_fragment>',
+      `vec3 ln = normalize(cross(dFdx(vLit), dFdy(vLit)));
+  if(dot(ln, cameraPosition - vLit) < 0.) ln = -ln;
+  outgoingLight += (diffuseColor.rgb * .8 + .05) * lamps(vLit, ln);
+  #include <opaque_fragment>`,
+    );
+  };
+  return m;
+}
 /** Relief from a height that is only known point by point. Only for fragment shaders. */
 export const DENT_GLSL = /* glsl */ `
 vec3 dent(vec3 n, vec3 w, float h, float k){
@@ -335,7 +364,7 @@ void main(){
     float pool=smoothstep(.42,.62,big.r)*wet; vec3 v=normalize(cameraPosition-w), r=reflect(-v,normalize(mix(n,vec3(0.,1.,0.),pool*.85)));
     float f=.05+.95*pow(1.-max(0.,dot(v,vec3(0.,1.,0.))),4.);
     vec3 shine=fog*.8;
-    for(int i=0;i<${LAMPS};i++){ if(nAt[i].w<=0.) continue; vec3 d=normalize(nAt[i].xyz-w); float s=max(0.,dot(normalize(vec3(d.x,d.y*.55,d.z)),normalize(vec3(r.x,r.y*.55,r.z)))); shine+=nGlow[i]*pow(s,34.)*1.6; }
+    for(int i=0;i<${ALL};i++){ if(nAt[i].w<=0.) continue; vec3 d=normalize(nAt[i].xyz-w); float s=max(0.,dot(normalize(vec3(d.x,d.y*.55,d.z)),normalize(vec3(r.x,r.y*.55,r.z)))); shine+=nGlow[i]*pow(s,34.)*1.6; }
     o=mix(o*mix(1.,.6,wet),shine,f*mix(.25,.85,pool)*wet);
   }
   gl_FragColor=vec4(airy(min(o,vec3(.86)),w,fog,k),1.);
@@ -473,7 +502,7 @@ void main(){
   vec3 o=mix(body*(daylight(vec3(0.,1.,0.),sSun,sh)*tone+lamps(w,n)),mirror,min(1.,f*1.1));
   float s=max(0.,dot(r,sSun));
   o+=vec3(1.,.9,.7)*tone*(pow(s,380.)*2.6+pow(s,40.)*.16)*(1.-sh);
-  for(int i=0;i<${LAMPS};i++){
+  for(int i=0;i<${ALL};i++){
     if(nAt[i].w<=0.) continue;
     // Lights draw a long trail on the water.
     vec3 g=nAt[i].xyz-w; float l=length(g); g/=max(l,.01);
