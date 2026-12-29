@@ -190,7 +190,7 @@ void main(){ ${TONES} float f=abs(dot(n,v));
   float w=noise(vec3(sin(p.x*6.283)*2.,cos(p.x*6.283)*2.+t*2.,p.y*7.-t*14.)), th=pow(max(0.,1.-abs(w*2.-1.)),4.);
   float e=f*(.6+w*.6), a=min(1.,o)*(1.-smoothstep(.5,1.,p.y));
   float haze=smoothstep(.05,.7,e), core=smoothstep(.72,1.08,e);
-  gl_FragColor=vec4((neon*haze*(.28+th*.55)+pale*th*core*.6+white*core*.7)*a,min(1.,haze*.35+core)*.5*a); }`,
+  gl_FragColor=vec4((neon*haze*(.28+th*.55)+pale*th*core*.6+white*core*.7*calm)*calm*a,min(1.,haze*.35+core)*mix(.85,.5,calm)*a); }`,
   });
 }
 let cracked: Texture | undefined;

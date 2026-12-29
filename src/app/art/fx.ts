@@ -35,7 +35,9 @@ const FLAT = `varying vec2 p; void main(){ p=uv; gl_Position=projectionMatrix*mo
  */
 export const TONES = `float top=max(c.r,max(c.g,c.b)); vec3 neon=c/max(top,.001); neon=max(mix(vec3(dot(neon,vec3(.333))),neon,1.25),0.);
   neon=mix(c,neon,smoothstep(.5,.8,top));
-  vec3 deep=neon*neon*.42, pale=mix(neon,vec3(1.),.45), white=mix(neon,vec3(1.),.78)*mix(.8,1.3,smoothstep(.5,.8,top));`;
+  vec3 deep=neon*neon*.42, pale=mix(neon,vec3(1.),.45), white=mix(neon,vec3(1.),.78)*mix(.8,1.3,smoothstep(.5,.8,top));
+  // Yellow and pale green shine so much by themselves that they would burn the picture.
+  float calm=mix(1.,.5,smoothstep(.45,.9,dot(neon,vec3(.25,.6,.15))));`;
 /** Threads that wave as silk does, and a bell for everything that glows around a line. */
 const FLOW = `float ridge(vec2 q){ return max(0.,1.-abs(n2(q)*2.-1.)); }
 float silk(vec2 q){ q.x+=(n2(q*vec2(.35,1.3))-.5)*1.7; return pow(ridge(q),3.)*.62+pow(ridge(q*vec2(2.3,1.2)+4.),5.)*.38; }
@@ -189,7 +191,7 @@ void main(){
   vec3 o=mix(deep,neon,smoothstep(.3,.75,f)); o=mix(o,pale,thread*.55);
   vec3 sum=o*a*(.28+thread*.8+hot*.2)+neon*heat*a*.75+white*pow(heat,3.)*a*.6;
   float cover=a*(.3+.4*thread+heat*.7); if(cover<.004) discard;
-  gl_FragColor=vec4(sum,min(1.,cover)*(.4+hot*.2));
+  gl_FragColor=vec4(sum*mix(1.,calm,.7),min(1.,cover)*(.4+hot*.2));
 }`,
     // Never in front of the eyes.
     `varying vec2 p; void main(){ p=uv; vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m;
@@ -232,7 +234,7 @@ void main(){
     sum+=(i==0?white*1.6:pale*1.1)*l+neon*g*.5; cover+=l+g*.25;
   }
   cover=min(1.,cover)*go; if(cover<.003) discard;
-  gl_FragColor=vec4(sum*go,cover*.4);
+  gl_FragColor=vec4(sum*go*mix(1.,calm,.5),cover*.4);
 }`,
   );
 }
@@ -253,9 +255,9 @@ void main(){
   // Its sides are thicker to the eye, and in front it is almost clear: someone is inside.
   float side=.35+.65*pow(max(0.,1.-f),1.4); if(gl_FrontFacing) side*=.55;
   float v=up*side*go;
-  vec3 sum=(mix(deep,neon,mist)*(.18+mist*.5)+pale*th*1.05+white*fine*1.5+neon*low*.8)*v;
+  vec3 sum=(mix(deep,neon,mist)*(.18+mist*.5)+pale*th*1.05+white*fine*1.5+neon*low*.8)*v*calm;
   float cover=min(1.,mist*.4+th*.6+fine+low*.4)*v; if(cover<.004) discard;
-  gl_FragColor=vec4(sum,cover*.42);
+  gl_FragColor=vec4(sum,cover*mix(.8,.42,calm));
 }`,
     SIDES,
   );
@@ -282,7 +284,7 @@ void main(){
     vec2 m=vec2((h2(vec2(f,seed+5.))-.5)*1.25+sin(l*6.+f)*.07,.12+l*.86); bits+=bell(length((q-m)*vec2(1.,.45)),.013*(1.3-l))*(1.-l); }
   vec3 sum=(mix(neon,deep,q.y)*in1*(.16+th*.8)+pale*rim*th*.75*(1.-q.y*.6)+white*bits*1.7)*edge;
   float cover=min(1.,in1*(.16+th*.45)+rim*th*.45+bits)*edge*min(1.,go*2.); if(cover<.004) discard;
-  gl_FragColor=vec4(sum*min(1.,go*2.),cover*.42);
+  gl_FragColor=vec4(sum*mix(1.,calm,.8)*min(1.,go*2.),cover*.42);
 }`,
   );
 }

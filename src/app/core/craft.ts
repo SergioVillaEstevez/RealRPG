@@ -158,8 +158,8 @@ export const RECIPES: Recipe[] = [
   {
     id: 'hoguera',
     shop: 'campo',
-    name: 'Hoguera',
-    text: 'Descansas junto al fuego y recuperas toda la vida.',
+    name: 'Descanso rápido',
+    text: 'Un fuego pequeño que se apaga: recuperas toda la vida.',
     icon: 'flame',
     needs: { madera: 4, piedra: 2 },
   },
