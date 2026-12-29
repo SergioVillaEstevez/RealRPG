@@ -483,6 +483,21 @@ void main() {
     #include <colorspace_fragment>
     return;
   }
+  float etch = 0., scar = 0.;
+  #ifdef PLATED
+  if (vFx.y > .5 && vM.x <= 0.) {
+    // Uneven, with a pattern bitten into it, and the marks of every fight.
+    float close = 1. - smoothstep(3., 10., length(cameraPosition - vW));
+    vec2 q = abs(vN.y) > .7 ? vP.xz : vec2(abs(vN.x) > abs(vN.z) ? vP.z : vP.x, vP.y);
+    vec4 fine = texture2D(nMap, q * 4.3), wide = texture2D(nMap, vec2(abs(q.x), q.y) * 1.15);
+    float line = abs(fract(wide.r * 7.) - .5), w = fwidth(wide.r * 7.);
+    etch = (1. - smoothstep(.05, .05 + w * 1.5, line)) * smoothstep(.5, .15, w) * step(.42, wide.g) * close;
+    vec2 k = vec2(q.x * .8 + q.y * .6, q.y * .8 - q.x * .6);
+    scar = smoothstep(.72, .9, texture2D(nMap, k * vec2(1.9, 31.)).b) * step(.55, fine.r) * close;
+// Soft tones and not relief: light with hard edges would break into squares.
+    base *= .84 + .2 * fine.r + .12 * wide.g;
+  }
+  #endif
   vec3 key = normalize(uKey);
   float d = dot(n, key);
   // Under a tree or a roof; the figure itself does not count, or faces would be all stains.
@@ -504,6 +519,8 @@ void main() {
   // Metal is greyer than cloth.
   base = mix(vec3(dot(base, vec3(.3, .55, .15))), base, mix(mix(1., .68, metal), 1., vFx.x));
   #endif
+  base *= 1. - etch * .55;
+  base += scar * (base * .5 + .02);
   vec3 c = base * mix(dark, vec3(1.), lit);
   // Coloured seam where light turns into shadow.
   float edge = smoothstep(.09, .0, abs(d + .02));

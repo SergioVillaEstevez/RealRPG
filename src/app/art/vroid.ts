@@ -19,10 +19,11 @@ import {
   Vector4,
 } from 'three';
 import type { Item, Kit, Look, Slot } from '../core/models';
+import { buildOf, FLESH_GLSL, sculpt } from './flesh';
 import { paletteOf } from './gear';
 import { mix } from './ink';
 import { GRAIN, Rig } from './kit';
-import { NATURE_GLSL } from './nature';
+import { DENT_GLSL, NATURE_GLSL } from './nature';
 import { armourFor, isFull, Mould, originOf, SEATS } from './plate';
 
 /**
@@ -179,6 +180,7 @@ async function fetchPiece(name: string): Promise<Piece> {
     }
   g.setIndex(new BufferAttribute(new Uint16Array(raw, at('index'), info.spec['index'][1]), 1));
   info.runs.forEach(([a, c], i) => c && g.addGroup(a, c, i));
+  if (name.startsWith('cuerpo')) sculpt(g, info.bones, buildOf(name));
   const cut = (k: string) => raw.slice(at(k), at(k) + info.spec[k][1]);
   const [map, mask] = await Promise.all([painting(cut('map'), true), painting(cut('mask'), false)]);
   const piece = { info, geometry: g, map, mask };
@@ -210,6 +212,14 @@ export const isHere = (look: Look) => !!look.kit && needs(look).every((n) => her
 /* ---------- paint ---------- */
 const VERT = /* glsl */ `
 attribute float what;
+#ifdef BODY
+attribute vec4 brawn;
+attribute vec2 breath;
+uniform vec4 uFlex, uFrame, uReach;
+uniform float uBreath;
+varying float vFold, vSuit;
+varying vec3 vO;
+#endif
 uniform sampler2D uMask;
 uniform float uOutline, uFace, uBlink, uFierce;
 uniform vec2 uBrim;
@@ -231,6 +241,17 @@ void main() {
   #ifndef LOCKS
     // The painted roots stay well under whatever hair is worn.
     if (abs(what - 1.) < .1) p -= normal * .007 * texture2D(uMask, uv).r;
+  #endif
+  #ifdef BODY
+    vO = normal;
+    vSuit = breath.y;
+    // What works swells, and the chest takes air.
+    p += normal * (dot(brawn, uFlex) * .009 + breath.x * uBreath);
+    // The cloth gathers where a limb bends.
+    float x = abs(p.x);
+    vFold = p.y > uFrame.x && x > uReach.x
+      ? (p.x > 0. ? uFlex.x : uFlex.y) * exp(-pow((x - uReach.y) / .062, 2.))
+      : (p.x > 0. ? uFlex.z : uFlex.w) * exp(-pow((p.y - uFrame.z) / .085, 2.));
   #endif
   #ifdef LOCKS
     // Long hair falls over the cape.
@@ -254,6 +275,7 @@ void main() {
 }`;
 const FRAG = /* glsl */ `
 ${NATURE_GLSL}
+${DENT_GLSL}
 uniform sampler2D uMap, uMask;
 uniform vec3 uKey, uRimA, uRimB, uFlashColor, uFog, uHue, uTone;
 uniform vec3 uHair, uTip, uSkin, uFlesh, uIris;
@@ -266,6 +288,11 @@ varying vec3 vN, vW;
 centroid varying vec2 vM;
 varying float vWhat, vHid;
 varying vec3 vP;
+#ifdef BODY
+varying float vFold, vSuit;
+varying vec3 vO;
+${FLESH_GLSL}
+#endif
 ${GRAIN}
 float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 // Things are eaten in grains; a shadow, in long tongues that go up.
@@ -316,6 +343,52 @@ void main() {
   }
   vec3 v = normalize(cameraPosition - vW), n = normalize(vN);
   if (dot(n, v) < 0. && !eye) n = -n;
+  vec3 whole = n;
+  float groove = 1., gloss = 0.;
+  #ifdef BODY
+  if (!skin && !hair) {
+    float near = 1. - smoothstep(3.5, 11., length(cameraPosition - vW));
+    vec3 o = normalize(vO);
+    vec2 q = flat2(vP, o);
+    float relief = 0.;
+    if (uCloth.a > 1.5) {
+      // A suit made to fight: leather over the muscles, ribbed where the body bends.
+      float body = muscle(vP, o) * vSuit, rib = smoothstep(.52, .3, body) * vSuit;
+      vec2 w = weave(q, 210.), c = q * vec2(62., 118.);
+      float ribs = abs(fract(c.y + c.x * .5) - .5) * 2.;
+      float fine = 1. - smoothstep(.25, .7, fwidth(c.y));
+      float pore = texture2D(nMap, q * 9.).g;
+      relief = body * uReach.w * 1.5 + rib * ribs * .22 * fine + (1. - rib) * pore * .16;
+      base *= mix(1. + .5 * body * uReach.w, .62 + .3 * ribs * fine, rib * .8);
+      base *= 1. + (w.x - .5) * .24 * w.y * rib;
+      base *= .84 + .32 * texture2D(nMap, q * 3.1).r;
+      // Seams with their stitches, along the edge of each panel.
+      float seam = 1. - smoothstep(.0, max(fwidth(body) * 1.4, .02), abs(body - .4));
+      base = mix(base, base * .3, seam * .8);
+      float next = 1. - smoothstep(.0, max(fwidth(body) * 1.2, .018), abs(body - .47));
+      base += next * step(.45, fract((q.x + q.y) * 74.)) * uCloth.rgb * .7 * near;
+      gloss = (1. - rib) * .85 * (.3 + .7 * vSuit) + .1;
+      base *= 1.45;
+    } else {
+      // Cloth: its own threads, and the painted folds as real ones.
+      float ink = dot(tex.rgb, vec3(.33)), bright = smoothstep(.04, .4, ink);
+      vec2 w = weave(q, 250.);
+      float worn = texture2D(nMap, q * 2.7).r, fuzz = texture2D(nMap, q * 13.).g;
+      relief = ink * .3 + w.x * .05 * w.y + fuzz * .1;
+      base *= 1. + ((w.x - .5) * .22 * w.y + (fuzz - .5) * .16) * near;
+      base *= .88 + .24 * worn;
+      base += (1. - bright) * vec3(.010, .011, .016) * (w.x * w.y + worn);
+      gloss = .16;
+    }
+    // Wrinkles of the elbows and the knees, only while they are bent.
+    float way = onArm(vP) ? abs(vP.x) : vP.y;
+    float lines = sin(way * 230. + sin(q.y * 60. + q.x * 45.) * 1.3);
+    relief += lines * vFold * .55;
+    base *= 1. - vFold * .28 * smoothstep(.1, -.8, lines);
+    n = dent(n, vW, relief, .006 * near);
+    groove = near;
+  }
+  #endif
   vec3 key = normalize(uKey);
   float d = dot(n, key), under = uShade > 0. ? shade(vW, uShade) : 0.;
   // The paintings bring their own folds: what is added is one clean shadow with a coloured edge.
@@ -326,7 +399,8 @@ void main() {
   float edge = smoothstep(.1, 0., abs(d + .04));
   if (!eye) c += base * edge * (skin ? vec3(.12, -.01, -.02) : vec3(.04, 0., .03));
   if (!skin && !eye) c *= mix(.84, 1., smoothstep(-.8, -.4, d));
-  float f = 1. - max(dot(n, v), 0.);
+  // The edges are those of the figure, not those of each thread.
+  float f = 1. - max(dot(whole, v), 0.);
   if (hair) {
     // A ring of light that goes round the head as one looks.
     float band = dot(normalize(vec3(n.x * .3, n.y, n.z)), normalize(v + key));
@@ -334,10 +408,14 @@ void main() {
   } else if (!skin && !eye) {
     // Sheen of the cloth where the light only brushes it.
     c += base * .22 * pow(f, 2.) * lit;
+    // Leather shines in soft patches that slide over the muscles.
+    float shine = pow(max(dot(n, normalize(v + key)), 0.), 22.);
+    float sky = smoothstep(.15, .9, reflect(-v, n).y);
+    c += gloss * groove * (shine * lit * (base * 1.6 + .045) + sky * (base * .5 + vec3(.008, .010, .016)));
   }
   if (!eye) {
-    float rim = smoothstep(.62, .74, f + .06 * (1. - lit)) * smoothstep(.1, .45, abs(n.x));
-    vec3 rc = mix(uRimA, uRimB, smoothstep(-.3, .3, n.x));
+    float rim = smoothstep(.62, .74, f + .06 * (1. - lit)) * smoothstep(.1, .45, abs(whole.x));
+    vec3 rc = mix(uRimA, uRimB, smoothstep(-.3, .3, whole.x));
     c += rim * (skin ? base * .18 + rc * .06 : base * .4 + rc * .16) * .8;
   }
   c *= mix(vec3(1.), vec3(.56, .6, .76), under);
@@ -385,7 +463,9 @@ DROP.R.setFromAxisAngle(Z, Math.PI / 2);
 const PALM = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2).invert();
 /** What each copy keeps for itself, as in `Rig.twin`. */
 const OWN = new Set(
-  'uTime uWind uFlash uDissolve uBlink uGhost uHue uRimA uFierce uOutline uOver'.split(' '),
+  'uTime uWind uFlash uDissolve uBlink uGhost uHue uRimA uFierce uOutline uOver uFlex uBreath'.split(
+    ' ',
+  ),
 );
 const NONE = new Quaternion();
 /** From the wrist to what is held. */
@@ -403,6 +483,12 @@ export class Puppet {
   /** Plates between two bones: they turn only a part of what the second does. */
   private readonly loose: [Bone, Bone, number][] = [];
   private readonly mood = { value: 0 };
+  /** How bent elbows and knees are, left and right, and the air in the chest. */
+  private readonly flex = { value: new Vector4() };
+  private readonly air = { value: 0 };
+  /** How tired it is, and where it goes in its breath. */
+  private toil = 0;
+  private lung = 0;
   /** Which hands hold something. */
   private readonly full = { L: false, R: false };
   /** From the size of the model to the one of the game. */
@@ -518,12 +604,25 @@ export class Puppet {
       uBrim: { value: brim },
       uWrap: { value: wrap },
       uLocks: { value: p.info.flesh ? 0 : 1 },
+      uFlex: this.flex,
+      uBreath: this.air,
+      uFrame: {
+        value: new Vector4(
+          ...['hips', 'neck', 'leftLowerLeg', 'leftFoot'].map((n) => this.rest[n].y),
+        ),
+      },
+      uReach: {
+        value: new Vector4(
+          ...['leftUpperArm', 'leftLowerArm', 'leftHand'].map((n) => this.rest[n].x),
+          look.body === 'b' ? 0.45 : 1,
+        ),
+      },
     };
     const make = (o: { over?: boolean; line?: number }) => {
       const m = new ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
-        defines: face ? { FACE: '' } : p.info.flesh ? {} : { LOCKS: '' },
+        defines: face ? { FACE: '' } : p.info.flesh ? { BODY: '' } : { LOCKS: '' },
         side: o.line ? BackSide : DoubleSide,
         transparent: !!o.over,
         depthWrite: !o.over,
@@ -714,6 +813,18 @@ export class Puppet {
     const chest = q2.copy(hip).multiply(b['torso'].quaternion);
     const head = q3.copy(chest).multiply(b['head'].quaternion);
     this.mood.value += ((fierce ? 0.85 : 0) - this.mood.value) * Math.min(1, dt * 9);
+
+    // Muscles take a moment to tighten, and longer to let go.
+    const bent = (n: string, most: number) =>
+      Math.min(1, Math.max(0, Math.abs(b[n].rotation.x) - 0.25) / most);
+    const goal = [bent('foreL', 1.5), bent('foreR', 1.5), bent('shinL', 1.3), bent('shinR', 1.3)];
+    const flex = this.flex.value.toArray();
+    this.flex.value.fromArray(
+      goal.map((g, i) => flex[i] + (g - flex[i]) * Math.min(1, dt * (g > flex[i] ? 16 : 7))),
+    );
+    this.toil += ((fierce ? 1 : 0) - this.toil) * Math.min(1, dt * (fierce ? 1.2 : 0.16));
+    this.lung += dt * (1.7 + 2.6 * this.toil);
+    this.air.value = Math.sin(this.lung) * (0.0035 + 0.0035 * this.toil);
 
     const root = this.bones['hips'];
     this.set('hips', null, hip);
