@@ -24,13 +24,14 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
+import { CAVE_THEMES, grow, pools, shafts, vein } from './cavern';
 import { lampLit } from './nature';
 import { Layout, tileAt } from '../core/dungeon';
 import { Rng } from '../core/rng';
 import { facet, loft, Paint, Rig, Skin, spike, V3 } from './kit';
 import { dot, paint, sigil, Stage } from './stage';
 
-interface Theme {
+export interface Theme {
   /** Light of torches or crystals, and of everything magical in the place. */
   lamp: string;
   floor: string;
@@ -40,7 +41,10 @@ interface Theme {
   /** Rough rock, or walls laid by someone. */
   rough: boolean;
   torch: boolean;
-  clutter: 'huesos' | 'hielo' | 'barriles' | 'tumbas' | 'lava' | 'esquirlas';
+  clutter: 'huesos' | 'hielo' | 'barriles' | 'tumbas' | 'lava' | 'esquirlas' | 'gruta';
+  /** What covers the floor of a cave, and the caps of its mushrooms. */
+  moss?: string;
+  cap?: string;
 }
 export const THEMES: Theme[] = [
   {
@@ -233,6 +237,8 @@ export class DungeonWorld {
   private readonly fires: ShaderMaterial;
   private readonly water: Mesh;
   private readonly way: Group;
+  private readonly alive: ShaderMaterial[] = [];
+  private readonly ores: Rig[] = [];
   private time = 0;
 
   constructor(
@@ -241,7 +247,7 @@ export class DungeonWorld {
     rank: number,
     seed: number,
   ) {
-    const t = (this.theme = THEMES[rank]);
+    const t = (this.theme = (map.cave ? CAVE_THEMES : THEMES)[rank]);
     stage.scene.background = new Color(t.dark);
     stage.scene.fog = new FogExp2(t.dark, 0.03);
     this.hang();
@@ -259,6 +265,19 @@ export class DungeonWorld {
     this.circle(map.exit.x, map.exit.z, '#7fc4ff');
     this.way = this.circle(map.portal.x, map.portal.z, '#ffd257');
     this.way.visible = false;
+    if (map.cave) {
+      this.alive.push(pools(stage, map, t, rank === 4), ...shafts(stage, map, t, seed));
+      for (const v of map.veins!) {
+        const rig = this.rig();
+        rig.bone('all', null, [0, 0, 0]);
+        vein((g, p, at, r, s) => rig.add('all', g, p, { p: at, r, s }), t, v.rare, v.seed);
+        rig.bake();
+        rig.root.position.set(v.x, 0, v.z);
+        stage.scene.add(rig.root);
+        this.ores.push(rig);
+      }
+      this.door.rig.root.visible = false;
+    }
     if (map.bare) this.door.rig.root.visible = this.water.visible = false;
   }
 
@@ -275,13 +294,16 @@ export class DungeonWorld {
   setSpring(full: boolean) {
     this.water.visible = full;
   }
+  setVein(i: number, whole: boolean) {
+    this.ores[i].root.visible = whole;
+  }
   setPortal(on: boolean) {
     this.way.visible = on;
   }
 
   update(dt: number) {
     this.time += dt;
-    this.fires.uniforms['t'].value = this.time;
+    for (const m of [this.fires, ...this.alive]) m.uniforms['t'].value = this.time;
     this.portals.forEach((p) => (p.rotation.z += dt * 0.5));
     this.water.scale.setScalar(1 + Math.sin(this.time * 2.2) * 0.03);
     const go = (v: number, goal: number, speed: number) =>
@@ -307,6 +329,24 @@ export class DungeonWorld {
   /* ---------- light ---------- */
   private hang() {
     const l = this.map;
+    if (l.cave) {
+      for (const r of l.rooms) {
+        // Crystals on the walls at the back, wherever these are.
+        for (const s of [-0.5, 0.5]) {
+          const x = Math.round(r.x + s * r.half);
+          let z = r.z;
+          while (tileAt(l, x, z)) z--;
+          if (z < r.z) this.lamps.push({ p: [x, 1.5, z + 0.62], power: 0.95, wall: true });
+        }
+        this.lamps.push({ p: [r.x, 1.8, r.z + 1], power: 0.62, wall: false });
+        this.lamps.push({ p: [r.x, 1.2, r.z + r.half - 1], power: 0.4, wall: false });
+      }
+      // The tunnels keep a little light, enough not to walk blind.
+      for (let z = 3; z < l.depth; z += 5)
+        for (let x = 3; x < l.width; x += 5)
+          if (tileAt(l, x, z) === 2) this.lamps.push({ p: [x, 1.2, z], power: 0.42, wall: false });
+      return;
+    }
     for (const r of l.rooms) {
       const i = r.half - (r.half === 5 ? 2 : 1);
       for (const s of [-1, 1]) {
@@ -325,6 +365,7 @@ export class DungeonWorld {
     this.lamps.push({ p: [l.door.x, 1.6, l.door.z + 1], power: 0.8, wall: false });
   }
   private readonly lit = new Color();
+  private readonly dirt = new Color();
   /** Colour of a surface once the lamps nearby have painted it. */
   private light(base: Color, x: number, y: number, z: number, k = 1): Color {
     const lamp = this.lit.set(this.theme.lamp);
@@ -335,7 +376,7 @@ export class DungeonWorld {
     }
     sum = Math.min(1.25, sum * 1.25);
     // Shadows go to cool violet instead of grey.
-    const [ar, ag, ab] = [0.3, 0.27, 0.42];
+    const [ar, ag, ab] = this.map.cave ? [0.25, 0.27, 0.36] : [0.3, 0.27, 0.42];
     return new Color(
       base.r * k * (ar + sum * (0.35 + lamp.r * 0.85)),
       base.g * k * (ag + sum * (0.35 + lamp.g * 0.85)),
@@ -351,6 +392,11 @@ export class DungeonWorld {
     const ground = new Color(t.floor);
     const stone = new Color(t.wall);
     const trim = new Color(t.trim);
+    const moss = new Color(t.moss ?? t.floor);
+    const patch = (x: number, z: number) => {
+      const v = Math.sin(x * 0.43 + Math.sin(z * 0.31) * 2) * Math.sin(z * 0.37 + x * 0.12);
+      return Math.max(0, Math.min(0.8, v * 1.3 + 0.12));
+    };
     const at = (x: number, z: number) => tileAt(l, x, z);
     const touches = (x: number, z: number, r: number) => {
       for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) if (at(x + i, z + j)) return true;
@@ -362,7 +408,21 @@ export class DungeonWorld {
       for (let k = 1; k <= 3; k++) if (at(x, z - k)) return LOW;
       return at(x - 1, z - 1) || at(x + 1, z - 1) ? LOW : HIGH;
     };
-    const bend = (x: number, y: number, z: number, h: number): V3 => {
+    // Corners of a cave are cut, so that its walls go round instead of in steps.
+    const cut = (x: number, z: number): [number, number] => {
+      if (!l.cave) return [x, z];
+      const four = [-0.5, 0.5].flatMap((i) => [-0.5, 0.5].map((j) => [i, j]));
+      const open = four.filter(([i, j]) => at(x + i, z + j));
+      const odd =
+        open.length === 1
+          ? open[0]
+          : open.length === 3
+            ? four.find(([i, j]) => !at(x + i, z + j))!
+            : [0, 0];
+      return [x + odd[0] * 0.56, z + odd[1] * 0.56];
+    };
+    const bend = (x0: number, y: number, z0: number, h: number): V3 => {
+      const [x, z] = cut(x0, z0);
       if (!t.rough) return [x, y, z];
       const k = y / HIGH;
       return [
@@ -373,7 +433,7 @@ export class DungeonWorld {
     };
     for (let z = 0; z < l.depth; z++)
       for (let x = 0; x < l.width; x++) {
-        if (at(x, z)) {
+        if (at(x, z) || (l.cave && touches(x, z, 1))) {
           for (const i of [-0.5, 0])
             for (const j of [-0.5, 0]) {
               const [a, b] = [x + i, z + j];
@@ -394,11 +454,12 @@ export class DungeonWorld {
                     !at(u + e, v - e) ||
                     !at(u - e, v + e) ||
                     !at(u + e, v + e);
-                  return this.light(ground, u, 0, v, shut ? 0.5 : 1);
+                  const wild = l.cave ? this.dirt.copy(ground).lerp(moss, patch(u, v)) : ground;
+                  return this.light(wild, u, 0, v, shut ? 0.5 : 1);
                 },
               );
             }
-          continue;
+          if (at(x, z)) continue;
         }
         const h = height(x, z);
         if (!h) continue;
@@ -515,6 +576,12 @@ export class DungeonWorld {
           );
     }
 
+    if (l.cave) {
+      grow(l, t, put, lit, rng.int(1, 1e9));
+      rig.bake();
+      this.stage.scene.add(rig.root);
+      return;
+    }
     for (const s of l.solids) {
       if (s.kind === 'pilar') this.pillar(put, lit, glow, s.x, s.z, rng);
       if (s.kind === 'fuente') {

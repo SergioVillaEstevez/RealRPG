@@ -14,7 +14,7 @@ export interface At {
   z: number;
 }
 /** Changes when the places of the world move. */
-export const MAP = 4;
+export const MAP = 5;
 /** Nobody gets further than this from the centre. */
 export const EDGE = 692;
 
@@ -55,6 +55,126 @@ export function regionAt(x: number, z: number): Rank {
     if (d < near) [best, near] = [i, d];
   });
   return best as Rank;
+}
+
+/* ---------- landscapes ---------- */
+/**
+ * Places inside a region with a nature of their own: how the ground rises, what grows and who
+ * lives there. How dangerous it is still depends on the region. Their number goes after those
+ * of the regions, so that both can be looked up in the same tables.
+ */
+export interface Landscape extends At {
+  name: string;
+  text: string;
+  r: number;
+  /** A valley is long: half its length, and the way it runs. */
+  long?: number;
+  way?: number;
+}
+export const LANDSCAPES: Landscape[] = [
+  { name: 'Bosque Hondo', text: 'Las copas no dejan pasar el sol', x: -150, z: -115, r: 98 },
+  {
+    name: 'Valle del Eco',
+    text: 'El río habla y la roca contesta',
+    ...{ x: 172, z: -182, r: 58, long: 98, way: 2.78 },
+  },
+  { name: 'Pinar de la Luna', text: 'Abetos que ya eran viejos', x: -112, z: -418, r: 88 },
+  { name: 'Mar de Dunas', text: 'El desierto borra las huellas', x: 505, z: 135, r: 118 },
+  { name: 'Selva de Jade', text: 'Todo respira a la vez', x: -545, z: -200, r: 92 },
+  { name: 'Volcán Dormido', text: 'Dormido, no muerto', x: 232, z: 372, r: 84 },
+  { name: 'Jardín de Cristal', text: 'Las piedras cantan si nadie habla', x: -205, z: 318, r: 74 },
+];
+export const [WOOD, VALE, PINES, SANDS, JUNGLE, CRATER, GLASS] = [6, 7, 8, 9, 10, 11, 12];
+const ease = (a: number, b: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** Along a valley and across it, with the river in the middle. */
+function along(l: Landscape, x: number, z: number): [number, number] {
+  const [sx, sz] = [Math.sin(l.way!), Math.cos(l.way!)];
+  const s = (x - l.x) * sx + (z - l.z) * sz;
+  return [s, (x - l.x) * sz - (z - l.z) * sx + Math.sin(s / 21) * 10];
+}
+/** How much of a landscape a point is, from 0 to 1, with a ragged border. */
+export function withinLand(n: number, x: number, z: number): number {
+  const l = LANDSCAPES[n];
+  if (Math.abs(x - l.x) > 150 || Math.abs(z - l.z) > 150) return 0;
+  const rag = (smooth(x / 17 + n * 9, z / 17) - 0.5) * 20;
+  if (l.long === undefined) return 1 - ease(l.r * 0.72, l.r, Math.hypot(x - l.x, z - l.z) + rag);
+  const [s, c] = along(l, x, z);
+  return (
+    (1 - ease(l.r * 0.72, l.r, Math.abs(c) + rag * 0.4)) *
+    (1 - ease(l.long * 0.75, l.long, Math.abs(s)))
+  );
+}
+/** The landscape one is in, or else the region. */
+export function landAt(x: number, z: number): number {
+  for (let n = 0; n < LANDSCAPES.length; n++) if (withinLand(n, x, z) > 0.4) return 6 + n;
+  return regionAt(x, z);
+}
+/** Region that each landscape belongs to. */
+export const rankOf = (land: number) => (land < 6 ? land : [0, 0, 1, 2, 3, 4, 5][land - 6]) as Rank;
+export const landName = (n: number) => (n < 6 ? REGIONS[n] : LANDSCAPES[n - 6]);
+/** Height of the ground in a landscape, given the one it would have. */
+function mould(x: number, z: number, h: number, gap: number): number {
+  for (let n = 0; n < LANDSCAPES.length; n++) {
+    let k = withinLand(n, x, z);
+    if (!k) continue;
+    // Roads, towns and lords keep the ground they had.
+    k *= ease(5, 26, gap);
+    for (const t of TOWNS) k *= ease(4, 30, Math.hypot(x - t.x, z - t.z) - t.r);
+    const l = LANDSCAPES[n];
+    const d = Math.hypot(x - l.x, z - l.z);
+    let to = h;
+    switch (n + 6) {
+      case WOOD:
+        to = Math.max(0.2, h * 0.7) + smooth(x / 9, z / 9 + 80) * 1.1;
+        break;
+      case VALE: {
+        const [s, c] = along(l, x, z);
+        const off = Math.abs(c);
+        // Walls in two steps, with a ledge to walk on halfway up.
+        const wall = ease(17, 27, off) * 8 + ease(32, 41, off) * 9;
+        const crag = (smooth(x / 6, z / 6 + 20) - 0.5) * 2.4 * ease(17, 22, off);
+        const ford = Math.abs(((s + 400) % 38) - 19) < 3.4;
+        const river = (1 - ease(3, 7.5, off)) * (ford ? 1.75 : 3.1);
+        to = 0.35 + smooth(x / 12, z / 12) * 0.5 + wall + crag - river;
+        break;
+      }
+      case PINES:
+        to = Math.max(0.3, h) + smooth(x / 26 + 3, z / 26) * 5;
+        break;
+      case SANDS: {
+        // Dunes: a long climb with the wind, and a sudden fall behind.
+        const w = (x * 0.8 + z * 0.6 + smooth(x / 34, z / 34 + 60) * 46) / 27;
+        const f = w - Math.floor(w);
+        const dune = f < 0.72 ? ease(0, 0.72, f) : 1 - ease(0.72, 1, f);
+        const ripple = Math.sin((x * 0.6 - z * 0.8) / 7 + smooth(x / 20, z / 20) * 5) * 0.35;
+        to = 0.6 + dune * (3 + smooth(x / 48, z / 48 + 8) * 5.5) + ripple;
+        // An oasis in the middle.
+        to += (0.3 - to) * (1 - ease(17, 30, d)) - 2.9 * (1 - ease(6, 13, d));
+        break;
+      }
+      case JUNGLE:
+        to = h * 0.6 + (smooth(x / 14 + 50, z / 14) - 0.36) * 7;
+        break;
+      case CRATER: {
+        // A cone with a mouth so deep that it reaches the fire.
+        const rim = 19 + (smooth(x / 9, z / 9 + 5) - 0.5) * 6;
+        const cone = rim * Math.max(0, 1 - Math.max(0, d - 21) / 52) ** 1.5;
+        to = d < 21 ? rim + (-4.5 - rim) * (1 - ease(9, 20, d)) : cone + Math.max(0, h) * 0.3;
+        break;
+      }
+      case GLASS: {
+        // Terraces, as if someone had cut the land with a knife.
+        const v = smooth(x / 24 + 70, z / 24) * 5;
+        const f = v - Math.floor(v);
+        to = (Math.floor(v) + ease(0.72, 1, f)) * 2.1 + 0.2;
+      }
+    }
+    h += (to - h) * k;
+  }
+  return h;
 }
 
 /* ---------- towns ---------- */
@@ -477,7 +597,7 @@ export function heights(): Float32Array {
         h *= k;
         hill *= Math.min(1, Math.max(0, (Math.hypot(x - t.x, z - t.z) - t.r - 6) / 40));
       }
-      h += hill;
+      h = mould(x, z, h + hill, gap);
       // Lords do not live under water.
       for (const u of UNIQUES) {
         const k = Math.min(1, (26 - Math.hypot(x - u.x, z - u.z)) / 12);
@@ -509,6 +629,8 @@ export type SiteKind = 'mirador' | 'ruina' | 'cueva';
 export interface Site extends At {
   kind: SiteKind;
   rank: Rank;
+  /** Second of its kind in the region. */
+  n?: number;
   /** Way it looks. */
   face: number;
   /** Round things one bumps into. */
@@ -522,21 +644,22 @@ export const stonesOf = (s: Site): At[] =>
     const a = s.face + 0.9 + i * 1.5;
     return { x: s.x + Math.sin(a) * 4.6, z: s.z + Math.cos(a) * 4.6 };
   });
-export const siteKey = (s: Site) => s.kind[0] + s.rank;
+export const siteKey = (s: Site) => s.kind[0] + s.rank + (s.n ? '-' + s.n : '');
 let places: Site[] | undefined;
-/** A watchtower, a ruin and a hidden cave in each region. They never move. */
+/** A watchtower, a ruin and two hidden caves in each region. They never move. */
 export function sites(): Site[] {
   if (places) return places;
   const out: Site[] = [];
-  const kinds: [SiteKind, number, number][] = [
+  const kinds: [SiteKind, number, number, number?][] = [
     ['mirador', 7, 17],
     ['ruina', 14, 99],
     ['cueva', 20, 99],
+    ['cueva', 16, 99, 1],
   ];
   REGIONS.forEach((r, n) => {
     const rank = n as Rank;
-    for (const [kind, near, far] of kinds) {
-      const rng = new Rng(seedOf('s', kind, rank));
+    for (const [kind, near, far, n] of kinds) {
+      const rng = new Rng(n ? seedOf('s', kind, rank, n) : seedOf('s', kind, rank));
       // Fewer demands with every try, so there is always one.
       for (let t = 0; t < 6000; t++) {
         const [a, d] = [rng.range(0, Math.PI * 2), rng.range(kind === 'cueva' ? 120 : 65, 235)];
@@ -555,7 +678,7 @@ export function sites(): Site[] {
         if (Math.max(...h) - Math.min(...h) > 0.9 + t / 4000 || Math.min(...h) < WATER + 0.5)
           continue;
         const face = rng.range(0, 6.28);
-        const s: Site = { kind, rank, x, z, face, blocks: [] };
+        const s: Site = { kind, rank, x, z, face, blocks: [], ...(n && { n }) };
         s.blocks =
           kind === 'mirador'
             ? [{ x, z, r: 1.9 }]
@@ -702,7 +825,7 @@ const CREW: [MonsterId, MonsterId, MonsterId][] = [
   ['goblin', 'lobo', 'goblin'],
   ['lobo', 'goblin', 'serpiente'],
   ['orco', 'escorpion', 'minotauro'],
-  ['espectro', 'orco', 'ent'],
+  ['lagarto', 'espectro', 'ent'],
   ['orco', 'escorpion', 'demonio'],
   ['caballero', 'demonio', 'caballero'],
 ];
@@ -725,7 +848,8 @@ export function guardsOf(c: Camp, until: number): Roamer[] {
 export type PropKind = 'arbol' | 'alto' | 'roca' | 'mata';
 export interface Prop extends At {
   kind: PropKind;
-  region: Rank;
+  /** Land it grows in: a region, or one of the landscapes. */
+  region: number;
   size: number;
   turn: number;
   /** Zero when it can be walked through. */
@@ -744,10 +868,26 @@ export const BUILT = {
 export const REGROW = 10 * 60_000;
 /** In some lands what stands like a tree is stone. */
 export const stuffOf = (p: Pick<Prop, 'kind' | 'region'>): 'madera' | 'piedra' =>
-  p.kind === 'roca' || p.region === 5 || (p.kind === 'alto' && (p.region === 2 || p.region === 4))
+  p.kind === 'roca' ||
+  p.region === 5 ||
+  p.region === GLASS ||
+  (p.kind === 'alto' && [2, 4, CRATER].includes(p.region))
     ? 'piedra'
     : 'madera';
 export const CELL = 5;
+/** Out of a hundred spots, how many have a tree of each kind, a rock or a bush. */
+const GROWTH: number[][] = [
+  ...REGIONS.map(() => [20, 12, 12, 24]),
+  [48, 24, 5, 20],
+  [16, 9, 17, 34],
+  [44, 28, 7, 10],
+  [0, 5, 7, 12],
+  [38, 26, 5, 28],
+  [9, 14, 24, 14],
+  [22, 20, 14, 26],
+];
+/** Water in the desert: the only place there where trees grow. */
+const OASIS = LANDSCAPES[SANDS - 6];
 const props = new Map<number, Prop | null>();
 const seedOf = (...n: (string | number)[]) => hash(n.join());
 export function propIn(i: number, j: number): Prop | null {
@@ -758,16 +898,11 @@ export function propIn(i: number, j: number): Prop | null {
   const x = (i + rng.range(0.15, 0.85)) * CELL;
   const z = (j + rng.range(0.15, 0.85)) * CELL;
   const dice = rng.next();
-  const kind: PropKind | null =
-    dice < 0.2
-      ? 'arbol'
-      : dice < 0.32
-        ? 'alto'
-        : dice < 0.44
-          ? 'roca'
-          : dice < 0.68
-            ? 'mata'
-            : null;
+  const land = landAt(x, z);
+  const green = land === SANDS && Math.hypot(x - OASIS.x, z - OASIS.z) < 27;
+  let left = dice * 100;
+  const n = (green ? [46, 0, 6, 34] : GROWTH[land]).findIndex((k) => (left -= k) < 0);
+  const kind = n < 0 ? null : (['arbol', 'alto', 'roca', 'mata'] as const)[n];
   let prop: Prop | null = null;
   if (
     kind &&
@@ -786,7 +921,7 @@ export function propIn(i: number, j: number): Prop | null {
       z,
       size,
       key: `pr:${i},${j}`,
-      region: regionAt(x, z),
+      region: land,
       turn: rng.range(0, 6.28),
       r: kind === 'mata' ? 0 : (kind === 'roca' ? 0.95 : 0.42) * size,
     };
@@ -949,10 +1084,18 @@ const LOCALS: MonsterId[][] = [
   ['arana', 'espectro', 'ent', 'serpiente'],
   ['golem', 'fenix', 'escorpion', 'dragon'],
   ['demonio', 'caballero', 'espectro', 'dragon'],
+  // Landscapes.
+  ['oso', 'lobo', 'jabali', 'hongo'],
+  ['lagarto', 'goblin', 'oso'],
+  ['yeti', 'lobo', 'arana', 'yeti'],
+  ['gusano', 'momia', 'escorpion', 'gusano'],
+  ['lagarto', 'hongo', 'serpiente', 'lagarto'],
+  ['golem', 'fenix', 'gusano', 'dragon'],
+  ['hongo', 'espectro', 'golem', 'caballero'],
 ];
 /** Those who take over at night in each region. */
 const NOCTURNAL: MonsterId[][] = [
-  ['espectro', 'arana'],
+  ['espectro', 'murcielago'],
   ['espectro', 'caballero'],
   ['caballero', 'escorpion'],
   ['caballero', 'demonio'],
@@ -972,7 +1115,7 @@ export function roamers(at: At, d: number, now: number): Roamer[] {
       if (rng.next() > 0.85 || !wild(x, z, 5) || Math.hypot(x - at.x, z - at.z) > d) continue;
       if (taken(x, z, 26)) continue;
       const rank = regionAt(x, z);
-      const day = rng.pick(LOCALS[rank]);
+      const day = rng.pick(LOCALS[landAt(x, z)]);
       out.push({
         x,
         z,

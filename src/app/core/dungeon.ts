@@ -5,37 +5,37 @@ import { Rng } from './rng';
 import { chestLoot, monsterFoe } from './rules';
 
 /** Bumped when the same seed starts giving a different map, so half finished runs are dropped. */
-export const RUN_VERSION = 1;
+export const RUN_VERSION = 2;
 
 export const DUNGEONS: { name: string; text: string; foes: MonsterId[]; boss: MonsterId }[] = [
   {
     name: 'Cueva de los colmillos',
     text: 'Huele a pelo mojado y a hueso viejo.',
-    foes: ['lobo', 'goblin', 'jabali'],
+    foes: ['lobo', 'goblin', 'jabali', 'murcielago'],
     boss: 'lobo',
   },
   {
     name: 'Bosque helado',
     text: 'Nadie recuerda la última primavera.',
-    foes: ['lobo', 'arana', 'golem', 'serpiente'],
+    foes: ['lobo', 'arana', 'golem', 'serpiente', 'yeti'],
     boss: 'arana',
   },
   {
     name: 'Fortaleza roja',
     text: 'Los tambores no paran desde que se abrió.',
-    foes: ['goblin', 'orco', 'escorpion', 'minotauro'],
+    foes: ['orco', 'escorpion', 'minotauro', 'momia'],
     boss: 'minotauro',
   },
   {
     name: 'Cripta esmeralda',
     text: 'Aquí las tumbas se abren desde dentro.',
-    foes: ['arana', 'espectro', 'ent', 'serpiente'],
+    foes: ['arana', 'espectro', 'ent', 'hongo', 'lagarto'],
     boss: 'espectro',
   },
   {
     name: 'Fragua del dragón',
     text: 'El suelo quema a través de las botas.',
-    foes: ['golem', 'escorpion', 'fenix', 'dragon'],
+    foes: ['golem', 'escorpion', 'fenix', 'dragon', 'gusano'],
     boss: 'dragon',
   },
   {
@@ -45,6 +45,47 @@ export const DUNGEONS: { name: string; text: string; foes: MonsterId[]; boss: Mo
     boss: 'demonio',
   },
 ];
+
+/** Holes in the ground, one kind for each region. */
+export const CAVES: typeof DUNGEONS = [
+  {
+    name: 'Gruta del Eco',
+    text: 'Di tu nombre bajito. Te lo devolverán varias voces.',
+    foes: ['murcielago', 'goblin', 'hongo'],
+    boss: 'murcielago',
+  },
+  {
+    name: 'Garganta Helada',
+    text: 'El río se paró a mitad de una caída y ahí sigue.',
+    foes: ['yeti', 'murcielago', 'arana'],
+    boss: 'yeti',
+  },
+  {
+    name: 'Nido de Ámbar',
+    text: 'Las paredes son lisas. Algo muy grande pasa por aquí a menudo.',
+    foes: ['escorpion', 'momia', 'murcielago'],
+    boss: 'gusano',
+  },
+  {
+    name: 'Jardín sin Sol',
+    text: 'Nada de lo que crece aquí ha visto nunca el cielo.',
+    foes: ['hongo', 'lagarto', 'arana'],
+    boss: 'hongo',
+  },
+  {
+    name: 'Venas del Volcán',
+    text: 'La roca late despacio. Es mejor no contar los latidos.',
+    foes: ['golem', 'gusano', 'escorpion'],
+    boss: 'golem',
+  },
+  {
+    name: 'Geoda Viva',
+    text: 'Una montaña hueca con el cristal por dentro.',
+    foes: ['espectro', 'murcielago', 'golem'],
+    boss: 'arana',
+  },
+];
+export const placeOf = (r: Pick<Run, 'rank' | 'cave'>) => (r.cave ? CAVES : DUNGEONS)[r.rank];
 
 /** Hunters a few levels short may already try. */
 export const canEnter = (rank: Rank, level: number) => RAID_LEVEL[rank] <= level + 3;
@@ -80,11 +121,15 @@ export interface Solid {
   x: number;
   z: number;
   r: number;
-  kind: 'pilar' | 'fuente' | 'cofre';
+  kind: 'pilar' | 'fuente' | 'cofre' | 'veta';
 }
 export interface Layout {
   /** Nothing but the hall: neither door nor spring. */
   bare?: boolean;
+  /** Dug by water: round walls, pools and veins, and no door. */
+  cave?: boolean;
+  veins?: { x: number; z: number; rare: boolean; seed: number }[];
+  pools?: { x: number; z: number; r: number }[];
   rooms: Room[];
   packs: Pack[];
   chests: Chest[];
@@ -338,7 +383,7 @@ export function packEncounter(l: Layout, run: Run, i: number): Encounter {
   }
   return {
     kind: 'mazmorra',
-    title: p.boss ? MONSTERS[p.monster].boss : DUNGEONS[run.rank].name,
+    title: p.boss ? MONSTERS[p.monster].boss : placeOf(run).name,
     foes,
     allies: [],
     rank: run.rank,

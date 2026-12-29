@@ -39,6 +39,10 @@ import {
   Prop,
   CELL,
   propIn,
+  CRATER,
+  SANDS,
+  landAt,
+  rankOf,
   regionAt,
   Rift,
   roadGap,
@@ -61,9 +65,10 @@ import { duskAt, hourAt, nightAt, Weather, weatherAt } from '../core/sky';
 import { buildCamp } from './camp';
 import { Fall } from './weather';
 import { bedOf, Garden, girth, rowOf, WIND } from './flora';
-import { AIR, facet, loft, Paint, Rig, Skin, TONE, spike } from './kit';
+import { AIR, facet, lock, loft, Paint, Rig, shade, Skin, TONE, spike, V3 } from './kit';
 import { LANDS } from './lands';
-import { Meadow, relief } from './meadow';
+import { CAVE_THEMES } from './cavern';
+import { Meadow, relief, soilByte, soilOf } from './meadow';
 import { level, QUALITY } from './quality';
 import { heaven, lamp, LAMPS, lampsOut, landOf, NATURE, pavedOf, sea } from './nature';
 import { casts, SHADE, Shade, SUN } from './shade';
@@ -83,7 +88,7 @@ export class Sky {
   thick: number;
   constructor(
     private readonly stage: Stage,
-    rank: Rank,
+    rank: number,
     density: number,
   ) {
     const l = LANDS[rank];
@@ -102,11 +107,11 @@ export class Sky {
     stage.camera.updateProjectionMatrix();
   }
   /** Colours follow the land, the hour and the weather. The first time, at once. */
-  update(dt: number, rank: Rank) {
+  update(dt: number, rank: number) {
     const l = LANDS[rank];
     const now = Date.now();
     const [night, dusk] = [nightAt(now), duskAt(now)];
-    const { kind, k: heavy } = weatherAt(rank, now);
+    const { kind, k: heavy } = weatherAt(rankOf(rank), now);
     const k = this.fresh ? 1 : 1 - Math.exp(-dt * 1.4);
     this.fresh = false;
     const u = this.dome.material.uniforms;
@@ -195,7 +200,7 @@ export function label(text: string, color: string, size = 1): Sprite {
 
 /* ---------- the world ---------- */
 /** How much grass grows in each region. */
-const LUSH = [1, 0.3, 0.55, 1, 0.34, 0.72];
+const LUSH = [1, 0.3, 0.55, 1, 0.34, 0.72, 0.8, 1, 0.3, 0.05, 1, 0.12, 0.6];
 /** Share of grass and of sand or snow in the ground of each region; the rest is earth. */
 const COVER = [
   [1, 0],
@@ -204,6 +209,13 @@ const COVER = [
   [1, 0],
   [0.1, 0],
   [0.75, 0.1],
+  [0.8, 0],
+  [1, 0],
+  [0.12, 0.8],
+  [0, 1],
+  [1, 0],
+  [0, 0.15],
+  [0.6, 0.3],
 ];
 /** Extra wind of each weather, and how much sun it takes away. */
 const GALE: Partial<Record<Weather, number>> = { lluvia: 0.6, nieve: 0.4, arena: 1.4, ceniza: 0.3 };
@@ -271,7 +283,7 @@ export class RealmWorld {
     private readonly stage: Stage,
     at: At,
   ) {
-    this.sky = new Sky(stage, regionAt(at.x, at.z), 0.0125);
+    this.sky = new Sky(stage, landAt(at.x, at.z), 0.0125);
     this.garden = new Garden(stage, this.sky.haze);
     this.ground();
     grindStones();
@@ -370,8 +382,7 @@ export class RealmWorld {
     const at = (i: number, j: number) => h[lim(j) * SIDE + lim(i)];
     const zone = new Uint8Array(SIDE * SIDE);
     for (let j = 0; j < SIDE; j++)
-      for (let i = 0; i < SIDE; i++)
-        zone[j * SIDE + i] = regionAt(i * STEP - half, j * STEP - half);
+      for (let i = 0; i < SIDE; i++) zone[j * SIDE + i] = landAt(i * STEP - half, j * STEP - half);
     // Bare earth: around the places, and in the camps.
     const worn = new Map<number, number>();
     const tread = (p: At, r: number, k: number) => {
@@ -415,7 +426,7 @@ export class RealmWorld {
         this.turf[o] = r * wet;
         this.turf[o + 1] = g * wet;
         this.turf[o + 2] = b * wet;
-        this.turf[o + 3] = rank * 32 + full * 28.8 + 0.5;
+        this.turf[o + 3] = soilByte(rank, full);
       }
   }
   /** Puts the nearest pieces of land that are missing, and takes away those left behind. */
@@ -470,8 +481,7 @@ export class RealmWorld {
         nor.set([sx * l, 2 * STEP * l, sz * l, 0], q * 4);
         // Grass, sand and bare earth, by what the land is made of and how worn it is.
         const a8 = this.turf[k * 4 + 3];
-        const rank = a8 >> 5;
-        const wild = (a8 % 32) / 28.8;
+        const { land: rank, full: wild } = soilOf(a8);
         const [grass, sand] = COVER[rank];
         const bare = wild > 0 ? 1 - Math.min(1, wild / (LUSH[rank] || 1)) : 1;
         // By the water there is a beach, not a lawn.
@@ -479,6 +489,7 @@ export class RealmWorld {
         const soft = Math.max(sand, low * 0.8) * (1 - bare * 0.7 * (1 - low));
         const g8 = grass * (1 - bare) * (1 - low);
         cover.set([g8 * 255, soft * 255, Math.max(0, 1 - g8 - soft) * 255, 0], q * 4);
+        if (rank === SANDS) cover.set([0, 255, 0, 255], q * 4);
         tint.set(this.turf.subarray(k * 4, k * 4 + 3), q * 3);
       }
     const g = new BufferGeometry();
@@ -562,7 +573,7 @@ export class RealmWorld {
           const k = (j * SIDE + i) * 4 + 3;
           if (this.mown.has(k)) continue;
           this.mown.set(k, this.turf[k]);
-          this.turf[k] = Math.floor(this.turf[k] / 32) * 32;
+          this.turf[k] = Math.floor(this.turf[k] / 16) * 16;
         }
     }
     this.meadow?.refresh();
@@ -686,27 +697,98 @@ export class RealmWorld {
         });
       }
     } else {
+      // A mouth in the rock: an arch of boulders, a mound behind it and what hangs in front.
       const [fx, fz] = [Math.sin(s.face), Math.cos(s.face)];
-      s.blocks.forEach((b, i) =>
-        rig.add('all', facet(new IcosahedronGeometry(1, 1)), P(i % 2 ? land.shade : stone), {
-          p: [b.x - s.x, i === 2 ? 1.5 : 0.7, b.z - s.z],
-          s: i === 2 ? [2.7, 2.3, 2.2] : [1.6, 2, 1.6],
-          r: [0.3, i * 2, 0.2],
-        }),
-      );
-      rig.add(
-        'all',
-        new CircleGeometry(1.15, 18),
-        { color: '#000000', ink: false },
-        { p: [fx * 1.98, 1.15, fz * 1.98], r: [-0.08, s.face, 0], s: [1, 1.35, 1] },
-      );
-      for (const k of [-1, 1])
+      const at = (side: number, y: number, out: number): V3 => [
+        fx * out + fz * side,
+        y,
+        fz * out - fx * side,
+      ];
+      const t = CAVE_THEMES[s.rank];
+      const rng = new Rng(s.rank * 31 + (s.n ?? 0) + 5);
+      const rock = (p: V3, w: V3, i: number) =>
         rig.add(
           'all',
-          spike(0.9, 0.16),
-          { color: '#7fd4ff', glow: 1 },
-          { p: [fx * 2.3 + fz * k * 1.5, -0.1, fz * 2.3 - fx * k * 1.5], r: [0.2, 0, 0.3 * k] },
+          facet(new IcosahedronGeometry(1, 2)),
+          P(shade(t.wall, 0.86 + (i % 4) * 0.1)),
+          {
+            p,
+            s: w,
+            r: [i * 1.3, s.face + i * 0.7, 0],
+          },
         );
+      rock(at(0, 1.3, -1.5), [3.3, 2.9, 2.5], 1);
+      rock(at(-2.1, 0.7, -1), [2, 2.1, 1.9], 2);
+      rock(at(2.1, 0.8, -1), [2.1, 2.3, 1.9], 3);
+      for (let i = 0; i < 9; i++) {
+        const a = -0.35 + (i / 8) * 3.84;
+        const k = rng.range(0.55, 0.85);
+        rock(at(Math.cos(a) * 1.85, 0.95 + Math.sin(a) * 1.75, 1.15), [k, k * 0.9, k * 1.1], i + 4);
+      }
+      rig.add(
+        'all',
+        new CircleGeometry(1.5, 22),
+        { color: '#05060c', ink: false },
+        { p: at(0, 1.15, 1.12), r: [0, s.face, 0], s: [1, 1.12, 1] },
+      );
+      // Something shines further in.
+      rig.add(
+        'all',
+        new CircleGeometry(0.75, 16),
+        { color: shade(t.lamp, 0.4), glow: 0.8, ink: false },
+        { p: at(0, 0.75, 1.15), r: [0, s.face, 0], s: [1, 0.8, 1] },
+      );
+      for (let i = 0; i < 9; i++) {
+        const x = -1.15 + i * 0.29;
+        const top = 2.35 - x * x * 0.42;
+        const l = rng.range(0.35, 1);
+        rig.add(
+          'all',
+          lock(
+            [at(x, top + 0.25, 1.5), at(x, top - l * 0.5, 1.72), at(x + 0.05, top - l, 1.62)],
+            0.07,
+            0.02,
+            7,
+            4,
+          ),
+          { color: shade(t.moss!, 0.75 + (i % 3) * 0.2), sway: 0.4 },
+        );
+      }
+      for (let i = 0; i < 7; i++) {
+        const [x, z] = [rng.range(-2.6, 2.6), rng.range(-2.6, 0.6)];
+        const y = 3.9 - Math.abs(x) * 0.62 - Math.abs(z + 1.2) * 0.42;
+        rig.add(
+          'all',
+          facet(new IcosahedronGeometry(1, 1)),
+          P(shade(t.moss!, 0.85 + (i % 3) * 0.14)),
+          {
+            p: at(x, y, z),
+            s: [0.85, 0.3, 0.75],
+            r: [0.1, i, -x * 0.12],
+          },
+        );
+      }
+      for (const k of [-1, 1])
+        for (let i = 0; i < 4; i++)
+          rig.add(
+            'all',
+            facet(
+              loft(
+                [
+                  [-0.2, 0.09, 0.09],
+                  [0.55 - i * 0.08, 0.13 - i * 0.015, 0.13 - i * 0.015],
+                  [0.95 - i * 0.14, 0.01, 0.01],
+                ],
+                6,
+                1,
+              ),
+            ),
+            { color: i % 2 ? shade(t.lamp, 0.8) : t.lamp, glow: 0.6 },
+            {
+              p: at(k * (2.15 + i * 0.17), 0, 2 - i * 0.22),
+              r: [0.25 * (i - 1), 0, -k * 0.22 * i],
+            },
+          );
     }
     rig.bake();
     rig.root.position.set(s.x, y0, s.z);
@@ -799,12 +881,12 @@ void main(){
     let build = ms > 0 && !this.toil.busy;
     this.time += dt;
     this.work(dt);
-    const rank = regionAt(at.x, at.z);
+    const rank = landAt(at.x, at.z);
     this.sky.update(dt, rank);
     const sea = this.water.material.uniforms;
     sea['t'].value = this.time;
     // Under the volcano it is not water what flows.
-    sea['fire'].value = rank === 4 ? 1 : 0;
+    sea['fire'].value = rank === 4 || rank === CRATER ? 1 : 0;
     this.pool.lerp(new Color(LANDS[rank].water), 1 - Math.exp(-dt * 1.5));
     sea['deep'].value.copy(this.pool);
     this.swirl.forEach((m) => (m.uniforms['t'].value = this.time));
@@ -1046,7 +1128,7 @@ export function chartOf(size: number): HTMLCanvasElement {
   const Q = 3;
   const wide = Math.ceil(size / Q);
   const zone = Array.from({ length: wide * wide }, (_, k) =>
-    regionAt(
+    landAt(
       (((k % wide) * Q) / size - 0.5) * SPAN,
       ((Math.floor(k / wide) * Q) / size - 0.5) * SPAN,
     ),

@@ -10,6 +10,9 @@ const hasFight: CanActivateFn = () =>
 const hasShop: CanActivateFn = () =>
   !!inject(GameService).shop() || inject(Router).parseUrl('/jugar');
 
+const hasVisit: CanActivateFn = () =>
+  !!inject(GameService).visit() || inject(Router).parseUrl('/mundo');
+
 export const routes: Routes = [
   {
     path: '',
@@ -83,6 +86,12 @@ export const routes: Routes = [
     canActivate: [hasHero],
     data: { bare: true },
     loadComponent: () => import('./screens/realm').then((m) => m.Realm),
+  },
+  {
+    path: 'dentro',
+    canActivate: [hasHero, hasVisit],
+    data: { bare: true },
+    loadComponent: () => import('./screens/inside').then((m) => m.Inside),
   },
   {
     path: 'torre',

@@ -218,7 +218,14 @@ export type MonsterId =
   | 'serpiente'
   | 'ent'
   | 'fenix'
-  | 'demonio';
+  | 'demonio'
+  | 'murcielago'
+  | 'hongo'
+  | 'oso'
+  | 'lagarto'
+  | 'yeti'
+  | 'momia'
+  | 'gusano';
 
 export interface Foe {
   name: string;
@@ -277,6 +284,9 @@ export interface Run {
   door: boolean;
   /** The spring heals once. */
   drunk: boolean;
+  /** A cave: nothing is locked, and there are veins to work on. */
+  cave?: boolean;
+  mined?: number[];
   /** Rift of the virtual world it was entered by; it closes with the boss. */
   rift?: { key: string; until: number };
 }

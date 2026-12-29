@@ -29,7 +29,7 @@ import { aura, splash, swirl } from './aura';
 import { Garden, WIND } from './flora';
 import { buildHunter } from './hunter';
 import { AIR, facet, loft, Paint, Place as Spot, Rig, Skin, spike, TONE, V3 } from './kit';
-import { Meadow } from './meadow';
+import { Meadow, soilByte } from './meadow';
 import { buildMonster } from './monsters';
 import { bumps, heaven, lamp, LAMPS, lampsOut, NATURE, pavedOf, sea } from './nature';
 import { level, QUALITY } from './quality';
@@ -364,8 +364,8 @@ export class Diorama {
         const at = (v: number) => (v / (plot.side - 1) - 0.5) * plot.span;
         const w = worn(at(i), at(j));
         c.copy(a).lerp(b, bumps(at(i), at(j) + 7, 11));
-        const g8 = Math.max(0, full * (1 - w * 1.5)) * 28.8;
-        soil.set([c.r * 255, c.g * 255, c.b * 255, land * 32 + g8 + 0.5], (j * plot.side + i) * 4);
+        const g8 = Math.max(0, full * (1 - w * 1.5));
+        soil.set([c.r * 255, c.g * 255, c.b * 255, soilByte(land, g8)], (j * plot.side + i) * 4);
       }
     const most = { baja: 0.3, media: 0.55, alta: 1, ultra: 1.6 }[level()];
     const chartOf = chart(this.high, plot.span, plot.side);

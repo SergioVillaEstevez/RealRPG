@@ -73,6 +73,13 @@ export const AFFINITY: Record<MonsterId, { weak: ElementId; resist: ElementId }>
   ent: { weak: 'fuego', resist: 'veneno' },
   fenix: { weak: 'hielo', resist: 'fuego' },
   demonio: { weak: 'luz', resist: 'sombra' },
+  murcielago: { weak: 'luz', resist: 'sombra' },
+  hongo: { weak: 'fuego', resist: 'veneno' },
+  oso: { weak: 'veneno', resist: 'hielo' },
+  lagarto: { weak: 'hielo', resist: 'veneno' },
+  yeti: { weak: 'fuego', resist: 'hielo' },
+  momia: { weak: 'fuego', resist: 'sombra' },
+  gusano: { weak: 'hielo', resist: 'rayo' },
 };
 
 /**

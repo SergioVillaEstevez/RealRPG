@@ -41,7 +41,7 @@ import {
 } from '../core/build';
 import { Estate } from '../art/build';
 import { Body, RUN, SPRINT, WALK } from '../core/motion';
-import { canEnter, DUNGEONS } from '../core/dungeon';
+import { canEnter, CAVES, DUNGEONS } from '../core/dungeon';
 import { canMake, felled, gathered, MAT_IDS, MATS } from '../core/craft';
 import { Loot, MatId, Rank } from '../core/models';
 import { mountOf } from '../core/mounts';
@@ -82,6 +82,8 @@ import {
   plaza,
   Prop,
   propsNear,
+  landAt,
+  landName,
   regionAt,
   roadGap,
   REGROW,
@@ -117,6 +119,7 @@ import { Recipes } from '../ui/recipes';
 import { Satchel } from '../ui/satchel';
 import { Arena, Band, Soul, Wisp } from './arena';
 import { Gear } from './gear';
+import { enterable } from '../core/inside';
 import { Journal } from './journal';
 import { Skills } from './skills';
 import { Spirits } from './spirits';
@@ -449,8 +452,10 @@ const CHART = 1024;
         <div class="over">
           <div class="win stack" role="dialog" aria-label="Brecha">
             <h1>{{ cave(g) ? 'Cueva escondida' : 'Brecha de rango ' + ranks[g.rank] }}</h1>
-            <p class="impact" [style.color]="colors[g.rank]">{{ dungeons[g.rank].name }}</p>
-            <p class="dim">{{ dungeons[g.rank].text }}</p>
+            <p class="impact" [style.color]="colors[g.rank]">
+              {{ (cave(g) ? caves : dungeons)[g.rank].name }}
+            </p>
+            <p class="dim">{{ (cave(g) ? caves : dungeons)[g.rank].text }}</p>
             @if (!allowed(g)) {
               <p>Te rechaza. Vuelve cuando seas nivel {{ levels[g.rank] - 3 }}.</p>
             } @else {
@@ -634,9 +639,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected readonly ranks = RANKS;
   protected readonly levels = RAID_LEVEL;
   protected readonly dungeons = DUNGEONS;
+  protected readonly caves = CAVES;
   protected readonly towns = TOWNS;
   protected readonly known = computed(() => this.game.realm().towns);
   protected readonly region = signal<Rank>(0);
+  /** The same, or the landscape inside it. */
+  private readonly land = signal(0);
   protected readonly place = signal('');
   protected readonly lead = signal<{ rank: Rank; far: number; turn: number } | null>(null);
   protected readonly act = signal<Act | null>(null);
@@ -841,7 +849,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected override shed() {
     // The wings and the tools were tied to the old figure.
     this.wings!.root.removeFromParent();
-    this.tools = {};
+    this.unarm();
   }
   protected handy() {
     const a = this.act();
@@ -874,7 +882,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const wet = heightAt(x, z) < WATER + 0.05;
     // In the grass there is no dust to raise.
     return {
-      dust: wet ? '#d9f4ff' : LANDS[this.region()].path,
+      dust: wet ? '#d9f4ff' : LANDS[this.land()].path,
       bare: wet || roadGap(x, z) < 2.6,
     };
   }
@@ -1230,7 +1238,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       this.at.z + Math.cos(back) * 0.7,
     );
     if (bare) for (const s of [-0.5, 0.5]) this.puff(at, dust, 0.5 + v * 0.035, back + s);
-    else debris(this.stage, at, LANDS[this.region()].grass, 5, 0.75, 0.07);
+    else debris(this.stage, at, LANDS[this.land()].grass, 5, 0.75, 0.07);
   }
   /** From the top of a tower one comes down on the wings. */
   private leave(s: Site) {
@@ -1607,7 +1615,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     else if (town < 0) act = this.reach();
     else if (town >= 0) {
       const who = this.people.find((p) => p.town === town && by(p, 2.1));
-      const house = TOWNS[town].houses.find((h) => OPEN.includes(h.kind) && by(doorOf(h), 1.7));
+      const house = TOWNS[town].houses.find((h) => enterable(h) && by(doorOf(h), 1.7));
       if (who) act = { kind: 'hablar', who };
       else if (house) act = { kind: 'tienda', house, town };
       else if (by(TOWNS[town], 3.4)) act = { kind: 'cristal' };
@@ -1641,13 +1649,15 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
                           : a.kind === 'obra'
                             ? a.i + a.piece.k
                             : a.kind === 'tienda'
-                              ? a.house.kind
+                              ? a.house.x
                               : '');
     if (id(this.act()) !== id(act)) this.act.set(act);
 
     const region = regionAt(this.at.x, this.at.z);
-    const name = town >= 0 ? TOWNS[town].name : REGIONS[region].name;
+    const land = landAt(this.at.x, this.at.z);
+    const name = town >= 0 ? TOWNS[town].name : landName(land).name;
     this.region.set(region);
+    this.land.set(land);
     if (name !== this.spot) {
       this.spot = name;
       this.place.set(name);
@@ -1661,7 +1671,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           ? `Peligro: monstruos de nivel ${RAID_LEVEL[region]} o más`
           : town >= 0
             ? 'Zona segura'
-            : REGIONS[region].text,
+            : landName(land).text,
       );
     }
     // The way to the nearest rift one may enter.
@@ -1715,7 +1725,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const [fx, fz] = [Math.sin(site.face), Math.cos(site.face)];
       const front = { x: site.x + fx * 2.2, z: site.z + fz * 2.2 };
       if (site.kind === 'mirador' && by(site, 3.6)) return { kind: 'mirador', site };
-      if (site.kind === 'cueva' && by(front, 2) && !this.used('cv:' + site.rank))
+      if (site.kind === 'cueva' && by(front, 2) && !this.used('cv:' + site.rank + (site.n ?? '')))
         return { kind: 'cueva', site };
       if (site.kind === 'ruina' && !this.finds().has(key)) {
         if (by(site, 2.1)) return { kind: 'tablilla', site };
@@ -1807,7 +1817,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           ],
         };
       case 'tienda':
-        return { icon: shop[a.house.kind] ?? 'house', label: 'Entrar' };
+        return { icon: shop[a.house.kind] ?? 'door', label: 'Entrar' };
       case 'fuente':
         return a.source.kind === 'pesca'
           ? { icon: 'fish', label: 'Pescar' }
@@ -1865,7 +1875,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       case 'cueva':
         this.gate.set({
           ...a.site,
-          key: 'cv:' + a.site.rank,
+          key: 'cv:' + a.site.rank + (a.site.n ?? ''),
           until: new Date().setHours(24, 0, 0, 0),
         });
         break;
@@ -1891,21 +1901,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           void this.router.navigateByUrl('/casa');
           break;
         }
-        if (a.house.kind === 'gremio') {
-          this.show('diario');
-          break;
-        }
-        const t = TOWNS[a.town];
-        this.game.shop.set({
-          key: `mundo:${a.town}:${a.house.kind}`,
-          kind: a.house.kind as 'herrero' | 'alquimista' | 'taberna',
-          name: t.name,
-          pos: { lat: 0, lng: 0 },
-          seed: a.town,
-          rank: t.rank,
-          until: 0,
-        });
-        void this.router.navigateByUrl('/tienda');
+        this.game.visit.set({ town: a.town, house: TOWNS[a.town].houses.indexOf(a.house) });
+        void this.router.navigateByUrl('/dentro');
         break;
       }
       case 'cofre': {
@@ -2021,17 +2018,6 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       this.caught = false;
       this.arm();
     });
-  }
-  private tools: Partial<Record<Tool, Rig>> = {};
-  /** Puts a tool in the hand, or nothing at all. Without telling, the weapon goes back. */
-  private arm(tool?: Tool | null) {
-    const b = this.hero.rig.bones;
-    b['armsR'].visible = b['armsL'].visible = b['shield'].visible = tool === undefined;
-    for (const t of Object.values(this.tools)) t.root.visible = false;
-    if (!tool) return;
-    const t = (this.tools[tool] ??= buildTool(tool));
-    b['handR'].add(t.root);
-    t.root.visible = true;
   }
   /** Several blows on something that stands, and the prize with the last. */
   private toil(p: Prop | Source, tool: Tool, blows: number, color: string, end: () => void) {
@@ -2392,7 +2378,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.keep();
     this.caught = true;
     if (this.game.run()?.rift?.key !== r.key)
-      this.game.startRun(r.rank, { key: r.key, until: r.until });
+      this.game.startRun(r.rank, { key: r.key, until: r.until }, this.cave(r));
     this.veil.set(true);
     this.later(320, () => void this.router.navigateByUrl('/mazmorra'));
   }

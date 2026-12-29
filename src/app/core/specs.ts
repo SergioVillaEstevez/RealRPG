@@ -223,6 +223,10 @@ const TAMEABLE: MonsterId[] = [
   'escorpion',
   'serpiente',
   'fenix',
+  'oso',
+  'yeti',
+  'gusano',
+  'murcielago',
 ];
 /** Place in the list of legends of the one who wears the face of the player. */
 export const SELF = 12;

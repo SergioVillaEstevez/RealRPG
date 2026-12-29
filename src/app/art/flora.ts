@@ -37,7 +37,7 @@ interface Part {
   r?: V3;
   s?: number | V3;
   /** Gives light instead of receiving it. */
-  glow?: boolean;
+  glow?: boolean | number;
   /** Rock, though it starts from a ball. */
   hard?: boolean;
   /** Trunks and branches, with streaks along them. */
@@ -72,7 +72,7 @@ function carve(parts: Part[]): { fill: BufferGeometry; ink: BufferGeometry } {
     for (let i = 0; i < n; i++) {
       tint.set([base.r, base.g, base.b], i * 3);
       kind.set(
-        [o.glow ? 1 : 0, o.leaf ? 1 : soft ? 0.8 : o.bark ? 0.3 : 0, o.sway ?? (soft ? 1 : 0)],
+        [Number(o.glow ?? 0), o.leaf ? 1 : soft ? 0.8 : o.bark ? 0.3 : 0, o.sway ?? (soft ? 1 : 0)],
         i * 3,
       );
     }
@@ -351,7 +351,7 @@ const shards = (n: number, h: number, c: string, glow: string): Part[] =>
     return {
       g: spike(h * k, h * 0.13),
       c: i % 3 === 1 ? glow : c,
-      glow: i % 3 === 1,
+      glow: i % 3 === 1 ? 0.5 : 0,
       p: [i ? Math.cos(a) * h * 0.16 : 0, 0, i ? Math.sin(a) * h * 0.16 : 0],
       r: i ? [Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45] : [0, 0, 0],
     };
@@ -895,6 +895,148 @@ const bush = (deep: string, light: string, dots: string[], v: number, fine: bool
     }),
   ),
 ];
+/** Leaves that arch out from a point: ferns, palms and the like. */
+function fronds(at: V3, n: number, long: number, wide: number, drop: number, c: string[]): Part[] {
+  return Array.from({ length: n }, (_, i): Part => {
+    const a = (i / n) * 6.28 + (i % 2) * 0.25 + at[1];
+    const [x, z] = [Math.cos(a), Math.sin(a)];
+    const l = long * (0.82 + ((i * 7) % 5) * 0.08);
+    const pos: number[] = [];
+    // Three stretches: it rises, bends and hangs.
+    const line = [0, 0.3, 0.68, 1].map((t) => ({
+      p: [at[0] + x * l * t, at[1] + l * (0.62 * t - drop * t * t), at[2] + z * l * t] as V3,
+      w: wide * [0.25, 1, 0.8, 0.02][Math.round(t * 3.2)],
+    }));
+    for (let k = 0; k < 3; k++) {
+      const [p, q] = [line[k], line[k + 1]];
+      const e = ({ p: o, w }: typeof p, s: number): V3 => [
+        o[0] - z * w * s,
+        o[1] - Math.abs(s) * w * 0.35,
+        o[2] + x * w * s,
+      ];
+      for (const s of [-1, 1]) pos.push(...p.p, ...e(q, s), ...q.p, ...p.p, ...e(p, s), ...e(q, s));
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    g.computeVertexNormals();
+    return { g, c: c[i % c.length], sway: 0.8, bare: true };
+  });
+}
+const palm: Grow = (v, fine) => {
+  const bark = '#9a7650';
+  const s = v % 2 ? -1 : 1;
+  const h = 3.5 + v * 0.35;
+  const top: V3 = [(0.7 - v * 0.2) * s, h, 0.1];
+  return [
+    ...trunk(
+      [[0, 0, 0], [0.05 * s, h * 0.35, 0], [top[0] * 0.5, h * 0.7, 0.05], top],
+      0.19,
+      0.11,
+      bark,
+      4,
+    ),
+    ...fronds(top, fine ? 11 : 7, 1.75, 0.24, 0.95, ['#5f9a3c', '#86b84a', '#4c8236']),
+    ...fronds([top[0], h + 0.05, 0.1], fine ? 6 : 3, 1.15, 0.2, 0.45, ['#9cc858', '#7fb044']),
+    ...[0, 1, 2].map((i): Part => ({
+      g: ball(0),
+      c: i ? '#b5652f' : '#7d4526',
+      p: [top[0] + Math.cos(i * 2.1) * 0.16, h - 0.14, 0.1 + Math.sin(i * 2.1) * 0.16],
+      s: 0.13,
+    })),
+  ];
+};
+/** Columns with arms, or a round one full of flowers. */
+const cactus: Grow = (v, fine) => {
+  const c = '#5f8a4a';
+  const side = fine ? 9 : 6;
+  if (v === 1)
+    return [
+      { g: ball(fine ? 2 : 1), c, p: [0, 0.42, 0], s: [0.55, 0.52, 0.55], bark: true },
+      { g: ball(fine ? 2 : 1), c: '#6f9a54', p: [0.6, 0.24, 0.3], s: 0.32, bark: true },
+      ...[0, 1, 2, 3, 4].map((i): Part => ({
+        g: ball(0),
+        c: '#ff6f91',
+        bare: true,
+        p: [Math.cos(i * 1.3) * 0.22, 0.88, Math.sin(i * 1.3) * 0.22],
+        s: 0.09,
+      })),
+    ];
+  const h = 2.1 + v * 0.35;
+  const arm = (s: number, y: number, up: number): Part[] => [
+    limb([0, y, 0], [0.52 * s, y + 0.08, 0.05], 0.14, 0.15, c, side),
+    { g: ball(1), c, p: [0.52 * s, y + 0.08, 0.05], s: 0.155, bark: true, bare: true },
+    limb([0.52 * s, y + 0.05, 0.05], [0.56 * s, y + up, 0.05], 0.15, 0.13, c, side),
+    { g: ball(1), c, p: [0.56 * s, y + up, 0.05], s: 0.13, bark: true, bare: true },
+  ];
+  return [
+    limb([0, -0.05, 0], [0, h, 0], 0.23, 0.19, c, side),
+    { g: ball(1), c, p: [0, h, 0], s: [0.19, 0.17, 0.19], bark: true, bare: true },
+    ...arm(1, h * 0.42, 0.85),
+    ...arm(-1, h * 0.58, 0.6),
+  ];
+};
+/** A giant of the jungle: it stands on walls of root and drops lianas. */
+const kapok: Grow = (v, fine) => {
+  const bark = '#7a6a52';
+  const [deep, light] = ['#1f5f2c', '#79b83c'];
+  const rng = new Rng(210 + v);
+  const h = 4.3 + v * 0.3;
+  return [
+    ...trunk(
+      [
+        [0, 0, 0],
+        [0.1, h * 0.5, 0],
+        [0, h, 0.05],
+      ],
+      0.4,
+      0.2,
+      bark,
+      7,
+    ),
+    ...Array.from({ length: fine ? 5 : 0 }, (_, i) => {
+      const a = i * 1.35 + v;
+      const l = rng.range(1, 1.7);
+      return leaves(
+        [Math.cos(a) * 1.35, h - l * 0.45, Math.sin(a) * 1.35],
+        [0.09, l, 0.09],
+        26,
+        0.24,
+        deep,
+        light,
+        rng,
+        1,
+      );
+    }),
+    ...crown(
+      [
+        [0, h + 0.7, 0, 1.45, 0.62],
+        [1.25, h + 0.3, 0.4, 1.1, 0.5],
+        [-1.2, h + 0.45, 0.35, 1.15, 0.5],
+        [0.2, h + 0.35, -1.25, 1.1, 0.5],
+        [-0.3, h + 0.2, 1.25, 0.95, 0.46],
+      ],
+      deep,
+      light,
+      fine,
+      220 + v,
+      1.1,
+    ),
+  ];
+};
+/** Pillars of cooled lava, one against the other. */
+const basalt = (n: number, h: number, c: string): Part[] =>
+  Array.from({ length: n }, (_, i): Part => {
+    const a = i * 2.4;
+    const d = i ? 0.36 + (i % 2) * 0.3 : 0;
+    const tall = h * (i ? 0.45 + ((i * 5) % 7) * 0.07 : 1);
+    return {
+      g: facet(new CylinderGeometry(0.32, 0.34, tall, 6)),
+      c: i % 3 === 1 ? shadeOf(c) : c,
+      p: [Math.cos(a) * d, tall / 2 - 0.05, Math.sin(a) * d],
+      r: [0, 0.3, 0],
+    };
+  });
+const shadeOf = (c: string) => '#' + new Color(c).multiplyScalar(0.72).getHexString();
 /** Two kinds of tree, a rock and a bush for each land. */
 const FLORA: Record<Prop['kind'], Grow>[] = [
   {
@@ -966,6 +1108,129 @@ const FLORA: Record<Prop['kind'], Grow>[] = [
       { g: new BoxGeometry(1.6, 0.32, 1.6), c: '#8a7cc8', p: [0, 0.12, 0] },
     ],
     mata: () => shards(5, 0.6, '#9a84ee', '#e2ccff'),
+  },
+  // The deep forest.
+  {
+    arbol: oak('#54402f', '#1f5a2c', '#6fa03c', 1.25),
+    alto: (v, f) =>
+      v === 1 ? birch('#d9d4c8', '#3f7f34', '#a3bf4c')(v, f) : fir(5.4, '#2c5a3a', '#4f8a4c')(v, f),
+    roca: (v) => boulder('#80877c', '#5f8f3c', 2 + v * 3),
+    mata: (v, f) =>
+      v === 2
+        ? [...shroom(0.42, '#eadfca', '#c8432f', '#fff0dc', v), ...tuft('#5f8a3c', 4, 0.4)]
+        : fronds([0, 0.02, 0], f ? 10 : 6, 0.95, 0.13, 0.62, ['#4f8a3a', '#6fa648', '#3c7030']),
+  },
+  // The valley.
+  {
+    arbol: (v, f) =>
+      v === 1
+        ? oak('#7a5a40', '#4c8f34', '#b8cc4c', 0.95)(v, f)
+        : birch('#ece6da', '#6fa838', '#e0dc62')(v, f),
+    alto: fir(5.2, '#3c7048', '#6fa05a'),
+    roca: (v) => boulder('#a39c90', v === 1 ? undefined : '#7fae4c', 1 + v * 4),
+    mata: (v, f) =>
+      v === 1
+        ? tuft('#a8c05a', 7, 0.6, '#ffd94f')
+        : bush('#4c8a3c', '#a8cc58', v ? ['#ffffff'] : ['#ff7f8a'], v, f),
+  },
+  // Old firs under the snow.
+  {
+    arbol: fir(6.4, '#34606c', '#eaf4fb'),
+    alto: fir(5, '#2c5058', '#cfe2ec'),
+    roca: (v) => boulder('#8b97a8', '#f4faff', 3 + v * 2),
+    mata: (v, f) =>
+      v === 1
+        ? bush('#3c6660', '#dcecf4', ['#ff5a5a'], v, f)
+        : boulder('#a9bac8', '#ffffff', 4 + v).map((p) => ({
+            ...p,
+            s: scaled(p.s, 0.4),
+            p: scaledAt(p.p, 0.4),
+          })),
+  },
+  // Sand.
+  {
+    arbol: palm,
+    alto: cactus,
+    roca: (v) => boulder('#d09a62', '#e8bd84', 5 + v * 2),
+    mata: (v) =>
+      v === 1
+        ? [
+            // Ribs of something that crossed no further.
+            ...[0, 1, 2, 3].flatMap((i) =>
+              [-1, 1].flatMap((s) => [
+                limb(
+                  [0.02 * s, 0.12, i * 0.3],
+                  [0.36 * s, 0.42, i * 0.3],
+                  0.04,
+                  0.035,
+                  '#efe4cc',
+                  5,
+                ),
+                limb(
+                  [0.36 * s, 0.42, i * 0.3],
+                  [0.26 * s, 0.78, i * 0.3],
+                  0.035,
+                  0.01,
+                  '#efe4cc',
+                  5,
+                ),
+              ]),
+            ),
+          ]
+        : tuft(v ? '#b89a4c' : '#d0b060', 7, 0.5),
+  },
+  // The jungle.
+  {
+    arbol: kapok,
+    alto: (v, f) =>
+      v === 1
+        ? [
+            ...trunk(
+              [
+                [0, 0, 0],
+                [0.1, 0.9, 0],
+                [0.05, 1.7, 0],
+              ],
+              0.17,
+              0.12,
+              '#8a8a4c',
+              3,
+            ),
+            ...fronds([0.05, 1.65, 0], f ? 9 : 6, 1.7, 0.36, 0.72, [
+              '#4fa03c',
+              '#7cc24c',
+              '#3c8434',
+            ]),
+          ]
+        : palm(v, f),
+    roca: (v) => boulder('#6f8068', '#4c9a3c', 4 + v * 3),
+    mata: (v, f) =>
+      v === 1
+        ? bush('#2c7a34', '#8fd04c', ['#ff4f7a', '#ffc93f'], v, f)
+        : fronds([0, 0.04, 0], f ? 9 : 6, 1.25, 0.24, 0.66, ['#3c9a3c', '#74c24c', '#2f7c34']),
+  },
+  // The volcano.
+  {
+    arbol: burnt,
+    alto: (v) => [
+      ...basalt(9, 2.3 + v * 0.4, '#463e44'),
+      { g: new OctahedronGeometry(0.16), c: '#ff7a30', glow: true, p: [0.5, 0.5, 0.62] },
+    ],
+    roca: (v) => boulder('#3d363b', undefined, 6 + v * 2),
+    mata: (v) => (v === 1 ? shards(4, 0.6, '#4a4046', '#ff8a34') : basalt(5, 0.6, '#51474c')),
+  },
+  // Crystal.
+  {
+    arbol: prism,
+    alto: () => shards(7, 3.4, '#7fa4ee', '#d4f0ff'),
+    roca: (v) => [...boulder('#7480b4', undefined, 3 + v), ...shards(4, 1.3, '#8fb4ff', '#e0f4ff')],
+    mata: (v) =>
+      v === 1
+        ? [
+            ...shroom(0.55, '#d6dcff', '#6fd0ff', '#ffffff', v),
+            ...shards(3, 0.4, '#a9c0ff', '#eaf6ff'),
+          ]
+        : shards(5, 0.7, '#9ab4f4', '#e2f2ff'),
   },
 ];
 function scaled(s: Part['s'], k: number): Part['s'] {

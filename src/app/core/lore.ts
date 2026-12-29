@@ -269,6 +269,118 @@ export const TALES: Record<MonsterId, [Tale, Tale]> = {
       secret: 'Guarda tu nombre escrito desde antes de que nacieras. Lo escribió con cuidado.',
     },
   ],
+  murcielago: [
+    {
+      epithet: 'El que ve con la voz',
+      kanji: '蝠',
+      text: 'Grita y escucha cómo vuelve el grito. Así sabe dónde está la pared, dónde el techo y dónde tu cuello.',
+      haunt: 'El techo de cualquier cueva. Mira arriba.',
+      secret: 'Si cantas flojito, se queda quieto a escuchar. No le digas a nadie que lo sabes.',
+    },
+    {
+      epithet: 'La que responde en la oscuridad',
+      kanji: '響',
+      text: 'Ningún eco es tuyo del todo: uno de cada tres es ella, que contesta. Cuando los tres suenan iguales, ya está detrás.',
+      haunt: 'La última sala, la que no tiene salida.',
+      secret: 'Conoce a cada una de sus crías por la voz. Son once mil.',
+    },
+  ],
+  hongo: [
+    {
+      epithet: 'Lo que creció mientras dormías',
+      kanji: '茸',
+      text: 'De lejos parece una seta grande. De cerca también, hasta que saca los puños de la tierra y se sacude las hojas.',
+      haunt: 'Bosques cerrados, siempre a la sombra.',
+      secret: 'Camina solo de noche y despacio, para no pisar a las pequeñas.',
+    },
+    {
+      epithet: 'El que piensa bajo tierra',
+      kanji: '菌',
+      text: 'Todas las setas del bosque son dedos de la misma mano. Él es la mano. Quien pisa una, se la ha estrechado sin querer.',
+      haunt: 'En el centro de los corros de brujas.',
+      secret: 'Lleva mil años intentando contar un chiste. Nadie se ha quedado al final.',
+    },
+  ],
+  oso: [
+    {
+      epithet: 'La colina que respira',
+      kanji: '熊',
+      text: 'Duerme tanto que le crece un prado encima. Lo peor que puede hacer un viajero es sentarse a descansar en él.',
+      haunt: 'El Bosque Hondo, donde no llega el sol.',
+      secret: 'Los pájaros anidan en su lomo. Por ellos se despierta con tanto cuidado.',
+    },
+    {
+      epithet: 'Más viejo que el camino',
+      kanji: '森',
+      text: 'El primer sendero de la pradera lo hizo él, yendo a beber. Todos los demás han ido detrás desde entonces.',
+      haunt: 'Junto al árbol más grueso que encuentres.',
+      secret: 'La cicatriz se la hizo un leñador. A su lado, desde entonces, nadie ha talado.',
+    },
+  ],
+  lagarto: [
+    {
+      epithet: 'Sangre fría, lanza recta',
+      kanji: '蜥',
+      text: 'No odia a nadie: guarda un río y cobra por cruzarlo. El precio lo decide según el brillo de tus botas.',
+      haunt: 'Selvas, orillas y el fondo de los valles.',
+      secret: 'Al amanecer se ponen en fila al sol y nadie habla. Es sagrado. Es la siesta.',
+    },
+    {
+      epithet: 'Corona de plumas y escamas',
+      kanji: '翠',
+      text: 'Ganó el tridente en un duelo de tres días en el que ninguno de los dos llegó a moverse. El otro parpadeó.',
+      haunt: 'La piedra más alta de la Selva de Jade.',
+      secret: 'Ha perdido la cola cuatro veces. Las tiene todas guardadas.',
+    },
+  ],
+  yeti: [
+    {
+      epithet: 'Huellas que nadie sigue',
+      kanji: '雪',
+      text: 'Los guías borran sus pisadas con una rama para que no se sepa que existe. Él hace lo mismo con las de los guías.',
+      haunt: 'El Pinar de la Luna y las cumbres.',
+      secret: 'Colecciona guantes perdidos. No le vale ninguno.',
+    },
+    {
+      epithet: 'Donde acaba el mapa',
+      kanji: '嵐',
+      text: 'Cuando la ventisca sopla hacia arriba, es que está tomando aire. Conviene estar lejos cuando lo suelte.',
+      haunt: 'En medio de la nieve, sin esconderse.',
+      secret: 'Los cuernos son de hielo y cada verano se le caen. Llora un poco.',
+    },
+  ],
+  momia: [
+    {
+      epithet: 'Guardia sin relevo',
+      kanji: '包',
+      text: 'Le prometieron que el turno acabaría al amanecer. La arena cubrió la ventana y para él todavía es de noche.',
+      haunt: 'Bajo las dunas, detrás de puertas selladas.',
+      secret: 'Si le das las buenas noches y te vas, no te persigue.',
+    },
+    {
+      epithet: 'El rey borrado de las piedras',
+      kanji: '墓',
+      text: 'Picaron su nombre en todas las paredes para que nadie lo recordara. Desde entonces lo pregunta a cada persona que ve.',
+      haunt: 'Una cámara de oro que cambia de sitio.',
+      secret: 'Su nombre está escrito dentro de las vendas, donde él no puede leerlo.',
+    },
+  ],
+  gusano: [
+    {
+      epithet: 'Lo que mueve las dunas',
+      kanji: '沙',
+      text: 'La arena no la empuja el viento. Cuando una duna avanza contra el aire, camina en zigzag y no mires atrás.',
+      haunt: 'El Mar de Dunas, a dos brazos de profundidad.',
+      secret: 'Es ciego y le gusta la música. Los tambores lo llaman; una flauta lo duerme.',
+    },
+    {
+      epithet: 'El hambre del desierto',
+      kanji: '呑',
+      text: 'Se tragó una caravana entera con sus campanillas. Cuando pasa por debajo, todavía se oyen.',
+      haunt: 'Donde la arena no tiene ni una huella.',
+      secret: 'El oasis está ahí porque un día se detuvo a descansar.',
+    },
+  ],
 };
 /** Wins needed to read the note in the margin: common creature, leader. */
 export const SECRET_AT = [10, 3] as const;

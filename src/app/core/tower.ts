@@ -92,6 +92,13 @@ const LORDS: MonsterId[] = [
   'ent',
   'jabali',
   'goblin',
+  'yeti',
+  'momia',
+  'gusano',
+  'oso',
+  'lagarto',
+  'hongo',
+  'murcielago',
 ];
 export const lordOf = (floor: number) => LORDS[blockOf(floor) % LORDS.length];
 

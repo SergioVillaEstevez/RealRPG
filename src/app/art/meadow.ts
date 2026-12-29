@@ -29,7 +29,17 @@ const PETALS = [
   ['#8ffff0', '#c6ff9a', '#f0b8ff'],
   ['#ff6a3c', '#ffb04c', '#ff4f5e'],
   ['#ff9cf0', '#9ad8ff', '#fff2a8'],
+  ['#ffffff', '#c9a8ff', '#8fd0ff'],
+  ['#ffffff', '#ffcf3f', '#ff6f7a'],
+  ['#ffffff', '#bfe0ff', '#a9b8ff'],
+  ['#ff8fb0', '#fff0c8', '#ffb04c'],
+  ['#ff5a7a', '#ffc93f', '#ff8fe0'],
+  ['#ff6a3c', '#ffb04c', '#ff4f5e'],
+  ['#9affff', '#c9b0ff', '#ffffff'],
 ];
+/** Lands that fit in the last byte of the soil: 16, and how much grows, in steps. */
+export const soilByte = (land: number, full: number) => land * 16 + full * 14.4 + 0.5;
+export const soilOf = (byte: number) => ({ land: byte >> 4, full: (byte % 16) / 14.4 });
 /** Those who bend the grass as they go. */
 export const FEET = 4;
 
@@ -40,7 +50,7 @@ export interface Plot {
 }
 const vertex = ({ span, side }: Plot) => /* glsl */ `
 uniform sampler2D high, soil; uniform vec3 at; uniform float reach, t, gale, bloom; uniform vec4 feet[${FEET}];
-uniform vec3 petals[18], tone;
+uniform vec3 petals[${PETALS.length * 3}], tone;
 attribute vec4 spot; attribute vec2 part;
 varying vec3 c, l, wp; varying float tip;
 ${NATURE_GLSL}
@@ -61,7 +71,7 @@ void main(){
   // The same tufts go round and round: those left behind come up ahead.
   vec2 p=mod(spot.xy-at.xz+reach,2.*reach)-reach+at.xz;
   vec4 s=texture2D(soil,(p/${(span / (side - 1)).toFixed(4)}+${((side - 1) / 2).toFixed(1)}+.5)/${side.toFixed(1)});
-  float land=floor(s.a*8.), full=fract(s.a*8.)/.9;
+  float cell=s.a*15.9375+.004, land=floor(cell), full=fract(cell)/.9;
   float gap=distance(p,at.xz)/reach;
   float field=nn(p*.11+3.), k;
   if(bloom>.5) k=step(.56,field)*step(.3,full)*step(spot.w,.25+field);

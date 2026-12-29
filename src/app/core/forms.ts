@@ -269,6 +269,114 @@ export const FORMS: Record<MonsterId, Form> = {
     ],
     ultimate: u('Fin del contrato', '#ff3b6d', 'cast', 16, 7, 'Se lo lleva todo.'),
   },
+  murcielago: {
+    text: 'Vuela a oscuras y bebe vida',
+    element: 'sombra',
+    melee: true,
+    pace: 1.4,
+    atk: 1.05,
+    taken: 0.95,
+    skills: [
+      k('Colmillo doble', '#ff6f8a', 'slash', 3, 2, 4, 'Muerde y se cura.', { heal: 0.05 }),
+      k('Chillido', '#d6b8ff', 'cast', 2.2, 3, 7, 'Un sonido que tumba.', { stun: 1.4 }),
+    ],
+    ultimate: u('La colonia despierta', '#b48cff', 'slash', 12, 9, 'Son miles.', { heal: 0.12 }),
+  },
+  hongo: {
+    text: 'Aguanta y llena el aire de esporas',
+    element: 'veneno',
+    melee: false,
+    pace: 0.95,
+    atk: 1.1,
+    taken: 0.7,
+    skills: [
+      k('Nube de esporas', '#b6ff6a', 'cast', 3.4, 4, 5, 'Respirar ya es mala idea.', {
+        element: true,
+      }),
+      k('Echar raíces', '#8fe0a0', 'cast', 0, 0, 9, 'Quieto, sano y tranquilo.', {
+        heal: 0.2,
+        shield: 0.15,
+      }),
+    ],
+    ultimate: u('Corro de brujas', '#d08bff', 'cast', 12, 6, 'El círculo se cierra.', {
+      stun: 1.2,
+    }),
+  },
+  oso: {
+    text: 'Mucha vida y zarpas enormes',
+    melee: true,
+    pace: 1.15,
+    atk: 1.25,
+    taken: 0.65,
+    skills: [
+      k('Zarpazo de musgo', '#ffb96a', 'slash', 3.6, 2, 4, 'Dos manos, cuatro surcos.'),
+      k('Siesta de invierno', '#9cd07a', 'cast', 0, 0, 10, 'Un sueño corto que cura.', {
+        heal: 0.24,
+      }),
+    ],
+    ultimate: u('El bosque ruge', '#ff9a4c', 'slash', 13, 5, 'Hasta los árboles se apartan.', {
+      stun: 1.2,
+    }),
+  },
+  lagarto: {
+    text: 'Lanza larga y pies ligeros',
+    element: 'veneno',
+    melee: true,
+    pace: 1.3,
+    atk: 1.2,
+    taken: 0.9,
+    skills: [
+      k('Lanza de caña', '#7fe0a0', 'slash', 3.5, 3, 4, 'Tres estocadas seguidas.'),
+      k('Dardos de la selva', '#c6ff5a', 'shoot', 3.4, 5, 7, 'Untados con algo verde.', {
+        element: true,
+      }),
+    ],
+    ultimate: u('Danza del cacique', '#ffb02e', 'slash', 12.5, 9, 'Nadie ve la lanza volver.'),
+  },
+  yeti: {
+    text: 'Puños de hielo y piel gruesa',
+    element: 'hielo',
+    melee: true,
+    pace: 1,
+    atk: 1.3,
+    taken: 0.65,
+    skills: [
+      k('Puño de ventisca', '#9fe4ff', 'slash', 3.8, 1, 5, 'Frío y peso a la vez.', { stun: 1 }),
+      k('Bola de alud', '#eaf8ff', 'shoot', 3.8, 1, 7, 'Empieza pequeña.', { element: true }),
+    ],
+    ultimate: u('Se rompe la cumbre', '#bff0ff', 'cast', 13.5, 4, 'Media montaña cuesta abajo.', {
+      stun: 1.5,
+    }),
+  },
+  momia: {
+    text: 'Maldice y no se cansa',
+    element: 'sombra',
+    melee: true,
+    pace: 1.05,
+    atk: 1.25,
+    taken: 0.75,
+    skills: [
+      k('Hoja curva', '#ffd98a', 'slash', 3.6, 3, 4, 'El filo va por fuera.'),
+      k('Vendas vivas', '#eadcb0', 'shoot', 2.4, 2, 7, 'Atan y aprietan.', { stun: 1.8 }),
+    ],
+    ultimate: u('Tormenta del faraón', '#ffc94a', 'cast', 13, 6, 'La arena recuerda a su rey.'),
+  },
+  gusano: {
+    text: 'Se hunde, sale y se lo traga todo',
+    melee: true,
+    pace: 1.1,
+    atk: 1.4,
+    taken: 0.75,
+    skills: [
+      k('Fauces', '#ffb070', 'slash', 4.2, 1, 5, 'Un solo bocado.'),
+      k('Géiser de arena', '#e8c48f', 'cast', 3.8, 3, 7, 'El suelo salta por los aires.', {
+        stun: 0.8,
+      }),
+    ],
+    ultimate: u('Bajo tus pies', '#ff8a4c', 'cast', 14.5, 3, 'Sale justo donde estabas.', {
+      stun: 1.2,
+    }),
+  },
 };
 export const MONSTER_IDS = Object.keys(FORMS) as MonsterId[];
 

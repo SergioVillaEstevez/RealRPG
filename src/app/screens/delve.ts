@@ -17,16 +17,17 @@ import { MONSTERS, RANK_COLORS, RANKS } from '../core/data';
 import {
   bossPack,
   cleared,
-  DUNGEONS,
   groundOf,
-  layout,
   packEncounter,
+  placeOf,
   roomAt,
   sees,
   slide,
   tileAt,
 } from '../core/dungeon';
-import { Loot } from '../core/models';
+import { mapOf } from '../core/cave';
+import { MATS } from '../core/craft';
+import { Loot, MatId } from '../core/models';
 import { Body } from '../core/motion';
 import { CueKey } from '../ui/cue';
 import { Icon } from '../ui/icon';
@@ -50,7 +51,7 @@ interface Group extends Band {
 type Act =
   | { kind: 'alma'; soul: Soul }
   | { kind: 'espiritu'; w: Wisp }
-  | { kind: 'cofre'; i: number }
+  | { kind: 'cofre' | 'veta'; i: number }
   | { kind: 'fuente' | 'puerta' | 'salir' | 'portal' };
 
 /** Exploring a dungeon: walking, fighting its monsters, chests, the key and the boss. */
@@ -193,7 +194,9 @@ type Act =
             <p>Puedes seguir más tarde desde este mismo punto.</p>
             <button class="btn block" (click)="home()">Guardar y salir</button>
             <button class="btn ghost block" (click)="leaving.set(false)">Seguir explorando</button>
-            <button class="quit" (click)="abandon()">Abandonar esta mazmorra</button>
+            <button class="quit" (click)="abandon()">
+              Abandonar {{ map.cave ? 'esta cueva' : 'esta mazmorra' }}
+            </button>
           </div>
         </div>
       }
@@ -202,7 +205,7 @@ type Act =
           <i class="rush" style="color: rgba(255, 210, 87, 0.35)"></i>
           <span class="kanji" aria-hidden="true">制覇</span>
           <div class="win stack" role="dialog" aria-label="Mazmorra completada">
-            <h1>Mazmorra completada</h1>
+            <h1>{{ map.cave ? 'Cueva explorada' : 'Mazmorra completada' }}</h1>
             <p class="row between">
               Grupos vencidos <b class="num">{{ d.packs }} / {{ map.packs.length }}</b>
             </p>
@@ -210,7 +213,14 @@ type Act =
               Cofres abiertos <b class="num">{{ d.chests }} / {{ map.chests.length }}</b>
             </p>
             @if (rift) {
-              <p>La brecha se ha cerrado.</p>
+              @if (map.cave) {
+                <p class="row between">
+                  Vetas picadas <b class="num">{{ d.veins }} / {{ map.veins!.length }}</b>
+                </p>
+                <p>Mañana habrá algo nuevo aquí dentro.</p>
+              } @else {
+                <p>La brecha se ha cerrado.</p>
+              }
               <button class="btn gold block" (click)="finish()">Volver al mundo</button>
             } @else {
               <button class="btn gold block" (click)="abandon()">Elegir otra mazmorra</button>
@@ -230,8 +240,8 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
   /** As it was on arrival; changes are read from `now`. */
   private readonly start = this.game.run()!;
   protected readonly rift = !!this.start.rift;
-  protected readonly map = layout(this.start.seed, this.start.rank, this.start.level);
-  protected readonly info = DUNGEONS[this.start.rank];
+  protected readonly map = mapOf(this.start);
+  protected readonly info = placeOf(this.start);
   protected readonly rank = RANKS[this.start.rank];
   protected readonly color = RANK_COLORS[this.start.rank];
   private readonly now = computed(() => this.game.run() ?? this.start);
@@ -242,6 +252,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
       return r.opened.includes(3)
         ? { icon: 'portal', text: 'Sal por el portal' }
         : { icon: 'chest', text: 'Abre el cofre del jefe' };
+    if (r.cave) return { icon: 'crown', text: 'Llega al fondo y vence a quien vive aquí' };
     if (r.door) return { icon: 'crown', text: 'Vence al jefe' };
     if (r.key) return { icon: 'lock', text: 'Abre la puerta sellada' };
     return { icon: 'lock', text: 'Busca el cofre con la llave' };
@@ -249,7 +260,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
   protected readonly act = signal<Act | null>(null);
   protected readonly found = signal<{ loot: Loot; overflow: number; key: boolean } | null>(null);
   protected readonly leaving = signal(false);
-  protected readonly done = signal<{ packs: number; chests: number } | null>(null);
+  protected readonly done = signal<{ packs: number; chests: number; veins: number } | null>(null);
 
   protected readonly ground = groundOf(this.map, () => !this.now().door);
   protected readonly body = new Body({ x: this.start.x, z: this.start.z }, this.ground);
@@ -269,6 +280,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     s.camera.updateProjectionMatrix();
     const w = (this.world = new DungeonWorld(s, this.map, run.rank, run.seed));
     run.opened.forEach((i) => w.setChest(i, true, true));
+    run.mined?.forEach((i) => w.setVein(i, false));
     w.setDoor(run.door, true);
     w.setSpring(!run.drunk);
     w.setPortal(cleared(this.map, run));
@@ -461,6 +473,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     const l = this.map;
     const r = this.now();
     const by = (p: { x: number; z: number }, d: number) => this.gap(p) < d;
+    const vein = l.veins?.findIndex((v, i) => !r.mined?.includes(i) && by(v, 1.5)) ?? -1;
     let act: Act | null = null;
     const soul = this.feel();
     const w = this.wisp();
@@ -472,6 +485,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     else if (soul) act = { kind: 'alma', soul };
     else if (this.brawl()!.hot) act = null;
     else if (chest >= 0) act = { kind: 'cofre', i: chest };
+    else if (vein >= 0) act = { kind: 'veta', i: vein };
     else if (!r.drunk && by(l.spring, 2)) act = { kind: 'fuente' };
     else if (!r.door && by(l.door, 2.4)) act = { kind: 'puerta' };
     else if (cleared(l, r) && by(l.portal, 1.2)) act = { kind: 'portal' };
@@ -479,7 +493,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     const old = this.act();
     if (
       old?.kind !== act?.kind ||
-      (act?.kind === 'cofre' && old?.kind === 'cofre' && old.i !== act.i) ||
+      (act && old && 'i' in act && 'i' in old && old.i !== act.i) ||
       (act?.kind === 'alma' && old?.kind === 'alma' && old.soul !== act.soul)
     )
       this.act.set(act);
@@ -499,6 +513,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     if (a.kind === 'espiritu') return { icon: 'spirit', label: 'Capturar' };
     return {
       cofre: { icon: 'chest', label: 'Abrir' },
+      veta: { icon: 'ore', label: 'Picar' },
       fuente: { icon: 'drop', label: 'Beber' },
       puerta: { icon: 'lock', label: this.now().key ? 'Abrir' : 'Sellada' },
       salir: { icon: 'portal', label: 'Salir' },
@@ -542,6 +557,9 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
         });
         break;
       }
+      case 'veta':
+        this.dig(a.i);
+        break;
       case 'fuente':
         this.game.drinkSpring();
         this.world.setSpring(false);
@@ -570,8 +588,44 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
         break;
       case 'portal':
         this.release();
-        this.done.set({ packs: this.now().dead.length, chests: this.now().opened.length });
+        this.done.set({
+          packs: this.now().dead.length,
+          chests: this.now().opened.length,
+          veins: this.now().mined?.length ?? 0,
+        });
     }
+  }
+  /** Three blows with the pickaxe, and the vein comes apart. */
+  private dig(i: number) {
+    const v = this.map.veins![i];
+    this.release();
+    this.act.set(null);
+    this.face = Math.atan2(v.x - this.at.x, v.z - this.at.z);
+    this.caught = true;
+    this.arm('pico');
+    const at = new Vector3(v.x, 0.5, v.z);
+    const color = v.rare ? '#7fdcff' : '#ffb070';
+    for (let k = 0; k < 3; k++) {
+      this.later(k * 620, () => this.hero.play('mine'));
+      this.later(k * 620 + 330, () => {
+        this.stage.burst(at, color, 14, 0.8);
+        debris(this.stage, at, '#aab2c8', 7, 0.7, 0.05);
+      });
+    }
+    this.later(1720, () => {
+      this.caught = false;
+      this.arm();
+      const got = this.game.mine(i);
+      if (!got) return;
+      this.world.setVein(i, false);
+      debris(this.stage, at, color, 16, 1, 0.07);
+      this.game.notify(
+        (Object.entries(got) as [MatId, number][])
+          .map(([m, n]) => `${MATS[m].name} ×${n}`)
+          .join(', '),
+        color,
+      );
+    });
   }
   protected home() {
     this.keep();
@@ -632,6 +686,10 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     l.chests.forEach((c, i) => {
       if (r.seen.includes(c.room) && !r.opened.includes(i))
         dot(c.x, c.z, c.kind === 'llave' ? '#d59bff' : '#ffc94a', 5);
+    });
+    l.veins?.forEach((v, i) => {
+      if (!r.mined?.includes(i) && this.gap(v) < 14)
+        dot(v.x, v.z, v.rare ? '#7fdcff' : '#ff9a4c', 3);
     });
     if (r.key && !r.door) dot(l.door.x, l.door.z, '#ffc94a', 7);
     if (cleared(l, r)) dot(l.portal.x, l.portal.z, '#ffd257', 6);

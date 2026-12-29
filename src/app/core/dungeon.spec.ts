@@ -9,6 +9,7 @@ import {
   slide,
   tileAt,
 } from './dungeon';
+import { cavern } from './cave';
 import { Rank } from './models';
 
 /** Tiles a body can walk to from the entrance. */
@@ -89,4 +90,26 @@ describe('dungeons', () => {
       expect(chestIn(l, run, 3, 'mago').gold).toBe(chestIn(l, run, 3, 'mago').gold);
     }
   });
+});
+
+describe('caves', () => {
+  it('leads everywhere, and nobody waits at the entrance', () => {
+    for (let i = 0; i < 90; i++) {
+      const [seed, rank] = [i * 7919 + 3, (i % 6) as Rank];
+      const l = cavern(seed, rank, 20);
+      expect(l).toEqual(cavern(seed, rank, 20));
+      expect(l.chests[3].kind).toBe('jefe');
+      const free = reach(l, false);
+      l.chests.forEach((c) => expect(close(free, c, 1.5)).toBe(true));
+      l.packs.forEach((p) => {
+        expect(close(free, p, 1)).toBe(true);
+        expect(Math.hypot(p.x - l.rooms[0].x, p.z - l.rooms[0].z)).toBeGreaterThan(7);
+      });
+      l.veins!.forEach((v) => expect(close(free, v, 1.45)).toBe(true));
+      expect(l.veins!.length).toBeGreaterThan(4);
+      expect(close(free, l.spring, 1.9)).toBe(true);
+      expect(close(free, l.exit, 0.9)).toBe(true);
+      expect(close(free, l.portal, 1.1)).toBe(true);
+    }
+  }, 20_000);
 });

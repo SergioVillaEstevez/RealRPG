@@ -59,6 +59,13 @@ const STYLE: Record<MonsterId, Blow[]> = {
   ent: ['brutal', 'pisoton', 'escupe'],
   fenix: ['escupe', 'escupe', 'embestida', 'zarpazo'],
   demonio: ['zarpazo', 'brutal', 'embestida', 'escupe'],
+  murcielago: ['embestida', 'embestida', 'zarpazo', 'escupe'],
+  hongo: ['escupe', 'escupe', 'brutal', 'pisoton'],
+  oso: ['zarpazo', 'zarpazo', 'brutal', 'embestida'],
+  lagarto: ['zarpazo', 'embestida', 'zarpazo', 'brutal'],
+  yeti: ['brutal', 'pisoton', 'brutal', 'escupe'],
+  momia: ['zarpazo', 'brutal', 'escupe'],
+  gusano: ['brutal', 'escupe', 'embestida', 'pisoton'],
 };
 /** What the lord of each kind adds once it takes the fight seriously. */
 const LORDS: Record<MonsterId, Blow[]> = {
@@ -77,6 +84,13 @@ const LORDS: Record<MonsterId, Blow[]> = {
   ent: ['onda', 'lluvia'],
   fenix: ['lluvia', 'onda'],
   demonio: ['furia', 'lluvia', 'onda'],
+  murcielago: ['furia', 'lluvia'],
+  hongo: ['lluvia', 'onda'],
+  oso: ['furia', 'onda'],
+  lagarto: ['furia', 'lluvia'],
+  yeti: ['onda', 'lluvia'],
+  momia: ['lluvia', 'furia'],
+  gusano: ['onda', 'lluvia'],
 };
 const heavy = (b: Blow) => b === 'brutal' || b === 'pisoton' || b === 'onda';
 /** Lands on a spot instead of around the monster. */

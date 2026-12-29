@@ -1,5 +1,5 @@
 import { MatId, Save } from './models';
-import { type Prop, type Source, stuffOf } from './realm';
+import { type Prop, type Source, stuffOf, rankOf } from './realm';
 import { Rng } from './rng';
 
 export const MATS: Record<MatId, { name: string; icon: string; color: string; from: string }> = {
@@ -75,12 +75,12 @@ export function gathered(s: Source, night: boolean, rain: boolean, skill = 1): B
 /** What a tree or a rock leaves behind. */
 export function felled(p: Prop, seed: number): Bill {
   const rng = new Rng(seed);
-  const n = rng.int(2, 3) + (p.region >= 3 ? 1 : 0);
+  const n = rng.int(2, 3) + (rankOf(p.region) >= 3 ? 1 : 0);
   if (stuffOf(p) === 'madera') return { madera: n };
   return {
     piedra: n,
     ...(rng.next() < 0.14 && { hierro: 1 }),
-    ...(p.region >= 4 && rng.next() < 0.04 && { diamante: 1 }),
+    ...(rankOf(p.region) >= 4 && rng.next() < 0.04 && { diamante: 1 }),
   };
 }
 

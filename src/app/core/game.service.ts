@@ -18,9 +18,10 @@ import {
   Spot,
   StatId,
 } from './models';
-import { MAP, plaza, TOWNS } from './realm';
+import { MAP, plaza, type Source, TOWNS } from './realm';
 import { captured, formOf } from './forms';
-import { bossPack, chestIn, layout, newRun, RUN_VERSION } from './dungeon';
+import { bossPack, chestIn, newRun, RUN_VERSION } from './dungeon';
+import { mapOf, newCave } from './cave';
 import {
   derive,
   infuseCost,
@@ -41,14 +42,15 @@ import {
 } from './rules';
 import { ElementId, elementOf } from './elements';
 import { bonusOf, canLearn, cleanLearned, equippedSkills, freePoints, nodeOf } from './skills';
-import { randomSeed, Rng } from './rng';
+import { randomSeed, hash, Rng } from './rng';
 import { SPEC_LEVEL, specCost, specOf, SPECS, squadOf } from './specs';
 import { itemKey, killKey } from './lore';
 import { CROWN, MonarchId, monarchOf, PathId, pointsLeft, reach, swapCost } from './monarch';
 import { isLord, lawsOf, prize, towerOf } from './tower';
 import { MOUNT_OF, stableOf } from './mounts';
 import { GROWS, MOST, Piece, PIECES, Spot as Site } from './build';
-import { added, BREW, canMake, RECIPES } from './craft';
+import { added, BREW, canMake, gathered, RECIPES } from './craft';
+import { Room, rummaged, Trinket, Visit } from './inside';
 import { advance, Chat, chatWith, Deed, DIARY, Errand, errandDay } from './tales';
 import { sceneNow } from './scenes';
 import { CODES } from './codes';
@@ -112,6 +114,8 @@ export class GameService {
   readonly save = signal<Save | null>(load());
   readonly encounter = signal<Encounter | null>(null);
   readonly shop = signal<Spot | null>(null);
+  /** The house one has gone into. */
+  readonly visit = signal<Visit | null>(null);
   readonly toast = signal<{ text: string; color?: string } | null>(null);
   /** Set when a level is gained; the shell shows the level-up window. */
   readonly levelUp = signal<number | null>(null);
@@ -668,6 +672,33 @@ export class GameService {
     this.gather(mats);
     return mats;
   }
+  /** Until when something of a house has been used: it is there again the next day. */
+  private tomorrow() {
+    return new Date().setHours(24, 0, 0, 0);
+  }
+  /** Looks inside a piece of furniture. Nothing, if it was already done today. */
+  rummage(key: string, kind: Room, rank: Rank): Trinket | null {
+    const s = this.save()!;
+    if ((s.used[key] ?? 0) > Date.now()) return null;
+    const until = this.tomorrow();
+    const got = rummaged(kind, rank, hash(key + until));
+    this.use(key, until);
+    this.gather(got.mats);
+    if (got.gold || got.potion)
+      this.patch((v) => ({ gold: v.gold + got.gold, potions: v.potions + (got.potion ? 1 : 0) }));
+    return got;
+  }
+  /** Prays at an altar: it heals, and once a day it also protects. */
+  pray(key: string): boolean {
+    const s = this.save()!;
+    const first = !((s.used[key] ?? 0) > Date.now());
+    if (first) this.use(key, this.tomorrow());
+    this.patch((v) => ({
+      hp: 1,
+      ...(first && { brews: { ...v.brews, def: Math.max(v.brews?.def ?? 0, Date.now() + BREW) } }),
+    }));
+    return first;
+  }
   /** Makes something out of what was gathered. The new piece, if it is one. */
   craft(id: string): Item | boolean {
     const s = this.save();
@@ -824,8 +855,11 @@ export class GameService {
     return r?.v === RUN_VERSION ? r : null;
   });
   /** Everyone starts rested: at home there is no tavern to go to. */
-  startRun(rank: Rank, rift?: Run['rift']) {
-    this.patch((s) => ({ run: { ...newRun(randomSeed(), rank, s.level), rift }, hp: 1 }));
+  startRun(rank: Rank, rift?: Run['rift'], cave = false) {
+    this.patch((s) => ({
+      run: { ...(cave ? newCave : newRun)(randomSeed(), rank, s.level), rift },
+      hp: 1,
+    }));
   }
   explore(change: Partial<Run>) {
     if (this.run()) this.patch((s) => ({ run: { ...s.run!, ...change } }));
@@ -836,7 +870,7 @@ export class GameService {
   private afterPack(enc: Encounter, win: boolean) {
     const run = this.run();
     if (!run || enc.pack === undefined) return;
-    const map = layout(run.seed, run.rank, run.level);
+    const map = mapOf(run);
     if (!win) {
       // Wakes up at the entrance, rested. What was beaten stays beaten.
       const { x, z } = map.rooms[0];
@@ -857,7 +891,7 @@ export class GameService {
   loot(i: number): { loot: Loot; overflow: number } | null {
     const run = this.run();
     if (!run || run.opened.includes(i)) return null;
-    const map = layout(run.seed, run.rank, run.level);
+    const map = mapOf(run);
     const loot = chestIn(map, run, i, this.save()!.hero.cls);
     this.explore({
       opened: [...run.opened, i],
@@ -865,6 +899,17 @@ export class GameService {
     });
     this.openedChest();
     return { loot, overflow: this.collect(loot) };
+  }
+  /** Breaks a vein of the cave and gives what was in it. */
+  mine(i: number): Partial<Record<MatId, number>> | null {
+    const run = this.run();
+    const v = run && mapOf(run).veins?.[i];
+    if (!v || run.mined?.includes(i)) return null;
+    this.explore({ mined: [...(run.mined ?? []), i] });
+    const mats = gathered({ ...v, kind: 'veta', rank: run.rank } as Source, false, false);
+    if (new Rng(v.seed).next() < 0.05 + run.rank * 0.03) mats.diamante = 1;
+    this.gather(mats);
+    return mats;
   }
   drinkSpring() {
     this.patch((s) => ({ hp: 1, run: { ...s.run!, drunk: true } }));

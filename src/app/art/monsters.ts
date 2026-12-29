@@ -6,6 +6,7 @@ import { addWeapon } from './gear';
 import { HUMAN_CLIPS, humanBody, humanBones, humanMotion } from './hunter';
 import { facet, loft, lock, Paint, Rig, Skin, spike, V3 } from './kit';
 import { addArmor } from './tailor';
+import { bat, bear, lizard, mummy, toadstool, worm, yeti } from './fauna';
 import { boar, demon, minotaur, phoenix, scorpion, serpent, treant } from './wilds';
 
 /** A beast with its own way of fighting. */
@@ -1524,5 +1525,19 @@ export function buildMonster(id: MonsterId, boss: boolean, ridden = false): Acto
       return minotaur(boss);
     case 'demonio':
       return demon(boss);
+    case 'oso':
+      return bear(boss);
+    case 'yeti':
+      return yeti(boss);
+    case 'gusano':
+      return worm(boss);
+    case 'momia':
+      return mummy(boss);
+    case 'lagarto':
+      return lizard(boss);
+    case 'hongo':
+      return toadstool(boss);
+    case 'murcielago':
+      return bat(boss);
   }
 }

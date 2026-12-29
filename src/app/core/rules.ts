@@ -447,13 +447,13 @@ export const pale = (look: Look): Look => ({
 const WOMEN =
   /^(Capitana|Hermana|Exploradora|Madre|Centinela|Molinera|Abuela|Regatera|Raicera|Fundidora|Niña|Pía)/;
 /** A neighbour of the virtual world: always the same one for the same name, with the face in view. */
-export function neighbour(name: string, level: number) {
+export function neighbour(name: string, level: number, as?: 'a' | 'b') {
   const rng = new Rng(name.length * 977 + name.charCodeAt(0));
   const child = name.startsWith('Niña');
   const guard = /^(Capitana|Centinela|Vigía)/.test(name);
   const { hero, equip } = randomHunter(rng, level, guard ? 'tanque' : undefined);
   const { look } = hero;
-  const body = WOMEN.test(name) ? 'b' : 'a';
+  const body = as ?? (WOMEN.test(name) ? 'b' : 'a');
   look.hair = rng.pick(HAIR_FOR[body].slice(0, 5));
   look.body = child ? 'a' : body;
   if (/^(Abuel|Madre|Veterano)/.test(name)) {

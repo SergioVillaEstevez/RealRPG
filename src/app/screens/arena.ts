@@ -8,11 +8,11 @@ import { alarm, glow, shadow } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
 import { buildRegalia, Regalia } from '../art/monarch';
 import { buildMonster } from '../art/monsters';
-import { TONE } from '../art/kit';
+import { Rig, TONE } from '../art/kit';
 import { Stage } from '../art/stage';
 import { aura } from '../art/aura';
 import { patiently } from '../art/toil';
-import { edgeTrail } from '../art/tools';
+import { buildTool, edgeTrail, Tool } from '../art/tools';
 import { CLASSES, RANK_COLORS } from '../core/data';
 import { blowColor, ELEMENTS } from '../core/elements';
 import {
@@ -1234,5 +1234,21 @@ export abstract class Arena implements Playable {
       fn();
     }, ms);
     this.timers.add(t);
+  }
+
+  private tools: Partial<Record<Tool, Rig>> = {};
+  /** The tools went away with the old body. */
+  protected unarm() {
+    this.tools = {};
+  }
+  /** Puts a tool in the hand, or nothing at all. Without telling, the weapon goes back. */
+  protected arm(tool?: Tool | null) {
+    const b = this.hero.rig.bones;
+    b['armsR'].visible = b['armsL'].visible = b['shield'].visible = tool === undefined;
+    for (const t of Object.values(this.tools)) t.root.visible = false;
+    if (!tool) return;
+    const t = (this.tools[tool] ??= buildTool(tool));
+    b['handR'].add(t.root);
+    t.root.visible = true;
   }
 }

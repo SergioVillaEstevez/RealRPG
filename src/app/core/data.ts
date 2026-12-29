@@ -394,6 +394,18 @@ export const MONSTERS: Record<
   ent: { name: 'Ent podrido', boss: 'Corazón del bosque muerto', minLevel: 15, tempo: 1.3 },
   fenix: { name: 'Fénix de ceniza', boss: 'Ave del último sol', minLevel: 23, tempo: 0.95 },
   demonio: { name: 'Demonio del vacío', boss: 'Archidemonio', minLevel: 30, tempo: 1.05 },
+  murcielago: { name: 'Murciélago de gruta', boss: 'Madre del eco', minLevel: 2, tempo: 0.8 },
+  hongo: { name: 'Seta caminante', boss: 'Rey de las esporas', minLevel: 4, tempo: 1.15 },
+  oso: { name: 'Oso de musgo', boss: 'Abuelo del bosque', minLevel: 6, tempo: 1.2 },
+  lagarto: { name: 'Lancero escamado', boss: 'Cacique de jade', minLevel: 10, tempo: 0.95 },
+  yeti: { name: 'Yeti de las cumbres', boss: 'Señor de la ventisca', minLevel: 11, tempo: 1.25 },
+  momia: { name: 'Guardián vendado', boss: 'Faraón sin nombre', minLevel: 14, tempo: 1.05 },
+  gusano: {
+    name: 'Gusano de las dunas',
+    boss: 'Devorador de caravanas',
+    minLevel: 18,
+    tempo: 1.15,
+  },
 };
 
 /** Recommended level for a raid of each rank. */

@@ -311,7 +311,9 @@ void main(){
   vec2 side=vec2(abs(n.x)>abs(n.z)?u.y:u.x,w.y);
   float bare=smoothstep(.13,.3,1.-n.y+(mid.r-.5)*.1);
   if(bare>0.) t.a=mix(t.a,texture2D(map,side/4.6).a,.75);
-  vec4 g=mixes; g.a=max(g.a,bare); g.rgb*=1.-g.a;
+  // Loose sand holds no rock: it is marked as sand and rock at the same time.
+  float loose=clamp(mixes.g+mixes.a-1.,0.,1.);
+  vec4 g=mixes; g.a=max(g.a,bare)*(1.-loose); g.rgb*=1.-g.a;
   // Bald patches in the grass.
   float bald=smoothstep(.62,.8,mid.r*.55+big.g*.45)*g.r*.55; g.r-=bald; g.b+=bald;
   // What stands higher shows over the rest, instead of melting together.
