@@ -542,6 +542,9 @@ export class Brawl {
         this.last = e.to;
         if (!e.proc) a.hit();
         if (!e.proc) a.jar(e.crit || e.last ? 1.5 : 0.8);
+        // Unless it is busy with a blow of its own, it feels this one.
+        const free = e.to.state === 'acecha' || e.to.state === 'repone';
+        if (free && !e.proc && !e.pet && (!e.to.foe.boss || e.crit || e.last)) a.play('hurt');
         const own = !e.pet && !e.proc;
         if (own && !e.color && fight.melee) {
           hero.jar(e.last ? 0.7 : 0.35);
@@ -598,7 +601,7 @@ export class Brawl {
       }
       case 'windup': {
         const a = ring.view(e.by);
-        a?.play('windup');
+        a?.wind(e.by.blow, e.by.t);
         if (e.by.blow === 'onda') ring.say('¡Salta!', '#ffd21f');
         if (a) s.flash(this.at(a, 0.85), '#ff7a1f', 1.2);
         break;
@@ -619,7 +622,7 @@ export class Brawl {
       case 'strike': {
         const a = ring.view(e.by);
         if (!a) break;
-        a.play('strike');
+        a.strike(e.by.blow);
         if (e.by.blow === 'pisoton') {
           s.shockwave(a.root.position, '#ff4f6d', 1.5);
           debris(s, this.at(a, 0.15), '#a89a80', 18, 1.1, 0.1);

@@ -2,34 +2,25 @@ import {
   BufferAttribute,
   BufferGeometry,
   CylinderGeometry,
-  DoubleSide,
   Group,
   IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   PlaneGeometry,
   Vector3,
 } from 'three';
 import { ElementId, ELEMENTS } from '../core/elements';
 import { splash, swirl } from './aura';
-import { blaze, column, DRAWING } from './fx';
-import { debris, fangs, hull } from './spells';
+import { blaze, column } from './fx';
+import { debris, fangs } from './spells';
 import { Stage } from './stage';
 
 const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
 const rand = (n: number) => (Math.random() - 0.5) * n;
 
-/** Flat colour that covers what is behind, unlike light. */
-const ink = (color: string) =>
-  new MeshBasicMaterial({
-    color,
-    transparent: true,
-    depthWrite: false,
-    side: DoubleSide,
-    fog: false,
-  });
+/** Seconds that each line of a lightning lasts. */
+const FLICKER = 1 / 26;
 
 /** Lightning: a broken line that is drawn anew several times before it goes out. */
 export function lightning(
@@ -55,9 +46,9 @@ export function lightning(
     g.setIndex(idx);
     return g;
   };
-  // Black lightning: its light outside, ink, and a thread that shines in the middle.
+  // A wide glow, its colour, and a thread of white in the middle.
   const [edge, glow, core] = [make(), make(), make()];
-  const [z, a, b] = [ink(color), ink('#07050f'), ink('#ffffff')];
+  const [z, a, b] = [s.glow(color, 0.2), s.glow(color, 0.85), s.glow('#ffffff')];
   const o = new Group().add(new Mesh(edge, z), new Mesh(glow, a), new Mesh(core, b));
   o.children.forEach((c, i) => {
     (c as Mesh).frustumCulled = false;
@@ -78,9 +69,9 @@ export function lightning(
         (0.65 + Math.random() * 0.7) *
         (l ? 1 - i / (N - 1) : 0.55 + 0.45 * Math.sin((i / (N - 1)) * Math.PI));
       for (const [g, m] of [
-        [edge, 1.6],
-        [glow, 1],
-        [core, 0.36],
+        [edge, 4],
+        [glow, 0.95],
+        [core, 0.42],
       ] as const)
         for (const e of [0, 1])
           p.copy(q)
@@ -111,11 +102,11 @@ export function lightning(
   };
   let seen = -1;
   s.spawn(o, life, (k) => {
-    const n = Math.floor((k * life) / DRAWING);
+    const n = Math.floor((k * life) / FLICKER);
     if (n !== seen) draw();
     seen = n;
-    // Goes out for a moment between one line and the next.
-    z.opacity = a.opacity = b.opacity = k > 0.85 ? 0 : 1;
+    const o1 = (1 - k ** 3) * (n % 3 === 2 ? 0.45 : 1);
+    [z.opacity, a.opacity, b.opacity] = [0.2 * o1, 0.85 * o1, o1];
   });
 }
 
@@ -129,19 +120,14 @@ export function flames(s: Stage, base: Vector3, color: string, size: number, lif
     const r = n > 1 ? size * 0.34 : 0;
     o.position.set(base.x + Math.cos(a) * r, low - 0.05, base.z + Math.sin(a) * r);
     const tall = size * (1.5 + (i % 2) * 0.5);
-    s.spawn(
-      o,
-      life * (0.8 + i * 0.12),
-      (k, dt) => {
-        const e = s.camera.position;
-        o.rotation.y = Math.atan2(e.x - o.position.x, e.z - o.position.z);
-        const up = 1 - (1 - Math.min(1, k * 5)) ** 3;
-        o.scale.set(size * 1.15, tall * up + 0.01, 1);
-        m.uniforms['k'].value = Math.max(0, k - 0.25) / 0.75;
-        m.uniforms['t'].value += dt;
-      },
-      { hold: DRAWING },
-    );
+    s.spawn(o, life * (0.8 + i * 0.12), (k, dt) => {
+      const e = s.camera.position;
+      o.rotation.y = Math.atan2(e.x - o.position.x, e.z - o.position.z);
+      const up = 1 - (1 - Math.min(1, k * 5)) ** 3;
+      o.scale.set(size * 1.15, tall * up + 0.01, 1);
+      m.uniforms['k'].value = Math.max(0, k - 0.25) / 0.75;
+      m.uniforms['t'].value += dt;
+    });
   }
 }
 
@@ -151,23 +137,18 @@ export function geyser(s: Stage, base: Vector3, color: string, size: number, tal
   const o = new Mesh(new CylinderGeometry(0.75, 1, 1, 26, 1, true).translate(0, 0.5, 0), m);
   o.position.set(base.x, s.floor(base.x, base.z) - 0.05, base.z);
   s.dust(base, color, size * 1.2, 5);
-  s.spawn(
-    o,
-    life,
-    (k, dt) => {
-      const up = 1 - (1 - Math.min(1, k * 5)) ** 3;
-      const w = size * (0.45 + 0.55 * up) * (1 - k ** 3 * 0.5);
-      o.scale.set(w, tall * up + 0.01, w);
-      m.uniforms['k'].value = Math.max(0, k - 0.2) / 0.8;
-      m.uniforms['t'].value += dt;
-    },
-    { hold: DRAWING },
-  );
+  s.spawn(o, life, (k, dt) => {
+    const up = 1 - (1 - Math.min(1, k * 5)) ** 3;
+    const w = size * (0.45 + 0.55 * up) * (1 - k ** 3 * 0.5);
+    o.scale.set(w, tall * up + 0.01, w);
+    m.uniforms['k'].value = Math.max(0, k - 0.2) / 0.8;
+    m.uniforms['t'].value += dt;
+  });
 }
 
 /** Bubbles that swell, climb and burst. */
 function bubbles(s: Stage, at: Vector3, color: string, n: number, size: number) {
-  const m = ink(color);
+  const m = s.glow(color);
   const o = new InstancedMesh(new IcosahedronGeometry(1, 2), m, n);
   o.frustumCulled = false;
   const all = Array.from({ length: n }, () => ({
@@ -176,8 +157,7 @@ function bubbles(s: Stage, at: Vector3, color: string, n: number, size: number) 
     late: Math.random() * 0.4,
   }));
   const t = new Matrix4();
-  const g = new Group().add(hull(o, 1.22), o);
-  s.spawn(g, 0.95, (k) => {
+  s.spawn(o, 0.95, (k) => {
     all.forEach((b, i) => {
       const q = Math.max(0, Math.min(1, (k - b.late) / 0.6));
       const r = q < 1 ? b.r * Math.min(1, q * 3) * (1 + q * 0.5) : 0.0001;
@@ -185,7 +165,7 @@ function bubbles(s: Stage, at: Vector3, color: string, n: number, size: number) 
       o.setMatrixAt(i, t);
     });
     o.instanceMatrix.needsUpdate = true;
-    m.opacity = 0.9 - k * 0.3;
+    m.opacity = 0.55 * (1 - k * 0.6);
   });
 }
 

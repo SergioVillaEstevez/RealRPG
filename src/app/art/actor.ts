@@ -1,4 +1,5 @@
 import { Group } from 'three';
+import type { Blow } from '../core/skirmish';
 import { Flow } from './flow';
 import { Rig, V3 } from './kit';
 
@@ -34,9 +35,17 @@ export type Pose = Record<string, V3>;
 export interface Clip {
   /** [duration, pose, snappiness] */
   keys: [number, Pose, number?][];
+  /** Seconds until the blow that this one announces: it stays in its last pose, more and more tense. */
+  hold?: number;
 }
 /** Several clips are the steps of a combo. */
 export type Clips = Partial<Record<Anim, Clip | Clip[]>>;
+
+/** How a monster gets ready for each blow, in the time that it has, and how it gives it. */
+export interface Moves {
+  wind(blow: Blow, secs?: number): Clip;
+  hit(blow: Blow): Clip;
+}
 
 /** Metres of two steps, from walking (0) through running (1) to sprinting (2). */
 export const strideOf = (run: number) =>
@@ -103,6 +112,9 @@ export class Actor {
     private readonly idle: Pose,
     private readonly clips: Clips,
     private readonly motion: (a: Actor, time: number, pose: Pose) => void,
+    private readonly moves?: Moves,
+    /** What never stops, whatever the rest does: a tail, or the wings of what is in the air. */
+    private readonly alive?: (a: Actor, time: number, pose: Pose) => void,
   ) {
     this.root = rig.root;
     this.size = rig.root.scale.y;
@@ -133,11 +145,29 @@ export class Actor {
       this.combo = (step ?? (this.since < 1.15 ? this.combo + 1 : 0)) % c.length;
       this.since = 0;
       this.clip = c[this.combo];
-    } else this.clip = c;
+      this.begin(this.clip);
+    } else this.begin(c);
+    this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
+  }
+  private begin(c: Clip) {
+    this.clip = c;
     this.t = 0;
     this.unwind();
     this.flow.start();
-    this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
+  }
+  /** Gets ready for a blow that will come in those seconds. */
+  wind(blow: Blow, secs?: number) {
+    if (this.dead) return;
+    if (!this.moves) return this.play('windup');
+    this.begin(this.moves.wind(blow, secs));
+    this.swinging = false;
+  }
+  /** Gives the blow it was getting ready for. */
+  strike(blow: Blow) {
+    if (this.dead) return;
+    if (!this.moves) return this.play('strike');
+    this.begin(this.moves.hit(blow));
+    this.swinging = true;
   }
   /** Whether its legs bend, and so it can walk, trot and gallop. */
   get nimble() {
@@ -206,6 +236,14 @@ export class Actor {
       if (key) {
         pose = this.flow.aim(this.clip, this.t, this.idle);
         speed = Math.max(20, key[2] ?? 18);
+        const { hold } = this.clip;
+        if (hold && this.rig.bones['torso']) {
+          // The strain before the blow is seen in the whole body.
+          const k = Math.max(0, Math.min(1, this.t / hold) - 0.45) * 0.045;
+          const [x, y, z] = pose['torso'];
+          pose['torso'] = [x + Math.sin(this.t * 61) * k, y, z + Math.cos(this.t * 73) * k];
+        }
+        this.alive?.(this, this.time, pose);
       } else {
         this.clip = null;
         this.swinging = false;
@@ -265,7 +303,15 @@ export class Actor {
   }
   /** The same one again, that moves by itself. */
   double(): Actor {
-    return new Actor(this.rig.twin(), this.height, this.idle, this.clips, this.motion);
+    return new Actor(
+      this.rig.twin(),
+      this.height,
+      this.idle,
+      this.clips,
+      this.motion,
+      this.moves,
+      this.alive,
+    );
   }
   dispose() {
     this.rig.dispose();

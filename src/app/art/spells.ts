@@ -26,7 +26,7 @@ import { Anim } from './actor';
 import { facet, spike } from './kit';
 import { claws, flames, geyser, lightning } from './strike';
 import { aura, splash, swirl } from './aura';
-import { DRAWING, moon, stroke, styleOf, TONES } from './fx';
+import { moon, stroke, styleOf, TONES } from './fx';
 import { arrow } from './doubles';
 import { paint, Stage } from './stage';
 
@@ -156,22 +156,23 @@ float noise(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
 function boil(color: string, dark = false) {
   return new ShaderMaterial({
     transparent: true,
+    premultipliedAlpha: !dark,
     depthWrite: false,
     side: DoubleSide,
     uniforms: { c: { value: new Color(color) }, t: { value: Math.random() * 9 }, o: { value: 1 } },
     vertexShader: `${NOISE} uniform float t; varying vec3 n,v,q;
-void main(){ q=position; float d=noise(position*3.+floor(vec3(0.,-t*3.,t)*5.)*.2);
+void main(){ q=position; float d=noise(position*2.6+vec3(0.,-t*4.,t));
   vec4 m=modelViewMatrix*vec4(position*(1.+(d-.4)*${dark ? '.12' : '.55'}),1.);
   n=normalize(normalMatrix*normal); v=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`,
     fragmentShader: `${NOISE} uniform vec3 c; uniform float t,o; varying vec3 n,v,q;
-void main(){ float f=abs(dot(n,v)); float w=noise(q*4.+floor(vec3(0.,-t*4.,t*2.)*4.)*.25);
+void main(){ float f=abs(dot(n,v)); float w=noise(q*4.+vec3(0.,-t*5.,t*2.));
   ${
     dark
       ? 'float r=pow(1.-f,2.2); gl_FragColor=vec4(mix(vec3(.01,.0,.03),c*2.2+.15,smoothstep(.25,.8,r+w*.2)),o);'
-      : `${TONES} float e=f*(.5+w); if(e<.14) discard;
-  // Light at the edge, ink inside, and the heart that shows through it.
-  vec3 k=mix(paper,neon,step(.2,e)); k=mix(k,ink,step(.34,e)); k=mix(k,neon,step(.4,abs(w-.5)<.035?1.:0.)*step(.34,e));
-  k=mix(k,neon,step(.92,e)); k=mix(k,paper,step(1.04,e)); gl_FragColor=vec4(k,o);`
+      : `${TONES} float e=f*(.55+w*.8);
+  // A white heart that goes out through its colour until there is only a haze.
+  float haze=smoothstep(.04,.6,e), body=smoothstep(.3,.8,e), core=smoothstep(.66,1.05,e);
+  gl_FragColor=vec4((neon*haze*.8+pale*body*.7+white*core*1.5)*o,min(1.,haze*.5+core)*.7*o);`
   } }`,
   });
 }
@@ -179,15 +180,17 @@ void main(){ float f=abs(dot(n,v)); float w=noise(q*4.+floor(vec3(0.,-t*4.,t*2.)
 function ray(color: string) {
   return new ShaderMaterial({
     transparent: true,
+    premultipliedAlpha: true,
     depthWrite: false,
     side: DoubleSide,
     uniforms: { c: { value: new Color(color) }, t: { value: 0 }, o: { value: 1 } },
     vertexShader: `varying vec2 p; varying vec3 n,v; void main(){ p=uv; vec4 m=modelViewMatrix*vec4(position,1.); n=normalize(normalMatrix*normal); v=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`,
     fragmentShader: `${NOISE} uniform vec3 c; uniform float t,o; varying vec2 p; varying vec3 n,v;
-void main(){ ${TONES} float q=floor(t*15.); float f=abs(dot(n,v));
-  float w=noise(vec3(sin(p.x*6.283)*2.,cos(p.x*6.283)*2.+q*.7,p.y*7.-q*1.3));
-  float e=f*(.62+w*.75)-smoothstep(.55,1.,p.y)*.5-(1.-min(1.,o))*.7; if(e<.2) discard;
-  vec3 k=mix(neon,ink,step(.3,e)); k=mix(k,neon,step(.62,e)); k=mix(k,paper,step(.78,e)); gl_FragColor=vec4(k,1.); }`,
+void main(){ ${TONES} float f=abs(dot(n,v));
+  float w=noise(vec3(sin(p.x*6.283)*2.,cos(p.x*6.283)*2.+t*2.,p.y*7.-t*14.)), th=pow(max(0.,1.-abs(w*2.-1.)),4.);
+  float e=f*(.6+w*.6), a=min(1.,o)*(1.-smoothstep(.5,1.,p.y));
+  float haze=smoothstep(.05,.7,e), core=smoothstep(.72,1.08,e);
+  gl_FragColor=vec4((neon*haze*(.28+th*.55)+pale*th*core*.6+white*core*.7)*a,min(1.,haze*.35+core)*.5*a); }`,
   });
 }
 let cracked: Texture | undefined;
@@ -257,7 +260,7 @@ export function hull(o: InstancedMesh, wide = 1.3, color = '#0b0714'): Instanced
   h.frustumCulled = false;
   return h;
 }
-/** Pieces that fly, spin and fall: stones, or black glass with its edges lit when they `glow`. */
+/** Pieces that fly, spin and fall: stones, or splinters of light when they `glow`. */
 export function debris(
   s: Stage,
   at: Vector3,
@@ -271,16 +274,17 @@ export function debris(
     color: glow ? '#ffffff' : color,
     transparent: true,
     fog: false,
+    ...(glow && { blending: AdditiveBlending, depthWrite: false }),
   });
   const o = new InstancedMesh(
-    glow ? new TetrahedronGeometry(1.7).scale(1, 0.35, 1.5) : new BoxGeometry(1.5, 1.5, 1.5),
+    glow ? new TetrahedronGeometry(1.4).scale(0.5, 0.22, 1.9) : new BoxGeometry(1.5, 1.5, 1.5),
     m,
     n,
   );
   o.frustumCulled = false;
   const c = new Color();
   const bits = Array.from({ length: n }, (_, i) => {
-    if (glow) c.set(i % 3 ? '#07050f' : color);
+    if (glow) c.set(color).lerp(new Color('#ffffff'), i % 3 ? 0.15 : 0.75);
     else c.setScalar(0.6 + (i % 4) * 0.13);
     o.setColorAt(i, c);
     return {
@@ -292,7 +296,7 @@ export function debris(
   });
   const floor = at.y - 1.6;
   const [t, r, z] = [new Matrix4(), new Quaternion(), V()];
-  const all = new Group().add(glow ? hull(o, 1.45, color) : hull(o), o);
+  const all = new Group().add(...(glow ? [] : [hull(o)]), o);
   s.spawn(all, 0.95, (k, dt) => {
     bits.forEach((b, i) => {
       b.v.y -= 11 * dt;
@@ -322,7 +326,7 @@ export function fangs(
   const o = new Group();
   const mat = new MeshBasicMaterial({ vertexColors: true, transparent: true, fog: false });
   const tip = new Color(color).lerp(new Color('#ffffff'), glow ? 0.3 : 0.15);
-  const root = new Color(color).lerp(new Color(glow ? '#04030a' : '#30263a'), glow ? 0.92 : 0.82);
+  const root = new Color(color).lerp(new Color(glow ? '#0b1030' : '#30263a'), glow ? 0.5 : 0.82);
   const light = V(-0.5, 0.45, 0.75).normalize();
   const [n3, c] = [V(), new Color()];
   for (let i = 0; i < n; i++) {
@@ -579,12 +583,12 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
       last ? 0.36 : 0.24,
     );
     if (!last) return;
-    // The last blow of an ultimate leaves the world in two inks for a moment.
+    // The last blow of an ultimate takes the colour of the world for a moment.
     swirl(s, foe, color, (big ? 1.9 : 1.4) * w, { n: big ? 6 : 3, life: big ? 0.75 : 0.5 });
     s.punch(
       foe,
       color,
-      big ? { smear: 1.3, lines: 1, ink: 1.7 } : { smear: 0.75, lines: 0.7, dark: 1 },
+      big ? { smear: 1.3, lines: 1, flare: 1.7 } : { smear: 0.75, lines: 0.7, dark: 1 },
     );
     if (big) {
       geyser(s, base, color, 1.2 * w, 9, 0.8);
@@ -654,7 +658,7 @@ function shape(s: Stage, c: Cast): (i: number) => void {
         const o = new Group();
         // Two moons, one inside the other, standing across the way they go.
         const tilt = rand(0.9);
-        const inks = [1, 0.72].map((k, n) => {
+        const moons = [1, 0.72].map((k, n) => {
           const m = stroke(n ? '#ffffff' : color, n ? 'puro' : styleOf(color));
           const x = new Mesh(moon(), m);
           x.scale.setScalar(k);
@@ -669,10 +673,7 @@ function shape(s: Stage, c: Cast): (i: number) => void {
         o.rotateZ(tilt);
         let done = false;
         s.spawn(o, 0.24, (k) => {
-          // A new drawing now and then, as it flies.
-          inks.forEach(
-            (m) => (m.uniforms['k'].value = 0.14 + Math.floor((k * 0.24) / DRAWING) * 0.05),
-          );
+          moons.forEach((m) => (m.uniforms['k'].value = 0.2 + k * 0.16));
           o.position.lerpVectors(from, foe, k);
           o.scale.setScalar(w * (0.6 + k * 1.1));
           if (k < 1 || done) return;

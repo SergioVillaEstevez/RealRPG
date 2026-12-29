@@ -107,7 +107,7 @@ import { SIGNS } from '../core/tales';
       height: 34%;
       background: linear-gradient(180deg, transparent, rgba(4, 4, 12, 0.86) 34%, #04040c 78%);
     }
-    /* A stroke of black ink that crosses between two views. */
+    /* A band of shadow that crosses between two views. */
     .wipe {
       position: absolute;
       inset: -10% -60%;
@@ -305,7 +305,7 @@ export class SceneView implements AfterViewInit, OnDestroy {
     this.set!.show(s.at, s.view);
     if (this.at() < 0 || !s.hit) return;
     const { look } = this.stage!;
-    if (s.hit === 'tinta') this.stage!.punch(look, '#ff3358', { ink: 1.5, lines: 1 });
+    if (s.hit === 'tinta') this.stage!.punch(look, '#ff3358', { flare: 1.5, lines: 1 });
     if (s.hit === 'luz') this.stage!.flash(look, '#fff3d0', 5);
     if (s.hit === 'golpe') {
       this.stage!.shake = 1;
@@ -328,7 +328,7 @@ export class SceneView implements AfterViewInit, OnDestroy {
       this.at.set(to);
       return this.view();
     }
-    // Under the ink nobody sees how the place is built.
+    // Under the flash nobody sees how the place is built.
     this.busy = true;
     this.cut.update((n) => n + 1);
     this.timer = setTimeout(() => {

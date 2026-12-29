@@ -17,6 +17,17 @@ const LATE: Record<string, number> = {
   hand: 0.05,
   shin: 0.008,
 };
+/** The same for those who are not people: what hangs from the body is left behind. */
+const TRAIL: Record<string, number> = {
+  torso: 0.01,
+  head: 0.028,
+  jaw: 0.012,
+  rump: 0.02,
+  tail: 0.045,
+  tail2: 0.085,
+  scythe: 0.03,
+  wing: 0.02,
+};
 /** How much each one swings past its place before it settles: 1 is nothing. */
 const HEAVY: Record<string, number> = {
   torso: 0.86,
@@ -43,7 +54,7 @@ export function between(clip: Clip, name: string, t: number, from: V3, rest: V3)
     // A pose begins to leave before the one it comes from is over: no blow starts from stillness.
     const early = i ? Math.min(0.085, clip.keys[i - 1][0] * 0.5) : 0;
     // The last one is never still: it follows what the blow began until it runs out.
-    const last = i > 0 && i === clip.keys.length - 1;
+    const last = !clip.hold && i > 0 && i === clip.keys.length - 1;
     const rise = last ? d : Math.min(d, Math.max(0.06, 2.3 / snap));
     const u = (t - start + early) / (early + rise);
     start += d;
@@ -150,14 +161,17 @@ export class Flow {
     const { human } = this;
     const still = (n: string): V3 => idle[n] ?? rest[n] ?? [0, 0, 0];
     const keys = human
-      ? { keys: clip.keys.map(([d, q, s]) => [d, coil(q, still), s] as Clip['keys'][number]) }
+      ? {
+          ...clip,
+          keys: clip.keys.map(([d, q, s]) => [d, coil(q, still), s] as Clip['keys'][number]),
+        }
       : clip;
     const out: Pose = {};
     for (const n of [...Object.keys(bones), 'at'])
       out[n] = between(
         keys,
         n,
-        t + LEAD - (human ? (LATE[kin(n)] ?? 0) : 0),
+        t + LEAD - ((human ? LATE : TRAIL)[kin(n)] ?? 0),
         this.from[n] ?? still(n),
         n === 'body' && human ? coil({}, still)['body'] : still(n),
       );

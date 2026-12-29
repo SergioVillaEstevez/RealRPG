@@ -1,11 +1,32 @@
 import { IcosahedronGeometry, OctahedronGeometry, SphereGeometry } from 'three';
 import { Item, MonsterId, Rank } from '../core/models';
-import { Actor, Clip, paceOf, Pose } from './actor';
+import { Actor, paceOf, Pose } from './actor';
+import { Breed, clipsOf, movesOf } from './beasts';
 import { addWeapon } from './gear';
 import { HUMAN_CLIPS, humanBody, humanBones, humanMotion } from './hunter';
 import { facet, loft, lock, Paint, Rig, Skin, spike, V3 } from './kit';
 import { addArmor } from './tailor';
 import { boar, demon, minotaur, phoenix, scorpion, serpent, treant } from './wilds';
+
+/** A beast with its own way of fighting. */
+export const beast = (
+  rig: Rig,
+  height: number,
+  idle: Pose,
+  breed: Breed,
+  motion: (a: Actor, t: number, pose: Pose) => void = beastMotion,
+) => new Actor(rig, height, idle, clipsOf(breed), motion, movesOf(breed), alive);
+/** Someone on two legs with a weapon. */
+export const fighter = (rig: Rig, height: number, wings = false) =>
+  new Actor(
+    rig,
+    height,
+    HOLD,
+    { ...HUMAN_CLIPS, strike: clipsOf('armed').strike, windup: clipsOf('armed').windup },
+    humanMotion,
+    movesOf('armed', wings),
+    alive,
+  );
 
 export const M = (color: string, metal = 0.4): Paint => ({ color, metal });
 export const G = (color: string): Paint => ({ color, glow: 1 });
@@ -207,7 +228,7 @@ function brute(skin: string, eye: string, boss: boolean, kind: 'goblin' | 'orco'
   } else addWeapon(rig, 'asesino', gear('arma', boss ? 3 : 0, 2));
   rig.bake();
   rig.root.scale.setScalar(orc ? (boss ? 1.55 : 1.22) : boss ? 1.15 : 0.82);
-  return new Actor(rig, 1.85 * rig.root.scale.x, HOLD, HUMAN_CLIPS, humanMotion);
+  return fighter(rig, 1.85 * rig.root.scale.x);
 }
 
 function knight(boss: boolean): Actor {
@@ -315,55 +336,25 @@ function knight(boss: boolean): Actor {
   addWeapon(rig, 'guerrero', gear('arma', r, v));
   rig.bake();
   rig.root.scale.setScalar(boss ? 1.4 : 1.1);
-  return new Actor(rig, 1.85 * rig.root.scale.x, HOLD, HUMAN_CLIPS, humanMotion);
+  return fighter(rig, 1.85 * rig.root.scale.x);
 }
 
-/* ---------- beasts ---------- */
-export const lunge = (fwd: number, up = 0): Clip => ({
-  keys: [
-    [0.1, { torso: [-0.25, 0, 0], head: [-0.3, 0, 0], at: [0, -0.08, -0.15] }, 24],
-    [
-      0.22,
-      {
-        torso: [0.15, 0, 0],
-        head: [0.3, 0, 0],
-        jaw: [0.7, 0, 0],
-        legFL: [-0.9, 0, 0],
-        legFR: [-0.7, 0, 0],
-        armR: [-1.4, 0, 0],
-        armL: [-1.2, 0, 0],
-        at: [0, up, fwd],
-      },
-      24,
-    ],
-  ],
-});
-export const beastClips = (fwd: number, up = 0) => ({
-  attack: lunge(fwd, up),
-  strike: lunge(fwd, up),
-  windup: {
-    keys: [
-      [
-        1.4,
-        {
-          torso: [-0.18, 0, 0],
-          head: [-0.35, 0, 0],
-          jaw: [0.5, 0, 0],
-          armR: [-2.3, 0, -0.2],
-          armL: [-2.1, 0, 0.2],
-          at: [0, -0.1, -0.3],
-        },
-        7,
-      ],
-    ],
-  } as Clip,
-  hurt: {
-    keys: [[0.14, { torso: [-0.15, 0.2, 0], head: [0.2, 0.2, 0], at: [0, 0, -0.15] }, 28]],
-  } as Clip,
-  roar: {
-    keys: [[0.7, { torso: [-0.25, 0, 0], head: [-0.55, 0, 0], jaw: [0.8, 0, 0] }, 12]],
-  } as Clip,
-});
+/** What never rests, not even in the middle of a blow. */
+export const alive = (a: Actor, t: number, pose: Pose) => {
+  const add = (n: string, x: number, y = 0, z = 0) => {
+    if (!a.rig.bones[n]) return;
+    const p = pose[n] ?? a.rig.rest[n];
+    pose[n] = [p[0] + x, p[1] + y, p[2] + z];
+  };
+  add('tail', Math.sin(t * 4.1) * 0.05, Math.sin(t * 5.2) * 0.12);
+  add('tail2', 0, Math.sin(t * 5.2 - 0.9) * 0.16);
+  add('jaw', Math.sin(t * 23) * 0.03);
+  const beat = a.flies ? Math.sin(t * 9) * 0.14 : Math.sin(t * 7) * 0.04;
+  add('wingL', 0, 0, beat);
+  add('wingR', 0, 0, -beat);
+  for (let i = 0; a.rig.bones['link' + i]; i++)
+    add('link' + i, 0, Math.sin(t * 4 - i * 0.85) * 0.14);
+};
 export const beastMotion = (a: Actor, t: number, pose: Pose) => {
   const b = Math.sin(t * 2.2);
   const add = (n: string, x: number, y = 0, z = 0) => {
@@ -384,7 +375,8 @@ export const beastMotion = (a: Actor, t: number, pose: Pose) => {
     add('link' + i, 0, Math.sin(t * (1.6 + a.walking * 5) - i * 0.85) * (0.1 + a.walking * 0.2));
   add('armL', b * 0.05);
   add('armR', -b * 0.05);
-  for (let i = 0; i < 8; i++) add('leg' + i, 0, 0, Math.sin(t * 5 + i * 1.7) * 0.035);
+  for (let i = 0; i < 8; i++)
+    add('leg' + i, 0, 0, Math.sin(t * 5 + i * 1.7) * 0.035 * (i < 4 ? 1 : -1));
   const at = pose['at'] ?? [0, 0, 0];
   pose['at'] = [at[0], at[1] + (a.flies ? beat * -0.12 : b * 0.015), at[2]];
   if (a.nimble) return canter(a, t, pose);
@@ -407,7 +399,7 @@ export const beastMotion = (a: Actor, t: number, pose: Pose) => {
     // Four on the ground while the other four reach forward.
     const at = p * 1.3 + (i % 2) * Math.PI + (i >> 2) * Math.PI + (i % 4) * 0.35;
     const side = i < 4 ? 1 : -1;
-    add('leg' + i, 0, Math.sin(at) * 0.42 * w * side, Math.max(0, Math.cos(at)) * 0.42 * w);
+    add('leg' + i, 0, Math.sin(at) * 0.42 * w * side, Math.max(0, Math.cos(at)) * 0.42 * w * side);
   }
   pose['at'] = [at[0], at[1] + Math.abs(s) * 0.05, at[2]];
 };
@@ -778,7 +770,7 @@ function wolf(boss: boolean, ridden = false): Actor {
   rig.bake();
   const s = boss ? 1.75 : 1.2;
   rig.root.scale.setScalar(s);
-  return new Actor(rig, 1.15 * s, { head: [0.1, 0, 0] }, beastClips(0.9, 0.12), beastMotion);
+  return beast(rig, 1.15 * s, { head: [0.1, 0, 0] }, 'wolf');
 }
 
 function spider(boss: boolean): Actor {
@@ -885,7 +877,7 @@ function spider(boss: boolean): Actor {
   rig.bake();
   const s = boss ? 1.65 : 1.05;
   rig.root.scale.setScalar(s);
-  return new Actor(rig, 1.2 * s, {}, beastClips(0.7, 0.15), beastMotion);
+  return beast(rig, 1.2 * s, {}, 'spider');
 }
 
 function golem(boss: boolean): Actor {
@@ -981,7 +973,7 @@ function golem(boss: boolean): Actor {
   rig.bake();
   const s = boss ? 1.4 : 1.02;
   rig.root.scale.setScalar(s);
-  return new Actor(rig, 2.1 * s, { torso: [0.12, 0, 0] }, beastClips(0.55), beastMotion);
+  return beast(rig, 2.1 * s, { torso: [0.12, 0, 0] }, 'lump');
 }
 
 function wraith(boss: boolean): Actor {
@@ -1179,7 +1171,7 @@ function wraith(boss: boolean): Actor {
   rig.bake();
   const s = boss ? 1.45 : 1.08;
   rig.root.scale.setScalar(s);
-  return new Actor(rig, 1.95 * s, {}, beastClips(0.6), (a, t, p) => {
+  return beast(rig, 1.95 * s, {}, 'wraith', (a, t, p) => {
     beastMotion(a, t, p);
     p['at'] = [0, Math.sin(t * 1.3) * 0.08 + 0.05, 0];
   });
@@ -1479,7 +1471,7 @@ function dragon(boss: boolean): Actor {
   rig.bake();
   const s = boss ? 1.45 : 0.92;
   rig.root.scale.setScalar(s);
-  return new Actor(rig, 2.5 * s, {}, beastClips(0.6, 0.1), beastMotion);
+  return beast(rig, 2.5 * s, {}, 'dragon');
 }
 
 export function tri(a: V3, b: V3, c: V3) {

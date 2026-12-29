@@ -6,9 +6,9 @@ import {
   SphereGeometry,
 } from 'three';
 import { Actor } from './actor';
-import { HUMAN_CLIPS, humanBody, humanBones, humanMotion } from './hunter';
+import { humanBody, humanBones } from './hunter';
 import { facet, loft, lock, Rig, shade, Skin, spike, V3 } from './kit';
-import { beastClips, beastMotion, G, HOLD, M, tri } from './monsters';
+import { beast, fighter, G, M, tri } from './monsters';
 
 const FLAT: V3 = [Math.PI / 2, 0, 0];
 const IVORY = '#f3e8cc';
@@ -246,7 +246,7 @@ export function boar(boss: boolean): Actor {
   rig.bake();
   const s = boss ? 1.6 : 0.95;
   rig.root.scale.setScalar(s);
-  return new Actor(rig, 1.55 * s, { head: [0.12, 0, 0] }, beastClips(1.1, 0.04), beastMotion);
+  return beast(rig, 1.55 * s, { head: [0.12, 0, 0] }, 'boar');
 }
 
 /** Black stone, pincers and a sting that hangs over its head. */
@@ -424,7 +424,7 @@ export function scorpion(boss: boolean): Actor {
   rig.bake();
   const s = boss ? 1.75 : 1.08;
   rig.root.scale.setScalar(s);
-  return new Actor(rig, 1.55 * s, {}, beastClips(0.6, 0.05), beastMotion);
+  return beast(rig, 1.55 * s, {}, 'scorpion');
 }
 
 /** An ice serpent, reared up on its own coils, with a hood and a crown. */
@@ -596,7 +596,7 @@ export function serpent(boss: boolean): Actor {
   rig.bake();
   const s = boss ? 1.6 : 1.02;
   rig.root.scale.setScalar(s);
-  return new Actor(rig, 2.2 * s, { torso: [0.05, 0, 0] }, beastClips(0.7, 0.05), beastMotion);
+  return beast(rig, 2.2 * s, { torso: [0.05, 0, 0] }, 'serpent');
 }
 
 /** A tree that got up: bark, roots for feet and a lantern where the heart was. */
@@ -844,7 +844,7 @@ export function treant(boss: boolean): Actor {
   rig.bake();
   const s = boss ? 1.4 : 0.98;
   rig.root.scale.setScalar(s);
-  return new Actor(rig, 2.9 * s, { torso: [0.08, 0, 0] }, beastClips(0.5), beastMotion);
+  return beast(rig, 2.9 * s, { torso: [0.08, 0, 0] }, 'lump');
 }
 
 /** A bird of embers. It never lands. */
@@ -1044,12 +1044,11 @@ export function phoenix(boss: boolean): Actor {
   rig.bake();
   const s = boss ? 1.7 : 1.05;
   rig.root.scale.setScalar(s);
-  const a = new Actor(
+  const a = beast(
     rig,
     2 * s,
     { torso: [-0.55, 0, 0], head: [0.5, 0, 0], tail: [-0.1, 0, 0] },
-    beastClips(0.8, -0.25),
-    beastMotion,
+    'phoenix',
   );
   a.flies = true;
   return a;
@@ -1326,7 +1325,7 @@ export function minotaur(boss: boolean): Actor {
   rig.add('handR', spike(0.26, 0.05), M('#ffd257', 1), { p: [0, 1, 0] });
   rig.bake();
   rig.root.scale.setScalar(boss ? 1.62 : 1.24);
-  return new Actor(rig, 2.05 * rig.root.scale.x, HOLD, HUMAN_CLIPS, humanMotion);
+  return fighter(rig, 2.05 * rig.root.scale.x);
 }
 
 /** Horns, wings and a sword of its own fire. */
@@ -1678,5 +1677,5 @@ export function demon(boss: boolean): Actor {
     });
   rig.bake();
   rig.root.scale.setScalar(boss ? 1.6 : 1.2);
-  return new Actor(rig, 2.05 * rig.root.scale.x, HOLD, HUMAN_CLIPS, humanMotion);
+  return fighter(rig, 2.05 * rig.root.scale.x, true);
 }

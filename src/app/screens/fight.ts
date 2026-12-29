@@ -1128,11 +1128,11 @@ export class Fight implements AfterViewInit, OnDestroy {
         s.shockwave(this.team[0].root.position, '#ffe27a', 2);
         break;
       case 'windup':
-        this.foe.play('windup');
+        this.foe.wind(e.heavy ? 'brutal' : 'zarpazo', e.time);
         s.flash(this.chest(this.foe, 0.85), e.heavy ? '#ff3b4f' : '#ffc94d', 1.6);
         break;
       case 'strike':
-        this.foe.play('strike');
+        this.foe.strike(e.heavy ? 'brutal' : 'zarpazo');
         s.shake = Math.max(s.shake, e.heavy ? 0.8 : 0.3);
         if (e.heavy) s.shockwave(this.team[0].root.position, '#ff4f6d', 1.4);
         break;

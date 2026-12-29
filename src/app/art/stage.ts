@@ -33,20 +33,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import {
-  cloud,
-  column,
-  crown,
-  cut,
-  DRAWING,
-  hoop,
-  moon,
-  PUNCH,
-  sparks,
-  star,
-  stroke,
-  TONES,
-} from './fx';
+import { cloud, column, crown, cut, hoop, moon, PUNCH, sparks, star, stroke, TONES } from './fx';
 import { facet, loft } from './kit';
 import { IcosahedronGeometry } from 'three';
 
@@ -128,20 +115,9 @@ interface Fx {
   life: number;
   t: number;
   step: (k: number, dt: number) => void;
-  drawn?: Drawn;
-  /** Drawing that is on the screen, and when it was made. */
-  n: number;
-  at: number;
-}
-/** How a hand-drawn effect moves. */
-interface Drawn {
-  /** Seconds each drawing is held; without it, it changes with every frame. */
-  hold?: number;
   /** Looks at the camera, turned this much. */
   roll?: number;
 }
-const INKED: Drawn = { hold: DRAWING };
-
 /** One renderer, one scene, one loop. Create in ngAfterViewInit, dispose on destroy. */
 export class Stage {
   readonly scene = new Scene();
@@ -249,14 +225,8 @@ export class Stage {
     // Some effects start others when they end.
     for (const f of [...this.fx]) {
       f.t += dt;
-      const { hold, roll } = f.drawn ?? {};
-      const n = hold ? Math.floor(f.t / hold + 1e-6) : -1;
-      if (!hold || n !== f.n || f.t >= f.life) {
-        const t = hold && f.t < f.life ? n * hold : f.t;
-        f.step(Math.min(1, t / f.life), t - f.at);
-        f.at = t;
-        f.n = n;
-      }
+      const { roll } = f;
+      f.step(Math.min(1, f.t / f.life), dt);
       if (roll !== undefined) f.o.quaternion.copy(this.camera.quaternion);
       if (roll) f.o.rotateZ(roll);
     }
@@ -285,14 +255,17 @@ export class Stage {
     const u = this.jolt.uniforms;
     const down = (n: string, v: number) => (u[n].value = Math.max(0, u[n].value - dt * v));
     down('smear', 3.4);
-    down('ink', 7);
-    down('dark', 1.5);
+    down('flare', 3.2);
+    down('dark', 1.7);
     this.lines = Math.max(0, this.lines - dt * 3);
     const lines = (u['lines'].value = Math.max(this.lines, this.rush * 0.55));
     // The great blows already fill the picture: less glow, so that their colour stays.
     this.bloom!.strength = this.shine * (1 - 0.6 * Math.min(1, u['smear'].value));
     this.jolt.enabled =
-      u['smear'].value > 0.003 || u['ink'].value > 0.02 || u['dark'].value > 0.003 || lines > 0.003;
+      u['smear'].value > 0.003 ||
+      u['flare'].value > 0.02 ||
+      u['dark'].value > 0.003 ||
+      lines > 0.003;
     if (!this.jolt.enabled) return;
     u['t'].value = this.time;
     u['aspect'].value = this.camera.aspect;
@@ -306,23 +279,23 @@ export class Stage {
     }
   }
   private lines = 0;
-  /** A blow that is felt in the whole picture: it stretches, darkens or turns to ink. */
+  /** A blow that is felt in the whole picture: it stretches, darkens or loses its colour. */
   punch(
     at: Vector3,
     color: string,
-    o: { smear?: number; lines?: number; ink?: number; dark?: number },
+    o: { smear?: number; lines?: number; flare?: number; dark?: number },
   ) {
     if (!this.jolt) return;
     this.felt.copy(at);
     const u = this.jolt.uniforms;
-    // While the picture is ink, no other blow changes its colour.
-    if (u['ink'].value <= 0.02) u['tint'].value.set(color);
+    // While a great blow lasts, no other changes its colour.
+    if (u['flare'].value <= 0.02) u['tint'].value.set(color);
     // Those who asked for less motion only see it darken.
     const most = (n: string, v = 0) => (u[n].value = Math.max(u[n].value, v));
     most('dark', o.dark);
     if (this.calm) return;
     most('smear', o.smear);
-    most('ink', o.ink);
+    most('flare', o.flare);
     this.lines = Math.max(this.lines, o.lines ?? 0);
   }
 
@@ -471,16 +444,16 @@ export class Stage {
   }
 
   /* ---------- effects ---------- */
-  spawn(o: Object3D, life: number, step: Fx['step'], drawn?: Drawn) {
+  spawn(o: Object3D, life: number, step: Fx['step'], roll?: number) {
     if (this.sample) {
       this.sample.add(o);
       return;
     }
     this.scene.add(o);
-    if (drawn?.roll !== undefined) o.quaternion.copy(this.camera.quaternion);
-    if (drawn?.roll) o.rotateZ(drawn.roll);
+    if (roll !== undefined) o.quaternion.copy(this.camera.quaternion);
+    if (roll) o.rotateZ(roll);
     step(0, 0);
-    this.fx.push({ o, life, t: 0, step, drawn, n: 0, at: 0 });
+    this.fx.push({ o, life, t: 0, step, roll });
   }
   /** Takes away every effect that is still on. */
   wipe() {
@@ -558,16 +531,11 @@ export class Stage {
     o.rotateX(0.5);
     o.scale.x = Math.random() < 0.5 ? -1 : 1;
     const flip = o.scale.x;
-    this.spawn(
-      o,
-      0.4,
-      (k) => {
-        const z = size * (0.9 + (1 - (1 - k) ** 3) * 0.32);
-        o.scale.set(z * flip, z, z);
-        m.uniforms['k'].value = k;
-      },
-      INKED,
-    );
+    this.spawn(o, 0.4, (k) => {
+      const z = size * (0.9 + (1 - (1 - k) ** 3) * 0.32);
+      o.scale.set(z * flip, z, z);
+      m.uniforms['k'].value = k;
+    });
   }
   /** The way a blade takes around the one who wields it. `roll` is its tilt. */
   sweep(at: Vector3, face: number, color: string, size: number, roll: number, back = false) {
@@ -577,16 +545,11 @@ export class Stage {
     o.rotation.set(0, face, 0);
     o.rotateZ(roll);
     o.rotateX(Math.PI / 2);
-    this.spawn(
-      o,
-      0.4,
-      (k) => {
-        const z = size * (0.9 + (1 - (1 - k) ** 2) * 0.22);
-        o.scale.set(back ? -z : z, z, z);
-        m.uniforms['k'].value = k;
-      },
-      INKED,
-    );
+    this.spawn(o, 0.4, (k) => {
+      const z = size * (0.9 + (1 - (1 - k) ** 2) * 0.22);
+      o.scale.set(back ? -z : z, z, z);
+      m.uniforms['k'].value = k;
+    });
   }
   /** Long thin cut across everything. */
   gash(at: Vector3, color: string, size: number, angle: number, life = 0.42) {
@@ -598,14 +561,14 @@ export class Stage {
       o,
       life,
       (k) => {
-        const w = Math.min(0.46, size * 0.1);
+        const w = Math.min(0.7, size * 0.16);
         o.scale.set(size * (0.9 + k * 0.2), w * (1 - k * 0.6), 1);
         m.uniforms['k'].value = k;
       },
-      { hold: DRAWING, roll: angle },
+      angle,
     );
   }
-  /** Star of spikes where a blow lands. */
+  /** Flare where a blow lands. */
   impact(at: Vector3, color: string, size = 1, life = 0.34) {
     const m = star(color, 11 + Math.floor(Math.random() * 7));
     const o = new Mesh(new PlaneGeometry(2, 2), m);
@@ -615,13 +578,13 @@ export class Stage {
       o,
       life,
       (k) => {
-        o.scale.setScalar(size * 0.68 * (0.85 + k * 0.4));
+        o.scale.setScalar(size * 0.95 * (0.9 + k * 0.25));
         m.uniforms['k'].value = k;
       },
-      { hold: DRAWING, roll: Math.random() * 6 },
+      Math.random() * 6,
     );
   }
-  /** Cloud of smoke, or the ball of an explosion when it is `hot`. It may drift a little. */
+  /** Cloud of energy, or the ball of an explosion when it is `hot`. It may drift a little. */
   puff(at: Vector3, color: string, size = 1, life = 0.6, hot = 0, drift?: Vector3) {
     // Indoors the camera is closer, and it would hide the foe.
     if (!this.open) [size, life] = [size * 0.6, life * 0.8];
@@ -637,7 +600,7 @@ export class Stage {
         if (drift) o.position.addScaledVector(drift, dt * (1 - k));
         m.uniforms['k'].value = k;
       },
-      { hold: DRAWING, roll: 0 },
+      0,
     );
   }
   /** Dust that rolls away over the ground on all sides. */
@@ -652,21 +615,16 @@ export class Stage {
       this.puff(p, color, big, 0.5 + Math.random() * 0.25, 0, way.multiplyScalar(size * 4.2));
     }
   }
-  /** Circle in the air, drawn with one line. `shrink` closes it. */
+  /** Circle in the air. `shrink` closes it. */
   loop(at: Vector3, to: Vector3, color: string, size: number, life = 0.4, shrink = false) {
     const m = hoop(color);
     const o = new Mesh(new PlaneGeometry(2, 2), m);
     o.position.copy(at);
     o.lookAt(to);
-    this.spawn(
-      o,
-      life,
-      (k) => {
-        o.scale.setScalar(size * (shrink ? 1 - k * 0.92 : 0.3 + (1 - (1 - k) ** 2) * 0.85));
-        m.uniforms['k'].value = shrink ? 0.5 - k * 0.45 : k;
-      },
-      INKED,
-    );
+    this.spawn(o, life, (k) => {
+      o.scale.setScalar(size * (shrink ? 1 - k * 0.92 : 0.3 + (1 - (1 - k) ** 2) * 0.85));
+      m.uniforms['k'].value = shrink ? 0.5 - k * 0.45 : k;
+    });
   }
   /** Light that comes from all around to one point. */
   gather(at: Vector3, color: string, count = 26, size = 1) {
@@ -691,6 +649,7 @@ export class Stage {
     g.setIndex(idx);
     const m = new ShaderMaterial({
       transparent: true,
+      premultipliedAlpha: true,
       depthWrite: false,
       side: DoubleSide,
       uniforms: { c: { value: new Color(color) }, o: { value: 0 } },
@@ -698,12 +657,11 @@ export class Stage {
       fragmentShader: `uniform vec3 c; uniform float o; varying vec2 p;
 void main(){
   ${TONES}
-  // Bristles along the way of the blade, more of them the older it is.
-  float s=fract(sin(floor(p.y*19.)*91.7)*4375.5);
-  float d=min(s*.8+p.y*.35-p.x*1.05,(o-p.x)*2.); if(d<0.) discard;
-  // Ink, a few lit hairs, and the edge of the blade in light.
-  vec3 q=mix(ink,neon,step(.72,s)*step(.2,p.y)); q=mix(q,neon,step(.8,p.y)); q=mix(q,paper,step(.92,p.y));
-  gl_FragColor=vec4(mix(neon,q,step(.05,d)),1.);
+  // Threads behind the edge of the blade, that thin out as they get old.
+  float s=fract(sin(floor(p.y*23.)*91.7)*4375.5), age=max(0.,1.-p.x/max(o,.01));
+  float far=(p.y-.94)/.05, edge=exp(-far*far), veil=pow(max(0.,p.y),1.8)*(.35+.65*s)*smoothstep(s*.5,1.,age+.25);
+  float a=age*age*min(1.,o*2.);
+  gl_FragColor=vec4((neon*veil*1.1+white*edge*1.7)*a,min(1.,veil*.5+edge)*a*.45);
 }`,
     });
     const mesh = new Mesh(g, m);
@@ -772,15 +730,10 @@ void main(){
     const o = new Mesh(new PlaneGeometry(2, 2), m);
     o.rotation.x = -Math.PI / 2;
     o.position.set(at.x, this.floor(at.x, at.z) + (this.open ? 0.25 : 0.05), at.z);
-    this.spawn(
-      o,
-      0.5,
-      (k) => {
-        o.scale.setScalar(size * (0.6 + (1 - (1 - k) ** 3) * 2.1));
-        m.uniforms['k'].value = k;
-      },
-      INKED,
-    );
+    this.spawn(o, 0.5, (k) => {
+      o.scale.setScalar(size * (0.6 + (1 - (1 - k) ** 3) * 2.1));
+      m.uniforms['k'].value = k;
+    });
   }
   bolt(from: Vector3, to: Vector3, color: string, size = 1, time = 0.16) {
     const o = new Group();
@@ -812,17 +765,12 @@ void main(){
     const g = new CylinderGeometry(0.42, 0.55, 1, 24, 1, true).translate(0, 0.5, 0);
     const o = new Mesh(g, m);
     o.position.set(at.x, this.floor(at.x, at.z), at.z);
-    this.spawn(
-      o,
-      0.7,
-      (k, dt) => {
-        const w = size * (0.6 + 0.6 * Math.min(1, k * 4)) * (1 - k ** 3 * 0.6);
-        o.scale.set(w, 5.5 * (1 - (1 - Math.min(1, k * 4)) ** 3) + 0.01, w);
-        m.uniforms['k'].value = k * 0.9;
-        m.uniforms['t'].value += dt;
-      },
-      INKED,
-    );
+    this.spawn(o, 0.7, (k, dt) => {
+      const w = size * (0.6 + 0.6 * Math.min(1, k * 4)) * (1 - k ** 3 * 0.6);
+      o.scale.set(w, 5.5 * (1 - (1 - Math.min(1, k * 4)) ** 3) + 0.01, w);
+      m.uniforms['k'].value = k * 0.9;
+      m.uniforms['t'].value += dt;
+    });
   }
 
   /** Position on screen in CSS pixels, for floating numbers. */
