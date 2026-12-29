@@ -360,7 +360,9 @@ export abstract class Arena implements Playable {
     brawl.covering =
       !busy &&
       (this.dash || this.keys.has('shift')) &&
-      this.fight.dodge === 'parada' &&
+      // The shield walks with its bearer; with anything else one has to stand firm.
+      (this.fight.dodge === 'parada' ||
+        (this.fight.melee && !this.shape() && brawl.wish.l < 0.15 && brawl.on)) &&
       !this.mounted() &&
       !body.aloft &&
       !body.spent &&

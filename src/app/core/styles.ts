@@ -39,12 +39,17 @@ export const EVASIONS: Record<
   Evasion,
   { label: string; icon: string; rest: number; text: string }
 > = {
-  rueda: { label: 'Rodar', icon: 'dodge', rest: 0, text: 'Ruedas y nada te toca.' },
+  rueda: {
+    label: 'Rodar',
+    icon: 'dodge',
+    rest: 0,
+    text: 'Ruedas y nada te toca. Con espada o puños, si lo mantienes quieto te cubres.',
+  },
   sombra: {
     label: 'Sombra',
     icon: 'spirit',
     rest: 0,
-    text: 'Te vuelves una sombra: atraviesas a los enemigos y los cortas al pasar.',
+    text: 'Te vuelves una sombra: atraviesas a los enemigos y los cortas al pasar. Si lo mantienes quieto, cruzas las hojas y te cubres.',
   },
   clon: {
     label: 'Clon',

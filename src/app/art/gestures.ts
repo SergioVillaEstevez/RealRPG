@@ -23,16 +23,52 @@ function toward(a: Pose, b: Pose, k: (bone: string) => number | null): Pose {
 /** Of the time to get ready, what goes to the end instead: the curve starts slower than a jump. */
 const EAGER = 0.24;
 
+const side = (p: Pose) => {
+  const y = p['torso']?.[1] ?? 0;
+  return Math.max(-1, Math.min(1, y));
+};
+const nudge = (p: Pose, by: Record<string, V3>): Pose => {
+  const o = { ...p };
+  for (const [n, d] of Object.entries(by)) {
+    const v = o[n] ?? [0, 0, 0];
+    o[n] = [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
+  }
+  return o;
+};
+/** Off the ground nothing is pushed with the legs. */
+const grounded = (p: Pose) => (p['at']?.[1] ?? 0) < 0.08 && Math.abs(p['body']?.[1] ?? 0) < 0.1;
+/** Before a blow the weight goes to the leg that is behind, the hip closes and the knees give. */
+function load(p: Pose): Pose {
+  if (!grounded(p)) return p;
+  const s = side(p);
+  return nudge(p, {
+    torso: [0.07, s * 0.24, -s * 0.1],
+    head: [-0.05, -s * 0.22, s * 0.06],
+    thighL: [-0.16, 0, 0],
+    thighR: [-0.12, 0, 0],
+    shinL: [0.3, 0, 0],
+    shinR: [0.26, 0, 0],
+    at: [s * 0.06, -0.07, -0.08],
+  });
+}
+/** And in it, all of it goes over the leg that is ahead. */
+function drive(p: Pose): Pose {
+  if (!grounded(p)) return p;
+  const s = side(p);
+  return nudge(p, { torso: [0.08, s * 0.12, s * 0.08], at: [s * 0.06, 0, 0.07] });
+}
+
 /**
  * Three poses are a puppet; a body needs what happens in between. The feet and the hip go first, the
  * chest follows, the arm is dragged behind and cracks like a whip; then all of it goes a little too
  * far and comes back.
  */
 export function fluid(c: Clip): Clip {
-  const { keys } = c;
+  let { keys } = c;
   const cut = keys.findIndex(([, , s = 18], i) => i > 0 && s >= 34 && (keys[i - 1][2] ?? 18) < 34);
   if (cut < 0) return { ...c, fluid: true };
   const out: Clip['keys'] = [];
+  keys = keys.map(([d, p, s], i) => [d, i === cut - 1 ? load(p) : i === cut ? drive(p) : p, s]);
   const spare = keys[cut - 1][0] * EAGER;
   keys.forEach(([d, p, s = 18], i) => {
     const was = i ? keys[i - 1][1] : null;

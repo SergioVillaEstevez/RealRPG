@@ -825,6 +825,44 @@ const BOW: Clip[] = [
   },
 ];
 
+/** The other way of each shot: the hip turned away, across the body, and spinning on the heels. */
+const BOW2: Clip[] = [
+  shot(LUNGE, [0.05, -0.24, -0.1], -0.14),
+  shot(WIDE, [-0.06, -0.12, 0], 0.2),
+  shot(flip(LOW), [0, -0.34, -0.12], -0.1),
+  {
+    // Turns with the arrow already on the string.
+    keys: [
+      [
+        0.09,
+        pose({ ...DRAW, body: [0, (Math.PI * 2) / 3], t: [0.2, -0.8], at: [0, -0.2, -0.05] }, STEP),
+        30,
+      ],
+      [
+        0.11,
+        pose({ ...DRAW, body: [0, (Math.PI * 4) / 3], t: [0, -0.9], at: [0, 0.18, -0.1] }, TUCK),
+        30,
+      ],
+      [
+        0.12,
+        pose(
+          { ...LOOSE, body: [0, Math.PI * 2], t: [0.05, -0.95, 0.12], at: [0, -0.2, -0.12] },
+          LUNGE,
+        ),
+        36,
+      ],
+      [
+        0.28,
+        pose(
+          { ...LOOSE, body: [0, Math.PI * 2], t: [0.15, -0.8, 0.08], at: [0, -0.28, -0.1] },
+          LUNGE,
+        ),
+        14,
+      ],
+    ],
+  },
+];
+
 /* ---------- a sceptre: open hands, unhurried ---------- */
 const HOLY: Clip[] = [
   {
@@ -1180,17 +1218,6 @@ const EVADES: Partial<Record<Anim, Clip>> = {
     ],
   },
 };
-/** Behind the shield while the button is held: it goes over whatever the legs are doing. */
-export const COVERED = pose({
-  t: [0.22, -0.3],
-  h: [-0.15, 0.28],
-  al: [-1.4, 0.15, -0.1],
-  fl: [-0.95, -0.7, 0],
-  ar: [0.35, 0, -0.5],
-  fr: -1.0,
-  hr: 2.2,
-});
-
 /** Two ways of giving each step of a chain: they take turns. */
 const both = (one: Clip[], two?: Clip[]) => [...one, ...(two ?? one)].map(fluid);
 const COMBOS: Record<Hold, Clip[]> = {
@@ -1198,7 +1225,7 @@ const COMBOS: Record<Hold, Clip[]> = {
   asesino: both(DUAL, SECOND.asesino),
   tanque: both(SHIELD, SECOND.tanque),
   mago: both(STAFF, SECOND.mago),
-  arquero: both(BOW),
+  arquero: both(BOW, BOW2),
   sanador: both(HOLY, SECOND.sanador),
   punos: FISTS.map(fluid),
 };
@@ -1212,14 +1239,26 @@ export const charged = (hold: Hold): Clip => {
     arquero: BOW,
     sanador: HOLY,
   };
-  // The first pose of the last one, as it was drawn.
-  const from = hold === 'punos' ? CHARGE : drawn[hold][drawn[hold].length - 1].keys[0][1];
-  const legs = Object.fromEntries(
-    Object.entries(BACK).filter(([b]) => /^(thigh|shin|foot)/.test(b)),
-  );
-  const low: Pose = { ...from, ...legs, at: [0, -0.14, -0.06] };
+  // The first pose of the last one, as it was drawn; the great sword waits behind the shoulder.
+  const own = drawn[hold as ClassId];
+  const from = !own ? CHARGE : own[hold === 'guerrero' ? 0 : own.length - 1].keys[0][1];
+  const stance = legs([-1.08, 0.2, 0.24], 1.12, [0.08, -0.5, -0.3], 0.95);
+  const low: Pose = { ...from, ...stance, at: [0, -0.14, -0.06] };
   delete low['body'];
-  return { keys: [[1.6, low, 15]], hold: 1.2 };
+  // Gets there soon, and from then on it winds up slowly, lower and further back.
+  const [x, y, z] = low['torso'] ?? [0, 0, 0];
+  const tight: Pose = {
+    ...low,
+    torso: [x + 0.1, y * 1.18, z],
+    at: [0, -0.24, -0.12],
+  };
+  return {
+    keys: [
+      [0.3, low, 15],
+      [1.3, tight, 10],
+    ],
+    hold: 1.2,
+  };
 };
 /** What each one adds to what everybody knows how to do. */
 export const clipsOf = (hold: Hold): Clips => ({

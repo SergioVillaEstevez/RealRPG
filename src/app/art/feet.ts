@@ -136,14 +136,14 @@ export class Feet {
         const u = smooth(Math.min(1, f.t));
         const x = f.t >= 1 ? f.x : f.fx + (f.x - f.fx) * u;
         const z = f.t >= 1 ? f.z : f.fz + (f.z - f.fz) * u;
-        const air = f.t >= 1 ? 0 : f.fy * (1 - u) + f.lift * Math.sin(Math.PI * Math.min(1, f.t));
+        const air = f.t >= 1 ? 0 : f.fy * (1 - u) + f.lift * Math.sin(Math.PI * u);
         g.at.x += (x - g.at.x) * f.k;
         g.at.z += (z - g.at.z) * f.k;
         g.at.y += (air - g.up * size) * f.k;
         const yaw = f.t >= 1 ? f.yaw : f.fyaw + short(f.yaw - f.fyaw) * u;
         g.yaw += short(yaw - g.yaw) * f.k;
         // The heel leaves first and lands first.
-        if (f.t < 1) g.pitch += 0.5 * Math.sin(Math.PI * Math.min(1, f.t * 1.5)) * f.k;
+        if (f.t < 1) g.pitch += 0.5 * Math.sin(Math.PI * smooth(Math.min(1, f.t * 1.4))) * f.k;
       }
       if (floor) {
         const h = Math.max(-0.45, Math.min(0.45, floor(g.at.x, g.at.z) - base));
@@ -158,7 +158,7 @@ export class Feet {
         .applyQuaternion(bodyQ)
         .add(body.position);
       const flat = Math.hypot(g.at.x - hip.x, g.at.z - hip.z);
-      const most = Math.sqrt(Math.max(0.05, (full * 0.985) ** 2 - flat * flat));
+      const most = Math.sqrt(Math.max(0.05, (full * 0.965) ** 2 - flat * flat));
       if (g.up < 0.06) give = Math.max(give, hip.y - g.at.y - most);
     }
     this.dip += (Math.min(0.3, give) - this.dip) * Math.min(1, dt * 18);
@@ -226,7 +226,10 @@ export class Feet {
     const [a, c] = [shin.position.length(), foot.position.length()];
     hip.copy(thigh.position).applyQuaternion(bodyQ).add(body.position);
     d.copy(at).sub(hip);
-    const far = Math.max(0.25, Math.min((a + c) * 0.995, d.length()));
+    // It never gets to be quite straight, or the knee would snap.
+    const over = d.length() / (a + c) - 0.94;
+    const soft = 0.94 + 0.055 * (1 - Math.exp(-over / 0.055));
+    const far = Math.max(0.25, over > 0 ? (a + c) * soft : d.length());
     const bend = Math.PI - Math.acos((a * a + c * c - far * far) / (2 * a * c));
     shin.rotation.set(bend, 0, 0);
     thighQ.copy(bodyQ).multiply(thigh.quaternion);

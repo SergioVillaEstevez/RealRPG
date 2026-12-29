@@ -1204,7 +1204,8 @@ export class Skirmish {
       (1 - b.taken) *
       this.rng.range(0.9, 1.1);
     const held = !!this.hero.guard;
-    if (held) dmg *= 0.38;
+    // Nothing covers like a shield.
+    if (held) dmg *= this.hold === 'tanque' ? 0.38 : 0.55;
     const take = Math.min(this.shield, dmg);
     this.shield -= take;
     dmg = Math.round(dmg - take);

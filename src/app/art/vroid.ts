@@ -375,7 +375,8 @@ const SIDES = [
   ['L', 'left', 1],
   ['R', 'right', -1],
 ] as const;
-const Z = new Vector3(0, 0, 1);
+const [Y, Z] = [new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
+const NUDGE = new Quaternion();
 /** From arms open to arms down. */
 const DROP = { L: new Quaternion(), R: new Quaternion() };
 DROP.L.setFromAxisAngle(Z, -Math.PI / 2);
@@ -733,7 +734,13 @@ export class Puppet {
       const arm = q4.copy(chest).multiply(b['arm' + s].quaternion);
       // The shoulder goes up with an arm that is raised.
       const lift = Math.max(0, v1.set(0, -1, 0).applyQuaternion(b['arm' + s].quaternion).y + 0.15);
-      q5.setFromAxisAngle(Z, side * lift * 0.42).premultiply(chest);
+      // And forth or back with one that is thrown or drawn.
+      const reach = Math.max(
+        -0.7,
+        Math.min(1, v1.set(0, -1, 0).applyQuaternion(b['arm' + s].quaternion).z),
+      );
+      q5.setFromAxisAngle(Y, -side * reach * 0.34);
+      q5.multiply(NUDGE.setFromAxisAngle(Z, side * lift * 0.42)).premultiply(chest);
       this.set(n + 'Shoulder', top, q5);
       this.set(n + 'UpperArm', n + 'Shoulder', q5.copy(arm).multiply(DROP[s]));
       // The weapon goes with the arm that is seen.

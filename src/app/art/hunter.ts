@@ -1,6 +1,7 @@
 import { isHere, Puppet } from './vroid';
 import { ClassId, Hero, Item, Slot } from '../core/models';
 import { Hold, holdOf } from '../core/styles';
+import { bearingOf, MANNERS, ready } from './bearing';
 import { clipsOf } from './combos';
 import { Actor, Clip, Clips, Pose, strideOf } from './actor';
 import { addWeapon, GEAR_SLOTS, paletteOf } from './gear';
@@ -323,17 +324,17 @@ const STAND: Record<Hold, Pose> = {
 };
 /** Knees bent and one foot ahead: ready to go anywhere. */
 const READY: Pose = {
-  thighL: [-0.52, 0.12, 0.13],
-  shinL: [0.66, 0, 0],
-  thighR: [0.16, -0.38, -0.17],
-  shinR: [0.56, 0, 0],
+  thighL: [-1.0, 0.18, 0.22],
+  shinL: [1.06, 0, 0],
+  thighR: [0.02, -0.5, -0.28],
+  shinR: [0.92, 0, 0],
 };
 /** With a foe near, each weapon has its own guard. */
 const GUARD: Record<Hold, Pose> = {
   guerrero: {
     ...READY,
-    torso: [0.16, -0.42, 0],
-    head: [-0.12, 0.4, 0],
+    torso: [0.24, -0.46, 0],
+    head: [-0.2, 0.44, 0],
     armR: [-0.5, 0, -0.02],
     foreR: [-0.85, 0, 0],
     handR: [2.25, 0, 0.1],
@@ -353,8 +354,8 @@ const GUARD: Record<Hold, Pose> = {
   },
   tanque: {
     ...READY,
-    torso: [0.16, -0.3, 0],
-    head: [-0.1, 0.28, 0],
+    torso: [0.24, -0.34, 0],
+    head: [-0.18, 0.32, 0],
     armL: [-0.95, 0.3, 0.12],
     foreL: [-1.1, -0.55, 0],
     armR: [0.32, 0, -0.42],
@@ -393,8 +394,8 @@ const GUARD: Record<Hold, Pose> = {
   },
   punos: {
     ...READY,
-    torso: [0.2, -0.5, 0],
-    head: [-0.16, 0.46, 0],
+    torso: [0.27, -0.55, 0],
+    head: [-0.22, 0.5, 0],
     armL: [-0.95, 0, 0.05],
     foreL: [-1.65, 0, 0],
     armR: [-0.72, 0, -0.12],
@@ -1582,7 +1583,11 @@ function stride(a: Actor, t: number, pose: Pose) {
   // Part of the turn each foot spends on the ground, and what it travels meanwhile.
   const down = mix(0.6, 0.27, 0.225);
   const span = strideOf(run) * down * k;
-  const y = -mix(0.03, 0.08, 0.1) * k - wave(down / 2 + mix(0, 0.02), 2) * mix(0.016, 0.05, 0.055);
+  // On guard it also walks low.
+  const y =
+    (a.alert ? -0.07 : 0) -
+    mix(0.03, 0.08, 0.1) * k -
+    wave(down / 2 + mix(0, 0.02), 2) * mix(0.016, 0.05, 0.055);
   // The weight goes over the foot that is on the ground, and that side of the hip goes up.
   const side = wave(down / 2);
   const roll = side * mix(0.05, 0.055, 0.045);
@@ -1676,14 +1681,13 @@ function stride(a: Actor, t: number, pose: Pose) {
   if (a.alert) {
     // On guard only the legs walk: the weapon stays between the hunter and the foe.
     const [t, h] = [still('torso'), still('head')];
-    pose['at'][1] -= 0.035;
-    pose['torso'] = [t[0] * 0.7 + nod + lean, t[1] + chest * 0.25 - yaw - twist, -roll * 1.2];
-    pose['head'] = [h[0] * 0.7 - nod * 0.5, h[1] - chest * 0.25, roll * 0.3];
+    pose['torso'] = [t[0] * 0.7 + nod + lean, t[1] + chest * 0.45 - yaw - twist, -roll * 1.6];
+    pose['head'] = [h[0] * 0.7 - nod * 0.5, h[1] - chest * 0.45, roll * 0.5];
     for (const [b, n] of [
       ['armL', arm],
       ['armR', -arm],
     ] as const)
-      add(b, n * 0.07 + nod * 0.6);
+      add(b, n * 0.12 + nod * 0.9);
     return;
   }
   pose['torso'] = [tilt, chest - yaw - twist, -roll * 1.35];
@@ -1730,6 +1734,7 @@ function stand(
   pose: Pose,
   add: (b: string, x: number, y?: number, z?: number) => void,
 ) {
+  if (a.alert && a.manner) return ready(a.manner, t, pose, (b) => a.rig.rest[b] ?? [0, 0, 0]);
   // On guard it breathes faster, on the balls of its feet.
   const air = (late: number) => Math.sin(t * (a.alert ? 3.3 : 1.7) - late) * (a.alert ? 1.5 : 1);
   // Stays on a leg for a while, and then goes to the other.
@@ -1952,10 +1957,11 @@ function finish(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>, bare =
     rig.bake(),
     1.88,
     STAND[hold],
-    { ...HUMAN_CLIPS, ...clipsOf(hold) },
+    { ...HUMAN_CLIPS, ...clipsOf(hold), ...bearingOf(hold) },
     humanMotion,
   );
   a.laden = !!equip.arma && (hero.cls === 'arquero' || hero.cls === 'tanque');
   a.carry = CARRY[hold];
+  a.manner = MANNERS[hold];
   return a;
 }

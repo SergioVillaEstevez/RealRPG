@@ -42,7 +42,7 @@ const HEAVY: Record<string, number> = {
 /** The springs are always a little behind, so everything looks ahead that much. */
 const LEAD = 0.032;
 /** Part of the turn of the chest that comes from the hip. */
-const HIP = 0.34;
+const HIP = 0.42;
 const kin = (bone: string) => bone.replace(/[LR]$/, '');
 const smooth = (u: number) => u * u * (3 - 2 * u);
 
@@ -142,12 +142,12 @@ export function between(clip: Clip, name: string, t: number, from: V3, rest: V3)
 export function coil(p: Pose, rest: (n: string) => V3): Pose {
   const o = { ...p };
   const [x, y, z] = o['torso'] ?? rest('torso');
-  const hip = Math.max(-0.5, Math.min(0.5, y * HIP));
+  const hip = Math.max(-0.62, Math.min(0.62, y * HIP));
   const body = o['body'] ?? rest('body');
   const [l, r] = [o['thighL'] ?? rest('thighL'), o['thighR'] ?? rest('thighR')];
   o['torso'] = [x, y - hip, z];
   // The hip also drops on the side of the leg that is behind.
-  const drop = Math.max(-0.1, Math.min(0.1, (r[0] - l[0]) * 0.05));
+  const drop = Math.max(-0.16, Math.min(0.16, (r[0] - l[0]) * 0.085));
   o['body'] = [body[0], body[1] + hip, body[2] + drop];
   o['thighL'] = [l[0], l[1] - hip * 0.8, l[2] - drop];
   o['thighR'] = [r[0], r[1] - hip * 0.8, r[2] - drop];

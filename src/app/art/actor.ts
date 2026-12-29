@@ -1,5 +1,6 @@
 import { Group } from 'three';
 import type { Blow } from '../core/skirmish';
+import type { Manner } from './bearing';
 import { Feet } from './feet';
 import { Flow } from './flow';
 import { Rig, V3 } from './kit';
@@ -36,6 +37,8 @@ export type Anim =
   | 'swap'
   | 'backstep'
   | 'knock'
+  | 'block'
+  | 'recover'
   | 'drink';
 /** Bone rotations; `at` moves the whole body. Bones not named go back to rest. */
 export type Pose = Record<string, V3>;
@@ -48,6 +51,8 @@ export interface Clip {
   tumble?: boolean;
   /** One curve through all its poses. Those with a snap below zero only move what they name. */
   fluid?: boolean;
+  /** Seconds from which it gives way as soon as the feet want to go somewhere. */
+  loose?: number;
 }
 /** Several clips are the steps of a combo. */
 export type Clips = Partial<Record<Anim, Clip | Clip[]>>;
@@ -69,6 +74,8 @@ export function paceOf(run: number) {
   const [swing, duty] = [at([0.42, 0.56, 0.92]), at([0.62, 0.48, 0.3])];
   return { swing, duty, bend: at([0.75, 1.05, 1.5]), stride: (2 * Math.sin(swing)) / duty };
 }
+
+const short = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Turns towards an angle by the short way. */
 export function turn(from: number, to: number, k: number) {
@@ -123,6 +130,8 @@ export class Actor {
   rooted = false;
   /** On guard. */
   alert = false;
+  /** What its guard is like, if it is not like that of anybody else. */
+  manner: Manner | null = null;
   /** With empty hands: what it fights with is on its back. */
   away = false;
   /** In the air, how fast it goes up (1) or down (-1), and how fast it goes ahead. */
@@ -196,6 +205,7 @@ export class Actor {
       this.begin(this.slower(c[this.combo]));
     } else this.begin(c);
     this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
+    this.knack = this.knack.map(() => (this.swinging ? Math.random() * 2 - 1 : 0));
   }
   private readonly slowed = new Map<Clip, Clip>();
   /** Heavier weapons take longer to go the same way. */
@@ -218,6 +228,8 @@ export class Actor {
   /** Where it looks, on top of whatever it does: down and to its left, in radians. */
   gaze: [number, number] | null = null;
   private readonly eyes: [number, number] = [0, 0];
+  /** No two blows of the same kind are quite the same: how this one is different. */
+  private knack = [0, 0, 0];
   private begin(c: Clip) {
     this.feet.undo();
     this.clip = c;
@@ -305,6 +317,8 @@ export class Actor {
 
     let pose: Pose = { ...this.idle };
     let speed = 7;
+    if (this.clip?.loose !== undefined && this.t >= this.clip.loose)
+      if (this.walking > 0.05 || this.air || this.brace) this.free();
     if (this.clip) {
       this.t += dt;
       let t = this.t;
@@ -321,6 +335,7 @@ export class Actor {
         this.cutting =
           this.swinging && cut >= 0 && this.t > from - 0.03 && this.t < from + long + 0.07;
         if (this.rooted && pose['at']) pose['at'][2] *= 0.3;
+        if (this.manner && this.swinging) this.differ(pose, this.clip);
         const { hold } = this.clip;
         if (hold && this.rig.bones['torso']) {
           // The strain before the blow is seen in the whole body.
@@ -330,9 +345,12 @@ export class Actor {
         }
         this.alive?.(this, this.time, pose);
       } else {
+        const { clip: done, swinging } = this;
         this.clip = null;
         this.swinging = this.cutting = false;
         this.unwind();
+        if (swinging && this.alert && this.walking <= 0.05) this.gatherUp(done);
+        if (this.clip) pose = this.flow.aim(this.clip, 0, this.idle);
       }
     }
     if (!this.clip && !this.dead) this.motion(this, this.time, pose);
@@ -378,7 +396,8 @@ export class Actor {
       else if (!this.flies)
         this.feet.plant(dt, {
           hold: !steps && this.at[1] < 0.1 && !this.clip?.tumble,
-          quick: !!this.clip,
+          // Gathering itself it takes its time.
+          quick: !!this.clip && this.clip.loose !== 0,
           floor: this.floor,
         });
       return;
@@ -415,6 +434,38 @@ export class Actor {
     // From where it is hit, as it sees it.
     this.flow.jar(power, way === undefined ? undefined : way - this.root.rotation.y);
   }
+  /** A little more of the hip, a little less of the arm: only in the middle, so that it begins and
+   * ends like all the others. */
+  private differ(pose: Pose, clip: Clip) {
+    const long = clip.keys.reduce((n, [d]) => n + d, 0);
+    const k = Math.sin(Math.PI * Math.min(1, this.t / long));
+    const [a, b, c] = this.knack.map((n) => n * k);
+    const add = (bone: string, x: number, y: number, z: number) => {
+      const p = pose[bone];
+      if (p) pose[bone] = [p[0] + x, p[1] + y, p[2] + z];
+    };
+    add('torso', a * 0.05, b * 0.07, c * 0.06);
+    add('head', -a * 0.04, -b * 0.06, -c * 0.03);
+    add('armR', c * 0.07, 0, a * 0.07);
+    add('armL', b * 0.09, 0, c * 0.08);
+    add('at', a * 0.025, 0, 0);
+  }
+  /** After a blow with no other behind it: it stays for a moment where the blow left it, so that the
+   * next one can start from there, and then goes back to its guard. */
+  private gatherUp(done: Clip) {
+    const back = this.clips.recover;
+    if (!back || Array.isArray(back)) return;
+    const end = done.keys[done.keys.length - 1][1];
+    const stay: Pose = {};
+    for (const [n, p] of Object.entries(end)) {
+      if (n === 'body') continue;
+      const r = this.idle[n] ?? this.rig.rest[n] ?? [0, 0, 0];
+      // The feet do not move yet, and whole turns do not count.
+      const k = /^(thigh|shin|foot)/.test(n) ? 1 : 0.55;
+      stay[n] = [0, 1, 2].map((i) => r[i] + short(p[i] - r[i]) * k) as V3;
+    }
+    this.begin({ ...back, keys: [[0.13, stay, 14], ...back.keys] });
+  }
   /** Stuck on a blow, it trembles. */
   tremble(power: number) {
     if (!this.dead) this.shiver = 0.05 * power;
@@ -439,6 +490,7 @@ export class Actor {
     a.tempo = this.tempo;
     a.away = this.away;
     a.floor = this.floor;
+    a.manner = this.manner;
     a.puppet = this.puppet?.twin(rig);
     return a;
   }

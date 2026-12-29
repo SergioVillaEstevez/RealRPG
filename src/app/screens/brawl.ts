@@ -1,7 +1,8 @@
 import { signal } from '@angular/core';
 import { BufferAttribute, BufferGeometry, CircleGeometry, Group, Mesh, Vector3 } from 'three';
 import { Actor } from '../art/actor';
-import { charged, COVERED } from '../art/combos';
+import { COVERS, side } from '../art/bearing';
+import { charged } from '../art/combos';
 import { arrow, double, echo, vanish } from '../art/doubles';
 import { splash, swirl } from '../art/aura';
 import { castSpell, debris, hurl, POSE, spellOf } from '../art/spells';
@@ -249,6 +250,8 @@ export class Brawl {
     const hero = ring.hero();
     const to = this.fight.lock;
     this.charge = t + dt;
+    // The more it holds back, the more it shakes.
+    hero.tremble(0.08 + 0.3 * Math.min(1, t / FULL) ** 2);
     this.swing = Math.max(this.swing, 0.12);
     this.since = 0;
     this.cut = this.due = 9;
@@ -632,7 +635,7 @@ export class Brawl {
       rolled: body.rolled,
       guard: this.covering,
     });
-    ring.hero().brace = this.covering ? COVERED : null;
+    ring.hero().brace = (this.covering && COVERS[fight.hold]) || null;
     if (this.twin) {
       if (!fight.decoy) this.merge();
       this.twin?.update(dt);
@@ -905,10 +908,15 @@ export class Brawl {
       }
       case 'hurt': {
         if (!e.absorbed) hero.hit();
-        if (e.held) ring.body.pay(e.heavy ? 34 : 18);
-        else if (!e.firm && ring.body.roll <= 0) {
+        const from = this.way(e.by) - hero.root.rotation.y;
+        const wood = fight.hold === 'tanque' ? 1 : 1.35;
+        if (e.held) {
+          ring.body.pay((e.heavy ? 34 : 18) * wood);
+          hero.play('block', e.heavy ? 1 : 0);
+        } else if (!e.firm && ring.body.roll <= 0) {
           // It loses its balance, and whatever it was doing.
-          hero.play(e.heavy ? 'knock' : 'hurt');
+          if (e.heavy) hero.play('knock');
+          else hero.play('hurt', side(from));
           this.daze = e.heavy ? 0.62 : 0.3;
           this.swing = this.sip = 0;
           this.want = this.charge = null;
@@ -925,7 +933,8 @@ export class Brawl {
         const a = Math.atan2(ring.body.at.x - e.by.x, ring.body.at.z - e.by.z);
         const v = e.absorbed || e.held ? 3 : e.firm ? 1.5 : e.heavy ? 11 : 5;
         ring.body.shove(Math.sin(a) * v, Math.cos(a) * v);
-        s.slash(this.at(hero), e.absorbed ? '#7fd4ff' : '#ff4f6d', 0.8);
+        // What is stopped does not cut.
+        if (!e.held) s.slash(this.at(hero), e.absorbed ? '#7fd4ff' : '#ff4f6d', 0.8);
         this.number(
           this.at(hero, 1),
           e.absorbed ? 'Bloqueado' : `-${e.amount}`,
