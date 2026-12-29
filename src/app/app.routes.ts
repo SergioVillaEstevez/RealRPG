@@ -2,8 +2,13 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router, Routes } from '@angular/router';
 import { GameService } from './core/game.service';
 
-const hasHero: CanActivateFn = () =>
-  !!inject(GameService).save() || inject(Router).parseUrl('/crear');
+const hasHero: CanActivateFn = async () => {
+  const save = inject(GameService).save();
+  if (!save) return inject(Router).parseUrl('/crear');
+  // Every screen builds the hunter at once, so its pieces come first.
+  if (save.hero.look.kit) await import('./art/vroid').then((m) => m.bring(save.hero.look));
+  return true;
+};
 const noHero: CanActivateFn = () => !inject(GameService).save() || inject(Router).parseUrl('/');
 const hasFight: CanActivateFn = () =>
   !!inject(GameService).encounter() || inject(Router).parseUrl('/jugar');

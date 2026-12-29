@@ -1,3 +1,4 @@
+import { isHere, Puppet } from './vroid';
 import { ClassId, Hero, Item, Slot } from '../core/models';
 import { clipsOf } from './combos';
 import { Actor, Clip, Clips, Pose, strideOf } from './actor';
@@ -1356,6 +1357,7 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
     rig.bones['thigh' + s].position.x = k * (girl ? 0.076 : 0.072);
     rig.bones['shin' + s].position.y = -0.48;
   }
+  if (isHere(hero.look)) return buildPuppet(rig, hero, equip);
   const top = equip.pecho && paletteOf(equip.pecho);
   const suit = mix(CLOTH[hero.cls], top ? top.dark : '#2d2b3b', top ? 0.45 : 0.2);
   hunterBody(rig, girl, hero.look.skin, hero.look.aura, suit, {
@@ -1383,10 +1385,24 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
   rig.tuck = undefined;
   outfit(rig, hero, equip.pecho);
   for (const slot of GEAR_SLOTS) if (equip[slot]) addArmor(rig, equip[slot], girl);
+  return finish(rig, hero, equip);
+}
+/** The one that is not drawn here: only the weapon is, and the bones that move it. */
+function buildPuppet(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>): Actor {
+  arm(rig, hero, equip);
+  const puppet = new Puppet(rig, hero.look, !!equip.arma && hero.cls === 'guerrero');
+  const a = finish(rig, hero, equip, false);
+  a.puppet = puppet;
+  return a;
+}
+function arm(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>) {
   // Apart from the hands, so that they can hold a tool instead.
   rig.bone('armsR', 'handR', [0, 0, 0]);
   rig.bone('armsL', 'handL', [0, 0, 0]);
   if (equip.arma) addWeapon(rig, hero.cls, equip.arma, 'armsR', 'armsL');
+}
+function finish(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>, bare = true): Actor {
+  if (bare) arm(rig, hero, equip);
   const a = new Actor(
     rig.bake(),
     1.88,

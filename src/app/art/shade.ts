@@ -60,7 +60,7 @@ float shade(vec3 w, float b){
 export function casts(o: Object3D, ink?: unknown) {
   o.traverse((x) => {
     const m = x as Mesh;
-    if (!m.isMesh || m.material === ink) return;
+    if (!m.isMesh || m.material === ink || m.userData['ink']) return;
     if ((m.material as MeshBasicMaterial).transparent) return;
     m.layers.enable(CASTS);
   });

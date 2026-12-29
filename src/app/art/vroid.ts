@@ -1,0 +1,638 @@
+import {
+  BackSide,
+  Bone,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Group,
+  LinearMipmapLinearFilter,
+  Matrix4,
+  Quaternion,
+  ShaderMaterial,
+  Skeleton,
+  SkinnedMesh,
+  SRGBColorSpace,
+  Texture,
+  Vector3,
+} from 'three';
+import type { Kit, Look } from '../core/models';
+import { GRAIN, Rig } from './kit';
+import { NATURE_GLSL } from './nature';
+
+/**
+ * Figures made of pieces from VRoid Studio: a body, a face and some hair that fit on each other.
+ * They have no animations of their own. The bones of `hunter.ts` move, and these follow them.
+ */
+
+/** Letters of the pieces that each sex can wear. They are made by tools/vroid.py. */
+export const SUITS: Record<Look['body'], { id: string; name: string }[]> = {
+  a: [{ id: 'c', name: 'Táctico' }],
+  b: [
+    { id: 'a', name: 'Chaqueta clara' },
+    { id: 'b', name: 'Cazadora' },
+  ],
+};
+export const FACES: Record<Look['body'], { id: string; name: string }[]> = {
+  a: [{ id: 'c', name: 'Serio' }],
+  b: [
+    { id: 'a', name: 'Serena' },
+    { id: 'b', name: 'Viva' },
+  ],
+};
+export const HAIRS = [
+  { id: 'c', name: 'Corto desfilado' },
+  { id: 'a', name: 'Media melena' },
+  { id: 'b', name: 'Largo con lazos' },
+];
+const pick = <T>(list: T[], i: number) => list[i] ?? list[0];
+const piecesOf = (body: Look['body'], kit: Kit) => ({
+  body: 'cuerpo-' + pick(SUITS[body], kit.suit).id,
+  face: 'cara-' + pick(FACES[body], kit.face).id,
+  hair: 'pelo-' + pick(HAIRS, kit.hair).id,
+});
+
+type V3 = [number, number, number];
+interface Info {
+  spec: Record<string, [number, number]>;
+  lo: V3;
+  span: V3;
+  bones: { n: string; p: number; at: V3 }[];
+  /** Triangles that hide what is behind, and those that let it through. */
+  runs: [number, number][];
+  springs: { k: number; g: number; d: number; r: number; b: [number, number, number, number][] }[];
+  balls: [number, number, number, number, number][];
+  head: V3;
+  flesh?: V3;
+  /** Width of the head, and how far it goes up, forwards and backwards. */
+  skull: [number, number, number, number];
+}
+interface Piece {
+  info: Info;
+  geometry: BufferGeometry;
+  map: Texture;
+  mask: Texture;
+}
+
+/* ---------- loading ---------- */
+const asked = new Map<string, Promise<Piece>>();
+const here = new Map<string, Piece>();
+
+async function painting(data: ArrayBuffer, color: boolean): Promise<Texture> {
+  const t = new Texture(
+    await createImageBitmap(new Blob([data], { type: 'image/webp' }), {
+      premultiplyAlpha: 'none',
+      colorSpaceConversion: 'none',
+    }),
+  );
+  if (color) t.colorSpace = SRGBColorSpace;
+  t.flipY = false;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+async function fetchPiece(name: string): Promise<Piece> {
+  const r = await fetch(`modelos/${name}.bin`);
+  if (!r.ok) throw new Error(`${name}: ${r.status}`);
+  const raw = await r.arrayBuffer();
+  const from = new DataView(raw).getUint32(0, true) + 4;
+  const info: Info = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, from - 4)));
+  const at = (k: string) => from + info.spec[k][0];
+  const n = info.spec['pos'][1] / 3;
+  const g = new BufferGeometry();
+  const small = new Uint16Array(raw, at('pos'), n * 3);
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n * 3; i++) pos[i] = info.lo[i % 3] + (small[i] / 65535) * info.span[i % 3];
+  g.setAttribute('position', new BufferAttribute(pos, 3));
+  g.setAttribute('normal', new BufferAttribute(new Int8Array(raw, at('nor'), n * 3), 3, true));
+  g.setAttribute('uv', new BufferAttribute(new Uint16Array(raw, at('uv'), n * 2), 2, true));
+  g.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(raw, at('joint'), n * 4), 4));
+  g.setAttribute(
+    'skinWeight',
+    new BufferAttribute(new Uint8Array(raw, at('weight'), n * 4), 4, true),
+  );
+  g.setAttribute('what', new BufferAttribute(new Uint8Array(raw, at('what'), n), 1));
+  for (const k of ['blink', 'angry'])
+    if (info.spec[k]) {
+      const d = new Int16Array(raw, at(k), n * 3);
+      g.setAttribute(
+        k,
+        new BufferAttribute(
+          Float32Array.from(d, (v) => v / 100000),
+          3,
+        ),
+      );
+    }
+  g.setIndex(new BufferAttribute(new Uint16Array(raw, at('index'), info.spec['index'][1]), 1));
+  info.runs.forEach(([a, c], i) => c && g.addGroup(a, c, i));
+  const cut = (k: string) => raw.slice(at(k), at(k) + info.spec[k][1]);
+  const [map, mask] = await Promise.all([painting(cut('map'), true), painting(cut('mask'), false)]);
+  const piece = { info, geometry: g, map, mask };
+  here.set(name, piece);
+  return piece;
+}
+function ask(name: string): Promise<Piece> {
+  let p = asked.get(name);
+  if (!p) {
+    asked.set(name, (p = fetchPiece(name)));
+    // It can be asked for again later.
+    p.catch(() => asked.delete(name));
+  }
+  return p;
+}
+/** Brings what a look needs. False when it could not. */
+export async function bring(look: Look): Promise<boolean> {
+  if (!look.kit) return true;
+  try {
+    await Promise.all(Object.values(piecesOf(look.body, look.kit)).map(ask));
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** Whether it can be built right now. */
+export const isHere = (look: Look) =>
+  !!look.kit && Object.values(piecesOf(look.body, look.kit)).every((n) => here.has(n));
+
+/* ---------- paint ---------- */
+const VERT = /* glsl */ `
+attribute float what;
+uniform float uOutline, uFace, uBlink, uFierce;
+#ifdef FACE
+attribute vec3 blink, angry;
+#endif
+varying vec3 vN, vW;
+centroid varying vec2 vM;
+varying float vWhat;
+#include <skinning_pars_vertex>
+void main() {
+  vM = uv;
+  vWhat = what;
+  vec3 p = position;
+  #ifdef FACE
+    p += blink * uBlink + angry * uFierce * (1. - uBlink);
+  #endif
+  mat4 sk = skinWeight.x * getBoneMatrix(skinIndex.x) + skinWeight.y * getBoneMatrix(skinIndex.y)
+    + skinWeight.z * getBoneMatrix(skinIndex.z) + skinWeight.w * getBoneMatrix(skinIndex.w);
+  mat4 m = modelMatrix * bindMatrixInverse * sk * bindMatrix;
+  vec4 w = m * vec4(p, 1.);
+  vN = normalize(mat3(m) * normal);
+  if (uOutline > 0.) {
+    // The features of the face are already drawn.
+    if (uFace > .5 && abs(what - 1.) > .1) { gl_Position = vec4(0., 0., 2., 1.); return; }
+    w.xyz += vN * uOutline * clamp(length(cameraPosition - w.xyz) * .27, .3, 2.2);
+  }
+  vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const FRAG = /* glsl */ `
+${NATURE_GLSL}
+uniform sampler2D uMap, uMask;
+uniform vec3 uKey, uRimA, uRimB, uFlashColor, uFog, uHue, uTone;
+uniform vec3 uHair, uTip, uSkin, uFlesh, uIris;
+uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge, uShade, uFade;
+uniform float uFace, uLocks, uOver;
+varying vec3 vN, vW;
+centroid varying vec2 vM;
+varying float vWhat;
+${GRAIN}
+float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
+void main() {
+  if (uFade < 1. && grain(gl_FragCoord.xy) >= uFade) discard;
+  float far = length(cameraPosition - vW) * uHaze;
+  float haze = 1. - exp(-far * far);
+  if (uHole > 0.) {
+    vec3 e = (viewMatrix * vec4(vW, 1.)).xyz;
+    if (-e.z < uHole - .7 && (length(e.xy) < 1.5 || -e.z < 1.4) && mod(gl_FragCoord.x + gl_FragCoord.y * 2., 5.) > .9) discard;
+  }
+  if (uDissolve > 0.) {
+    float n = h(vW);
+    if (n < uDissolve) discard;
+    if (n < uDissolve + .09) { gl_FragColor = vec4(uRimA * 3., 1.); return; }
+  }
+  vec4 tex = texture2D(uMap, vM);
+  if (tex.a < (uOver > .5 ? .02 : .5)) discard;
+  vec3 m = texture2D(uMask, vM).rgb;
+  // Hair and iris come in greys, with .214 as the middle one.
+  float grey = tex.r / .214;
+  float k = pow(grey, .82);
+  vec3 lock = mix(uHair, uTip, uLocks > .5 ? smoothstep(.45, 1., vWhat / 255.) : 0.);
+  lock = lock * min(k, 1.7) + (lock * .5 + .06) * max(0., k - 1.7);
+  vec3 base = tex.rgb;
+  base = mix(base, lock, m.r);
+  base = mix(base, min(tex.rgb / uFlesh, vec3(1.25)) * uSkin, m.g);
+  base = mix(base, uIris * min(k, 2.2) + max(0., k - 1.5) * .12, m.b);
+  bool hair = m.r > .5, skin = m.g > .5, eye = uFace > .5 && vWhat > 1.5;
+  if (uOutline > 0.) {
+    vec3 line = base * (hair ? vec3(.2) : skin ? vec3(.34, .16, .16) : vec3(.18));
+    gl_FragColor = vec4(mix(mix((line + vec3(.004, .003, .01)) * uTone, uFlashColor, uFlash), uFog, haze), 1.);
+    #include <colorspace_fragment>
+    return;
+  }
+  vec3 v = normalize(cameraPosition - vW), n = normalize(vN);
+  if (dot(n, v) < 0. && !eye) n = -n;
+  vec3 key = normalize(uKey);
+  float d = dot(n, key), under = uShade > 0. ? shade(vW, uShade) : 0.;
+  // The paintings bring their own folds: what is added is one clean shadow with a coloured edge.
+  float lit = skin ? smoothstep(-.1, .02, d) : smoothstep(-.12, .1, d);
+  if (eye) lit = .75 + .25 * lit;
+  vec3 dark = skin ? vec3(.82, .6, .6) : hair ? vec3(.56, .52, .68) : vec3(.55, .54, .68);
+  vec3 c = base * mix(dark, vec3(1.), lit);
+  float edge = smoothstep(.1, 0., abs(d + .04));
+  if (!eye) c += base * edge * (skin ? vec3(.12, -.01, -.02) : vec3(.04, 0., .03));
+  if (!skin && !eye) c *= mix(.84, 1., smoothstep(-.8, -.4, d));
+  float f = 1. - max(dot(n, v), 0.);
+  if (hair) {
+    // A ring of light that goes round the head as one looks.
+    float band = dot(normalize(vec3(n.x * .3, n.y, n.z)), normalize(v + key));
+    c += smoothstep(.86, .93, band) * lit * (.35 + .65 * clamp(grey, 0., 1.4)) * (base * .5 + .03);
+  } else if (!skin && !eye) {
+    // Sheen of the cloth where the light only brushes it.
+    c += base * .22 * pow(f, 2.) * lit;
+  }
+  if (!eye) {
+    float rim = smoothstep(.62, .74, f + .06 * (1. - lit)) * smoothstep(.1, .45, abs(n.x));
+    vec3 rc = mix(uRimA, uRimB, smoothstep(-.3, .3, n.x));
+    c += rim * (skin ? base * .18 + rc * .06 : base * .4 + rc * .16) * .8;
+  }
+  c *= mix(vec3(1.), vec3(.56, .6, .76), under);
+  vec3 glare = lamps(vW, n);
+  c = c * uTone + base * glare * .8;
+  c *= uDim * min(1., .9 / max(.001, max(c.r, max(c.g, c.b))));
+  float lum = dot(c, vec3(.3, .55, .15));
+  c = mix(c, uHue * (.18 + lum * 1.5), uTinge);
+  if (uGhost > 0.) {
+    float seam = smoothstep(.45, .95, f) + (uFace > .5 && vWhat > 1.5 && vWhat < 2.5 ? 1.5 : 0.);
+    float smoke = .5 + .5 * sin(vW.y * 7. - uTime * 3. + vW.x * 4.);
+    c = mix(c, uHue * (.035 + lum * .30 + seam * (.65 + .35 * smoke)), uGhost);
+  }
+  c = mix(c, uFlashColor, uFlash);
+  gl_FragColor = vec4(mix(c, uFog, haze), uOver > .5 ? tex.a : 1.);
+  #include <colorspace_fragment>
+}`;
+
+/* ---------- the figure ---------- */
+/** One lock, ribbon or fold: where its tip is and where it was. */
+interface Strand {
+  bone: Bone;
+  axis: Vector3;
+  long: number;
+  k: number;
+  g: number;
+  d: number;
+  r: number;
+  now: Vector3;
+  old: Vector3;
+}
+const SIDES = [
+  ['L', 'left', 1],
+  ['R', 'right', -1],
+] as const;
+const Z = new Vector3(0, 0, 1);
+/** From arms open to arms down. */
+const DROP = { L: new Quaternion(), R: new Quaternion() };
+DROP.L.setFromAxisAngle(Z, -Math.PI / 2);
+DROP.R.setFromAxisAngle(Z, Math.PI / 2);
+/** The hands of the old bones were turned forwards. */
+const PALM = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2).invert();
+/** What each copy keeps for itself, as in `Rig.twin`. */
+const OWN = new Set(
+  'uTime uWind uFlash uDissolve uBlink uGhost uHue uRimA uFierce uOutline uOver'.split(' '),
+);
+const NONE = new Quaternion();
+/** From the wrist to what is held. */
+const GRIP = 0.078;
+
+export class Puppet {
+  readonly group = new Group();
+  private readonly bones: Record<string, Bone> = {};
+  private readonly rest: Record<string, Vector3> = {};
+  private readonly turn: Record<string, Quaternion> = {};
+  private readonly spot: Record<string, Vector3> = {};
+  private readonly strands: Strand[] = [];
+  private readonly balls: { bone: Bone; at: Vector3; r: number }[] = [];
+  private readonly made: ShaderMaterial[] = [];
+  private readonly mood = { value: 0 };
+  /** Which hands hold something. */
+  private readonly full = { L: false, R: false };
+  /** From the size of the model to the one of the game. */
+  private readonly size: number;
+  /** From the middle of the legs to the joint of the hips. */
+  private readonly sit: Vector3;
+  private readonly was = new Vector3(1e9, 0, 0);
+
+  constructor(
+    private readonly rig: Rig,
+    private readonly look: Look,
+    /** Whether the weapon asks for both hands. */
+    private readonly both = false,
+  ) {
+    const names = piecesOf(look.body, look.kit!);
+    const [body, face, hair] = [names.body, names.face, names.hair].map((n) => here.get(n)!);
+    const { info } = body;
+    info.bones.forEach((b) => {
+      const bone = (this.bones[b.n] = new Bone());
+      this.rest[b.n] = new Vector3(...b.at);
+      bone.position.copy(this.rest[b.n]);
+      if (b.p < 0) this.group.add(bone);
+      else {
+        const up = info.bones[b.p].n;
+        bone.position.sub(this.rest[up]);
+        this.bones[up].add(bone);
+      }
+    });
+    const { rest } = this;
+    this.size = (look.body === 'b' ? 1.7 : 1.82) / (info.head[1] + info.skull[1]);
+    this.group.scale.setScalar(this.size);
+    const legs = rest['leftUpperLeg'].clone().add(rest['rightUpperLeg']).multiplyScalar(0.5);
+    this.sit = rest['hips'].clone().sub(legs);
+
+    this.dress(
+      body,
+      info.bones.map((b) => this.bones[b.n]),
+    );
+    this.hang(
+      body,
+      info.bones.map((b) => this.bones[b.n]),
+      1,
+    );
+    for (const p of [face, hair]) {
+      // It sits on the head, as large as this one needs.
+      const [mine, its] = [info.skull, p.info.skull];
+      const fit = p === face ? mine[0] / its[0] : (mine[0] / its[0] + mine[1] / its[1]) / 2;
+      // Hair made for another head goes a little loose, so that no ear comes through.
+      const k = p === hair && names.hair.at(-1) !== names.body.at(-1) ? fit * 1.035 : fit;
+      const seat = new Bone();
+      seat.scale.setScalar(k);
+      if (p === hair)
+        seat.position.set(0, mine[1] - its[1] * k, (mine[2] + mine[3] - (its[2] + its[3]) * k) / 2);
+      this.bones['head'].add(seat);
+      const own = p.info.bones.map((b) => (b.n === 'head' ? seat : this.bones[b.n]));
+      p.info.bones.forEach((b, i) => {
+        if (own[i]) return;
+        const up = p.info.bones[b.p];
+        own[i] = new Bone();
+        own[i].position.set(b.at[0] - up.at[0], b.at[1] - up.at[1], b.at[2] - up.at[2]);
+        own[b.p].add(own[i]);
+      });
+      this.dress(p, own);
+      this.hang(p, own, k);
+    }
+    for (const [i, x, y, z, r] of info.balls)
+      this.balls.push({ bone: this.bones[info.bones[i].n], at: new Vector3(x, y, z), r });
+    this.lend();
+    this.clench();
+    rig.root.add(this.group);
+  }
+
+  private dress(p: Piece, bones: Bone[]) {
+    const { look, rig } = this;
+    const { u } = rig.skin;
+    const face = !!p.geometry.attributes['blink'];
+    const flesh = p.info.flesh ?? [1, 1, 1];
+    const uniforms = {
+      ...u,
+      uFierce: this.mood,
+      uMap: { value: p.map },
+      uMask: { value: p.mask },
+      uHair: { value: new Color(look.hairColor) },
+      uTip: { value: new Color(look.hairTip ?? look.hairColor) },
+      uSkin: { value: new Color(look.skin) },
+      uFlesh: { value: new Color().setRGB(flesh[0], flesh[1], flesh[2], SRGBColorSpace) },
+      uIris: { value: new Color(look.eyes ?? look.aura) },
+      uFace: { value: face ? 1 : 0 },
+      uLocks: { value: p.info.flesh ? 0 : 1 },
+    };
+    const make = (o: { over?: boolean; line?: number }) => {
+      const m = new ShaderMaterial({
+        vertexShader: VERT,
+        fragmentShader: FRAG,
+        defines: face ? { FACE: '' } : {},
+        side: o.line ? BackSide : DoubleSide,
+        transparent: !!o.over,
+        depthWrite: !o.over,
+        polygonOffset: !!o.line || !!o.over,
+        polygonOffsetFactor: o.line ? 2 : -1,
+        polygonOffsetUnits: o.line ? 4 : -2,
+        uniforms: {
+          ...uniforms,
+          uOutline: { value: o.line ?? 0 },
+          uOver: { value: o.over ? 1 : 0 },
+        },
+      });
+      this.made.push(m);
+      rig.skin.extra.push(m);
+      return m;
+    };
+    const bind = bones.map((_, i) => {
+      const [x, y, z] = p.info.bones[i].at;
+      return new Matrix4().makeTranslation(-x, -y, -z);
+    });
+    const frame = new Skeleton(bones, bind);
+    const add = (m: ShaderMaterial | ShaderMaterial[], ink: boolean) => {
+      const mesh = new SkinnedMesh(p.geometry, m);
+      mesh.bind(frame, new Matrix4());
+      mesh.frustumCulled = false;
+      mesh.userData['ink'] = ink;
+      this.group.add(mesh);
+    };
+    add([make({}), make({ over: true })], false);
+    // The second half, what lets the skin through, has no line.
+    const none = new ShaderMaterial({ visible: false });
+    this.made.push(none);
+    add([make({ line: look.body === 'b' ? 0.0026 : 0.003 }), none], true);
+  }
+  private hang(p: Piece, bones: Bone[], scale: number) {
+    for (const s of p.info.springs)
+      for (const [i, x, y, z] of s.b) {
+        const axis = new Vector3(x, y, z);
+        const long = axis.length() * scale;
+        this.strands.push({
+          bone: bones[i],
+          axis: axis.normalize(),
+          long,
+          k: s.k,
+          g: s.g,
+          d: s.d,
+          r: s.r * scale,
+          now: new Vector3(),
+          old: new Vector3(),
+        });
+      }
+  }
+  /** Gives its measures to the bones that move it, so that feet and weapons are where they are seen. */
+  private lend() {
+    const { rest, size, rig } = this;
+    const b = rig.bones;
+    const at = (n: string) => rest[n].clone().multiplyScalar(size);
+    const y = at('leftUpperLeg').y + 0.02;
+    rig.rest['bodyPos'] = [0, y, 0];
+    b['body'].position.y = y;
+    b['head'].scale.setScalar(1);
+    b['head'].position.copy(at('head')).y -= y + b['torso'].position.y;
+    for (const [s, n] of SIDES) {
+      const leg = at(n + 'UpperLeg');
+      const [knee, foot] = [at(n + 'LowerLeg'), at(n + 'Foot')];
+      b['thigh' + s].position.x = leg.x;
+      b['shin' + s].position.set(knee.x - leg.x, knee.y - leg.y, 0);
+      // The old soles were six centimetres below the ankle.
+      b['foot' + s].position.y = foot.y - knee.y - (foot.y - 0.06);
+      const [arm, fore, hand] = [at(n + 'UpperArm'), at(n + 'LowerArm'), at(n + 'Hand')];
+      b['arm' + s].position.set(arm.x, arm.y - y - b['torso'].position.y, arm.z);
+      b['fore' + s].position.set(0, -arm.distanceTo(fore), 0);
+      b['hand' + s].position.set(0, -fore.distanceTo(hand), 0);
+      b['arms' + s]?.position.set(0, 0, GRIP);
+    }
+  }
+  /** Closes the fingers around what they hold, or lets them rest. */
+  private clench() {
+    const holds = (n: string) => !!this.rig.bones[n]?.children.length;
+    for (const [s, n, side] of SIDES) {
+      const fist = holds('arms' + s) || (s === 'L' && (this.both || holds('shield')));
+      this.full[s] = fist;
+      for (const [i, f] of ['Index', 'Middle', 'Ring', 'Little'].entries())
+        for (const [j, part] of ['Proximal', 'Intermediate', 'Distal'].entries()) {
+          const bone = this.bones[n + f + part];
+          const a = fist ? [1.15, 1.5, 0.9][j] : [0.22, 0.38, 0.25][j] * (1 + i * 0.16);
+          bone?.quaternion.setFromAxisAngle(Z, -side * a);
+        }
+      const thumb = (part: string, x: number, y: number, z: number) =>
+        this.bones[n + 'Thumb' + part]?.rotation.set(x, side * y, -side * z);
+      thumb('Proximal', fist ? 0.5 : 0.1, fist ? 0.35 : 0.1, fist ? 0.35 : 0.15);
+      thumb('Intermediate', 0, fist ? 0.75 : 0.15, 0);
+      thumb('Distal', 0, fist ? 0.7 : 0.1, 0);
+    }
+  }
+
+  /* ---------- moving ---------- */
+  private set(name: string, up: string | null, q: Quaternion) {
+    const bone = this.bones[name];
+    if (!bone) return;
+    const t = (this.turn[name] ??= new Quaternion());
+    const p = (this.spot[name] ??= new Vector3());
+    t.copy(q);
+    if (!up) return;
+    const above = this.turn[up];
+    bone.quaternion.copy(above).invert().multiply(q);
+    p.copy(bone.position).applyQuaternion(above).add(this.spot[up]);
+  }
+  /** Takes the pose of the other bones. */
+  follow(dt: number, fierce: boolean) {
+    const b = this.rig.bones;
+    const hip = q1.copy(b['body'].quaternion);
+    const chest = q2.copy(hip).multiply(b['torso'].quaternion);
+    const head = q3.copy(chest).multiply(b['head'].quaternion);
+    this.mood.value += ((fierce ? 0.85 : 0) - this.mood.value) * Math.min(1, dt * 9);
+
+    const root = this.bones['hips'];
+    this.set('hips', null, hip);
+    root.quaternion.copy(hip);
+    root.position
+      .copy(v1.set(0, -0.02, 0).applyQuaternion(hip).add(b['body'].position))
+      .divideScalar(this.size)
+      .add(v2.copy(this.sit).applyQuaternion(hip));
+    (this.spot['hips'] ??= new Vector3()).copy(root.position);
+    // One bend of the old back is shared between three.
+    this.set('spine', 'hips', q4.copy(hip).slerp(chest, 0.34));
+    this.set('chest', 'spine', q4.copy(hip).slerp(chest, 0.7));
+    const top = this.bones['upperChest'] ? 'upperChest' : 'chest';
+    this.set(top, top === 'chest' ? 'spine' : 'chest', chest);
+    this.set('neck', top, q4.copy(chest).slerp(head, 0.45));
+    this.set('head', 'neck', head);
+    for (const [s, n, side] of SIDES) {
+      const arm = q4.copy(chest).multiply(b['arm' + s].quaternion);
+      // The shoulder goes up with an arm that is raised.
+      const lift = Math.max(0, v1.set(0, -1, 0).applyQuaternion(b['arm' + s].quaternion).y + 0.15);
+      q5.setFromAxisAngle(Z, side * lift * 0.42).premultiply(chest);
+      this.set(n + 'Shoulder', top, q5);
+      this.set(n + 'UpperArm', n + 'Shoulder', q5.copy(arm).multiply(DROP[s]));
+      // The weapon goes with the arm that is seen.
+      b['arm' + s].position
+        .copy(this.spot[n + 'UpperArm'])
+        .multiplyScalar(this.size)
+        .sub(b['body'].position)
+        .applyQuaternion(q5.copy(hip).invert())
+        .sub(b['torso'].position)
+        .applyQuaternion(q5.copy(b['torso'].quaternion).invert());
+      arm.multiply(b['fore' + s].quaternion);
+      this.set(n + 'LowerArm', n + 'UpperArm', q5.copy(arm).multiply(DROP[s]));
+      // A hand with nothing in it hardly bends.
+      q5.copy(b['hand' + s].quaternion).multiply(PALM);
+      if (!this.full[s]) q5.slerp(NONE, 0.7);
+      arm.multiply(q5);
+      this.set(n + 'Hand', n + 'LowerArm', q5.copy(arm).multiply(DROP[s]));
+      const leg = q4.copy(hip).multiply(b['thigh' + s].quaternion);
+      this.set(n + 'UpperLeg', 'hips', leg);
+      this.set(n + 'LowerLeg', n + 'UpperLeg', leg.multiply(b['shin' + s].quaternion));
+      this.set(n + 'Foot', n + 'LowerLeg', leg.multiply(b['foot' + s].quaternion));
+    }
+    this.sway(Math.min(dt, 0.034));
+  }
+  /** Hair and cloth: each tip wants to go on where it was going. */
+  private sway(dt: number) {
+    const { root } = this.rig;
+    root.updateWorldMatrix(true, true);
+    const scale = root.getWorldScale(v1).x * this.size;
+    root.getWorldPosition(v1);
+    const fresh = v1.distanceTo(this.was) > 2.5;
+    this.was.copy(v1);
+    const balls = this.balls.map((s) => ({
+      at: s.at.clone().applyMatrix4(s.bone.matrixWorld),
+      r: s.r * scale,
+    }));
+    for (const s of this.strands) {
+      const up = s.bone.parent!;
+      const at = v1.copy(s.bone.position).applyMatrix4(up.matrixWorld);
+      up.getWorldQuaternion(q1);
+      const way = v2.copy(s.axis).applyQuaternion(q1);
+      const long = s.long * scale;
+      if (fresh) {
+        s.now.copy(at).addScaledVector(way, long);
+        s.old.copy(s.now);
+      }
+      if (dt > 0) {
+        const next = v3
+          .copy(s.now)
+          .add(
+            v4
+              .copy(s.now)
+              .sub(s.old)
+              .multiplyScalar(1 - s.d),
+          )
+          .addScaledVector(way, s.k * dt * scale);
+        next.y -= (s.g * 0.6 + 0.05) * dt * scale;
+        next.sub(at).setLength(long).add(at);
+        for (const c of balls) {
+          const r = c.r + s.r * scale;
+          if (next.distanceToSquared(c.at) >= r * r) continue;
+          next.sub(c.at).setLength(r).add(c.at);
+          next.sub(at).setLength(long).add(at);
+        }
+        s.old.copy(s.now);
+        s.now.copy(next);
+      }
+      const to = v3.copy(s.now).sub(at).applyQuaternion(q1.invert()).normalize();
+      s.bone.quaternion.setFromUnitVectors(s.axis, to);
+      s.bone.updateMatrix();
+      s.bone.matrixWorld.multiplyMatrices(up.matrixWorld, s.bone.matrix);
+    }
+  }
+  /** Another one like this, for bones that are a copy of its own. */
+  twin(rig: Rig): Puppet {
+    const p = new Puppet(rig, this.look, this.both);
+    // It stands in the same air and light, but shines and fades on its own.
+    p.made.forEach((m, i) => {
+      const from = this.made[i].uniforms;
+      for (const k in from) if (!OWN.has(k)) m.uniforms[k] = from[k];
+    });
+    return p;
+  }
+  dispose() {
+    this.group.removeFromParent();
+    this.group.traverse((o) => (o as SkinnedMesh).skeleton?.dispose());
+    this.made.forEach((m) => m.dispose());
+  }
+}
+const [q1, q2, q3, q4, q5] = Array.from({ length: 5 }, () => new Quaternion());
+const [v1, v2, v3, v4] = Array.from({ length: 4 }, () => new Vector3());

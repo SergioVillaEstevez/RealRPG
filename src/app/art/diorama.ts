@@ -745,7 +745,7 @@ export class Diorama {
       const hero: Hero = {
         ...this.hero,
         cls: cls!,
-        look: { ...this.hero.look, fringe: undefined, mark: 0, ...look },
+        look: { ...this.hero.look, fringe: undefined, mark: 0, kit: undefined, ...look },
       };
       const a = buildHunter(hero, {});
       this.kept.set(key, a);

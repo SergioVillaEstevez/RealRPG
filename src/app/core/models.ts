@@ -29,6 +29,14 @@ export interface Look {
   /** Expression and mark of the face. */
   mood?: number;
   mark?: number;
+  /** Made of ready pieces instead of drawn: which face, clothes and hair. */
+  kit?: Kit;
+}
+/** Positions in the lists of art/vroid.ts. */
+export interface Kit {
+  face: number;
+  suit: number;
+  hair: number;
 }
 
 export interface Item {

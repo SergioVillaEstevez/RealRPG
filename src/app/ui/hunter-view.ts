@@ -15,6 +15,7 @@ import { buildRegalia, Regalia } from '../art/monarch';
 import { MonarchId, MONARCHS } from '../core/monarch';
 import { STYLES } from '../core/styles';
 import { Stage } from '../art/stage';
+import { bring, isHere } from '../art/vroid';
 import { Hero, Item, Slot } from '../core/models';
 
 /** The player on stage. Rebuilds when look or gear changes; drag to turn. */
@@ -119,6 +120,13 @@ export class HunterView implements AfterViewInit, OnDestroy {
   }
   private rebuild(hero: Hero, equip: Partial<Record<Slot, Item>>) {
     if (!this.stage) return;
+    if (hero.look.kit && !isHere(hero.look)) {
+      // The one before stays until the pieces arrive.
+      void bring(hero.look).then((ok) => {
+        if (ok && !this.gone && this.hero() === hero) this.rebuild(hero, this.equip());
+      });
+      if (this.actor) return;
+    }
     this.robe?.loosen();
     this.actor?.dispose();
     this.stage.setAura(hero.look.aura);
@@ -142,7 +150,9 @@ export class HunterView implements AfterViewInit, OnDestroy {
     if (this.drag && !this.drag.moved) this.show();
     this.drag = null;
   }
+  private gone = false;
   ngOnDestroy() {
+    this.gone = true;
     this.timers.forEach(clearTimeout);
     this.robe?.dispose();
     this.actor?.dispose();

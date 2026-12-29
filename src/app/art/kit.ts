@@ -624,6 +624,8 @@ export class Skin {
     this.u.uFog.value = haze;
     // The materials keep their own list, so the new value has to go to each one.
     this.u.uHaze = this.fill.uniforms['uHaze'] = this.ink.uniforms['uHaze'] = AIR;
+    for (const m of this.extra as ShaderMaterial[])
+      if (m.uniforms?.['uHaze']) m.uniforms['uHaze'] = AIR;
   }
   dispose() {
     this.fill.dispose();

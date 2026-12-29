@@ -2,6 +2,7 @@ import { Group } from 'three';
 import type { Blow } from '../core/skirmish';
 import { Flow } from './flow';
 import { Rig, V3 } from './kit';
+import type { Puppet } from './vroid';
 
 export type Anim =
   | 'attack'
@@ -87,6 +88,8 @@ export class Actor {
   dead = false;
   /** Never touches the ground. */
   flies = false;
+  /** The figure that is seen, when it is not made of the bones themselves. */
+  puppet?: Puppet;
   /** Size it was built with. */
   readonly size: number;
   private clip: Clip | null = null;
@@ -224,6 +227,10 @@ export class Actor {
   }
 
   update(dt: number) {
+    this.live(dt);
+    this.puppet?.follow(dt, this.swinging || !!this.clip?.hold);
+  }
+  private live(dt: number) {
     this.time += dt;
     this.since += dt;
     const u = this.rig.skin.u;
@@ -323,8 +330,12 @@ export class Actor {
   }
   /** The same one again, that moves by itself. */
   double(): Actor {
-    return new Actor(
-      this.rig.twin(),
+    // What is seen is not copied with the bones: it is made again.
+    this.puppet?.group.removeFromParent();
+    const rig = this.rig.twin();
+    if (this.puppet) this.root.add(this.puppet.group);
+    const a = new Actor(
+      rig,
       this.height,
       this.idle,
       this.clips,
@@ -332,8 +343,12 @@ export class Actor {
       this.moves,
       this.alive,
     );
+    a.puppet = this.puppet?.twin(rig);
+    return a;
   }
   dispose() {
+    // Its pieces are shared with others.
+    this.puppet?.dispose();
     this.rig.dispose();
   }
 }
