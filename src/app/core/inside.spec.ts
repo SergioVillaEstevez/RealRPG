@@ -10,11 +10,9 @@ describe('houses from the inside', () => {
   );
   it('opens every house with a door, and only those', () => {
     TOWNS.forEach((t, town) =>
-      t.houses.forEach((h, i) =>
-        expect(!!inside(town, i)).toBe(enterable(h) && h.kind !== 'hogar'),
-      ),
+      t.houses.forEach((h, i) => expect(!!inside(town, i)).toBe(enterable(h))),
     );
-    expect(new Set(all.map((a) => a.r.kind)).size).toBe(10);
+    expect(new Set(all.map((a) => a.r.kind)).size).toBe(11);
     expect(inside(0, 3)).toEqual(inside(0, 3));
   });
   it('can be walked: everything useful and everybody is within reach of the door', () => {

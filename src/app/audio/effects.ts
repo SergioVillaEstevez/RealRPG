@@ -1016,6 +1016,206 @@ export const EFFECTS = {
       }
     },
   },
+  /* ---------- the scenes of the tale ---------- */
+  brasas: {
+    s: 0.5,
+    g: 0.1,
+    n: 4,
+    fn: (p) => {
+      p.grains(0, 0.4, 7, (t) =>
+        p.noise(t, 0.015, { f: p.any(1500, 5200), q: 2, g: 0.7, a: 0.001 }),
+      );
+      p.noise(0, 0.45, { f: [420, 260], q: 0.7, g: 0.16, a: 0.15 });
+    },
+  },
+  titulo: {
+    s: 3.4,
+    g: 0.6,
+    room: 0.5,
+    fn: (p) => {
+      p.thump(0, 1.4, 34, 1);
+      p.noise(0, 0.5, { f: [900, 160], q: 0.5, g: 0.5, a: 0.002 });
+      p.metal(0.02, 2.8, 146, 0.2, [1, 1.5, 2.01, 3.02, 4.1]);
+      p.noise(0.05, 2.2, { f: [5200, 2400], q: 1.6, g: 0.07, a: 0.3 });
+    },
+  },
+  rasga: {
+    s: 2.6,
+    g: 0.42,
+    n: 2,
+    room: 0.4,
+    fn: (p) => {
+      p.noise(0, 1.1, { f: [260, 3400], q: 1.6, g: 0.7, a: 0.8 });
+      p.grains(0.1, 1.1, 34, (t) => p.noise(t, 0.03, { f: p.any(900, 5200), q: 3, g: 0.5 }));
+      p.tone(0.7, 1.8, { f: [170, 41], type: 'sawtooth', g: 0.5, a: 0.25, cut: [1600, 160] });
+      p.tone(0.7, 1.7, { f: [176, 43], g: 0.6, a: 0.2, vib: [5, 60] });
+    },
+  },
+  latido: {
+    s: 0.8,
+    g: 0.5,
+    fn: (p) => {
+      p.tone(0, 0.2, { f: [78, 42], g: 1, a: 0.008 });
+      p.tone(0.24, 0.26, { f: [66, 36], g: 0.75, a: 0.01 });
+      p.noise(0, 0.06, { f: 130, q: 0.8, g: 0.4 });
+    },
+  },
+  susurro: {
+    s: 1.9,
+    g: 0.26,
+    n: 3,
+    room: 0.6,
+    fn: (p) => {
+      // Breath shaped by a mouth: almost a word.
+      let t = 0.05;
+      for (let i = 0; i < 5; i++) {
+        const d = p.any(0.14, 0.34);
+        const m = p.mouth([
+          [p.any(480, 900), 6, 1],
+          [p.any(1300, 2300), 9, 0.9],
+          [p.any(2900, 3600), 9, 0.5],
+        ]);
+        p.noise(t, d, { f: 1800, q: 0.2, g: 1, a: d * 0.35, to: m });
+        if (i % 2) p.noise(t, 0.09, { f: 6200, q: 1.6, g: 0.3, a: 0.03 });
+        t += d + p.any(0.01, 0.08);
+      }
+    },
+  },
+  tambor: {
+    s: 1.5,
+    g: 0.55,
+    n: 3,
+    room: 0.5,
+    gap: 60,
+    fn: (p) => {
+      p.tone(0, 1.1, { f: [104, 56], g: 1, a: 0.003 });
+      p.tone(0, 0.5, { f: [182, 121], g: 0.3, a: 0.002 });
+      p.noise(0, 0.05, { f: 700, q: 0.6, g: 0.5, a: 0.001 });
+    },
+  },
+  nana: {
+    s: 4.9,
+    g: 0.34,
+    room: 0.55,
+    fn: (p) => {
+      // A few deep throats that sing a child to sleep.
+      const m = p.mouth([
+        [370, 5, 1],
+        [760, 6, 0.45],
+      ]);
+      const notes = [
+        [147, 0.8],
+        [175, 0.4],
+        [165, 0.8],
+        [131, 0.4],
+        [147, 1.1],
+        [110, 1.1],
+      ];
+      let t = 0;
+      for (const [f, d] of notes) {
+        for (const k of [1, 1.006, 0.5])
+          p.tone(t, d * 1.12, {
+            ...{ f: f * k, type: 'sawtooth' as const, g: 0.35, a: 0.12, hold: 0.5 },
+            ...{ vib: [4.6, 14] as [number, number], to: m },
+          });
+        t += d;
+      }
+    },
+  },
+  campana: {
+    s: 4.2,
+    g: 0.34,
+    room: 0.6,
+    fn: (p) => {
+      p.metal(0, 4, 196, 0.4, [1, 2, 2.4, 3, 4.02, 5.3]);
+      p.tone(0, 4, { f: 98, g: 0.3, a: 0.01 });
+      p.noise(0, 0.03, { f: 2600, g: 0.3 });
+    },
+  },
+  hilo: {
+    s: 1.6,
+    g: 0.34,
+    n: 2,
+    room: 0.35,
+    fn: (p) => {
+      // The thread runs, tightens and holds.
+      p.noise(0, 0.62, { f: [1700, 4600], q: 5, g: 0.6, a: 0.4 });
+      p.tone(0.05, 0.6, { f: [190, 620], type: 'sawtooth', g: 0.12, a: 0.5, vib: [38, 80] });
+      p.tone(0.62, 0.9, { f: [330, 322], type: 'triangle', g: 0.7, a: 0.002, vib: [9, 22] });
+      p.tone(0.62, 0.5, { f: 988, g: 0.2, a: 0.002 });
+    },
+  },
+  aliento: {
+    s: 3,
+    g: 0.4,
+    room: 0.35,
+    fn: (p) => {
+      p.noise(0, 1.2, { f: [160, 420], q: 0.9, g: 0.7, a: 0.9 });
+      p.noise(1.3, 1.6, { f: [520, 130], q: 0.7, g: 1, a: 0.2, hold: 0.2 });
+      p.tone(1.3, 1.5, { f: [58, 40], type: 'sawtooth', g: 0.4, a: 0.2, vib: [21, 120], cut: 420 });
+    },
+  },
+  tropel: {
+    s: 3.2,
+    g: 0.3,
+    n: 2,
+    room: 0.3,
+    fn: (p) =>
+      p.grains(0, 3, 30, (t) => {
+        p.noise(t, 0.07, { f: p.any(180, 460), q: 0.9, g: p.any(0.3, 0.9), a: 0.004 });
+        p.noise(t + 0.04, 0.05, { f: p.any(1200, 2600), q: 1, g: 0.16 });
+      }),
+  },
+  acero: {
+    s: 2.4,
+    g: 0.42,
+    room: 0.45,
+    fn: (p) => {
+      steel(p, 620, 1.6, 0.8);
+      p.noise(0.1, 0.5, { f: [3600, 1500], q: 3, g: 0.3, a: 0.1 });
+      p.thump(0.5, 0.3, 80, 0.7);
+      steel(p, 410, 1.2, 0.4);
+    },
+  },
+  apaga: {
+    s: 1.4,
+    g: 0.36,
+    room: 0.4,
+    fn: (p) => {
+      p.noise(0, 0.35, { f: [900, 300], q: 0.8, g: 0.9, a: 0.05 });
+      p.noise(0.2, 1, { f: [5200, 7600], q: 1.5, g: 0.16, a: 0.05 });
+    },
+  },
+  porton: {
+    s: 4.4,
+    g: 0.5,
+    room: 0.55,
+    fn: (p) => {
+      p.thump(0, 0.6, 44, 0.9);
+      for (let i = 0; i < 16; i++)
+        p.tone(0.3 + i * 0.19, 0.16, {
+          ...{ f: p.any(54, 92), type: 'sawtooth' as const, g: 0.4, a: 0.03, cut: 520 },
+        });
+      p.noise(0.3, 3.2, { f: [140, 260], q: 0.8, g: 0.6, a: 0.6, hold: 0.5 });
+      p.thump(3.5, 0.8, 36, 1);
+    },
+  },
+  /** The mark of the house: a tear in the dark, a cut, and the steel that is left ringing. */
+  estudio: {
+    s: 4.6,
+    g: 0.6,
+    room: 0.5,
+    fn: (p) => {
+      p.noise(0, 1, { f: [180, 2600], q: 1.8, g: 0.35, a: 0.85 });
+      p.tone(0, 1.02, { f: [38, 76], g: 0.6, a: 0.9 });
+      p.grains(0.2, 0.8, 18, (t) => p.noise(t, 0.02, { f: p.any(2000, 6000), q: 3, g: 0.3 }));
+      p.noise(1, 0.3, { f: [2200, 7200], q: 1, g: 0.8, a: 0.05 });
+      p.thump(1.12, 1.5, 36, 1);
+      p.metal(1.12, 3, 220, 0.24, [1, 1.5, 2, 2.99, 4.02]);
+      for (const f of [146.8, 220, 293.7, 349.2])
+        p.tone(1.3, 3.1, { f, type: 'sawtooth', g: 0.09, a: 0.5, hold: 0.2, cut: [1800, 300] });
+    },
+  },
 } satisfies Record<string, Effect>;
 export type Fx = keyof typeof EFFECTS;
 export const effect = (n: Fx): Effect => EFFECTS[n];

@@ -32,7 +32,9 @@ export type Air = Partial<
     | 'gotas'
     | 'crujidos'
     | 'gente'
-    | 'truenos',
+    | 'truenos'
+    | 'grieta'
+    | 'lumbre',
     number
   >
 >;
@@ -89,7 +91,7 @@ class Sound {
     void c.resume().catch(() => {});
     import('./engine')
       .then((m) => {
-        const e = (this.engine = new m.Engine(c, this.levels()));
+        const e = (this.engine ??= new m.Engine(c, this.levels()));
         e.score(...this.piece);
         e.weather(this.around);
         for (const p of this.ready) void e.prepare(p);
@@ -112,6 +114,23 @@ class Sound {
   score(name: Piece | null, heat = 0) {
     this.piece = [name, heat];
     this.engine?.score(name, heat);
+  }
+  /** Before anybody touches anything. True when it is sounding, false when the browser says no. */
+  async sting(n: Fx): Promise<boolean> {
+    this.wake();
+    const c = this.ctx;
+    if (!c) return false;
+    await new Promise((r) => setTimeout(r, 150));
+    if (c.state !== 'running' || !this.levels().noises) return false;
+    const { Engine } = await import('./engine');
+    this.engine ??= new Engine(c, this.levels());
+    await this.engine.learn(n, true);
+    this.engine.fx(n);
+    return true;
+  }
+  /** Noises that are about to be needed, all at their time. */
+  need(...l: Fx[]) {
+    for (const n of l) void this.engine?.learn(n, true);
   }
   /** Pieces that may be needed all of a sudden. */
   soon(...l: Piece[]) {

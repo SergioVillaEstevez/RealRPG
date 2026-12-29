@@ -10,7 +10,7 @@ export interface Visit {
   house: number;
   at?: At & { face: number };
 }
-export type Room = Exclude<HouseKind, 'hogar' | 'puesto' | 'pozo' | 'arbol'>;
+export type Room = Exclude<HouseKind, 'puesto' | 'pozo' | 'arbol'>;
 /** Half sizes of what stands on the floor; without them, it is not in the way. */
 const PIECES = {
   mesa: [0.62, 0.62],
@@ -53,7 +53,10 @@ const PIECES = {
   muela: [1.25, 1.25],
   tablero: [1.1, 0.14],
   mapa: [1.5, 0.85],
+  // Only in one's own house.
+  repisa: [3.1, 0.28],
   // On the walls.
+  marcos: [0, 0],
   ventana: [0, 0],
   vidriera: [0, 0],
   cuadro: [0, 0],
@@ -67,7 +70,10 @@ export interface Piece extends At {
   t: number;
   seed: number;
 }
-export type SpotKind = 'tienda' | 'dormir' | 'buscar' | 'leer' | 'rezar' | 'tablon' | 'mirar';
+/** What can only be done at home, and what can be done with it while it is not. */
+export type OwnSpot = 'pared' | 'baul' | 'comprar';
+export type SpotKind =
+  'tienda' | 'dormir' | 'buscar' | 'leer' | 'rezar' | 'tablon' | 'mirar' | OwnSpot;
 export interface Spot extends At {
   kind: SpotKind;
   /** What it is, to say what has been found in it. */
@@ -110,6 +116,10 @@ const USES: Partial<Record<PieceKind, [SpotKind, string]>> = {
   altar: ['rezar', 'el altar'],
   tablero: ['tablon', 'el tablón'],
   telescopio: ['mirar', 'el telescopio'],
+};
+const OWN: typeof USES = {
+  marcos: ['pared', 'la pared'],
+  arcon: ['baul', 'el baúl'],
 };
 type Row = [PieceKind, number, number, number?];
 /** Width, depth and what there is in each kind of house. Several, where there are many alike. */
@@ -206,6 +216,33 @@ const PLANS: Record<
         [1.8, -2.7, 0],
         [-1.7, -1.1, -1.2],
       ],
+    },
+  ],
+  hogar: [
+    {
+      ...{ title: 'Tu casa', w: 12.5, d: 9 },
+      rows: [
+        ['marcos', 0.6, -4.5],
+        ['repisa', 0.6, -4.1],
+        ['cama', -5.2, -2.9],
+        ['arcon', -3.7, -4.1],
+        ['hogar', 5.1, -4.1],
+        ['alfombra', 1.5, -0.7],
+        ['sofa', 4.7, -0.7, 3],
+        ['mesa', -3.1, 1.1],
+        ...stools(-3.1, 1.1),
+        ['libros', -5.95, 1.2, 1],
+        ['maniqui', 5.6, 1.8],
+        ['globo', -5.6, 3.6],
+        ['planta', -5.7, -0.9],
+        ['planta', 5.7, 3.7],
+        ['farol', -3, -4.5],
+        ['farol', 4, -4.5],
+        ['cuadro', -5.2, -4.5],
+        ['ventana', -6.25, -1.2, 1],
+        ['ventana', 6.25, 1.2, 3],
+      ],
+      at: [],
     },
   ],
   gremio: [
@@ -501,6 +538,7 @@ const WORDS: Record<Room, string[]> = {
     'La mitad de lo que se cuenta en esta mesa es mentira. La otra mitad da más miedo.',
     'Me quité la armadura hace un año y todavía noto el peso.',
   ],
+  hogar: ['Pasa y mira. La cama es cómoda y el tejado casi no gotea.'],
   casa: [
     'Pasa, pasa. Aquí las puertas no se cierran a quien mata lobos.',
     'Coge lo que necesites. Lo que has hecho ahí fuera vale más.',
@@ -535,12 +573,13 @@ export function inside(town: number, house: number): Interior | null {
   return {
     ...{ kind, title: p.title, w: p.w, d: p.d, pieces, seed },
     spots: pieces.flatMap((q) => {
-      const use = USES[q.k];
+      const use = kind === 'hogar' ? (OWN[q.k] ?? USES[q.k]) : USES[q.k];
       if (!use) return [];
       const [w, d] = PIECES[q.k];
       // One stands in front of it; by the front wall there is only room behind.
       const a = (q.t * Math.PI) / 2;
-      const out = (!q.t && q.z + d + 0.9 > p.d / 2 ? -1 : 1) * (d + 0.2);
+      const gap = q.k === 'marcos' ? 1.1 : d + 0.2;
+      const out = (!q.t && q.z + d + 0.9 > p.d / 2 ? -1 : 1) * gap;
       const at =
         q.k === 'cama'
           ? { x: q.x - Math.sign(q.x) * (w + 0.2), z: q.z + 0.4 }
@@ -561,7 +600,7 @@ export function inside(town: number, house: number): Interior | null {
   };
 }
 /** Whether there is something behind its door. */
-export const enterable = (h: House) => h.kind in PLANS || h.kind === 'hogar';
+export const enterable = (h: House) => h.kind in PLANS;
 
 /** Walls and furniture as ground to walk on. */
 export function floorOf(r: Interior): Ground {

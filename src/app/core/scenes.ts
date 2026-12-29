@@ -61,7 +61,7 @@ export const SCENES: Scene[] = [
       {
         at: 'prado',
         hit: 'luz',
-        text: 'Despiertas en un prado. A tu alrededor, clavadas en la hierba, hay armas de otros. Todas te obedecen.',
+        text: 'Despiertas en un prado. A tu alrededor, clavadas en la hierba, hay armas de otros. Solo una te obedece.',
       },
       {
         at: 'prado',

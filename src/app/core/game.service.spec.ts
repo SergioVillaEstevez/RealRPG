@@ -8,6 +8,7 @@ import { ALL, STORY } from './quests';
 import { TREES } from './skills';
 import { SPECS } from './specs';
 import { ROLES } from './styles';
+import { heightAt, roamers, townAt, WATER } from './realm';
 
 const fight = (x: Partial<Encounter>): Encounter => ({
   kind: 'monstruo',
@@ -124,13 +125,13 @@ describe('GameService', () => {
     expect([s.level, s.gold, s.bag.length, s.skills, s.dev]).toEqual([
       1,
       100,
-      5,
+      0,
       undefined,
       undefined,
     ]);
     expect(Object.keys(s.equip).sort()).toEqual(['arma', 'botas', 'pecho']);
     expect(s.codex).toMatchObject({ kills: {} });
-    expect(s.codex!.items.length).toBe(3 + 5);
+    expect(s.codex!.items.length).toBe(3);
   });
 
   it('restores its own copies with everything in place', () => {
@@ -155,20 +156,51 @@ describe('Todas las armas', () => {
     TestBed.resetTestingModule();
     return TestBed.inject(GameService);
   };
-  it('everyone carries the six, and the role is that of the one in hand', () => {
+  it('one starts with a single weapon, and chooses another every five levels', () => {
     const game = fresh();
     game.create(hero);
-    expect(Object.keys(game.arms()).sort()).toEqual([...ROLES].sort());
+    expect(Object.keys(game.arms())).toEqual(['guerrero']);
+    expect(game.rouse('mago')).toBe(false);
+    expect(game.wield('mago')).toBe(false);
+    game.save.update((s) => ({ ...s!, level: 5 }));
+    // What sleeps cannot be learnt.
+    const node = (c: 'mago' | 'guerrero') => TREES[c][0].nodes.find((n) => !n.tier)!.id;
+    expect(game.learn(node('mago'))).toBe(false);
+    expect(game.learn(node('guerrero'))).toBe(true);
+    expect(game.rouse('guerrero')).toBe(false);
+    expect(game.rouse('mago')).toBe(true);
+    expect(game.rouse('arquero')).toBe(false);
+    expect(game.learn(node('mago'))).toBe(true);
     expect(game.wield('mago')).toBe(true);
     expect(game.save()!.hero.cls).toBe('mago');
     expect(game.save()!.equip.arma!.cls).toBe('mago');
-    expect(Object.keys(game.arms())).toHaveLength(6);
-    expect(game.wield('mago')).toBe(false);
+    expect(Object.keys(game.arms())).toHaveLength(2);
+    game.save.update((s) => ({ ...s!, level: 99 }));
+    for (const c of ROLES) game.rouse(c);
+    expect(Object.keys(game.arms()).sort()).toEqual([...ROLES].sort());
+  });
+  it('tells the first two scenes in a row, and wakes one up away from the city', () => {
+    const game = fresh();
+    game.create(hero);
+    expect(game.scene()).toBe('prologo');
+    game.told();
+    expect(game.scene()).toBe('c0');
+    game.told();
+    expect(game.scene()).toBeNull();
+    // Seen again from the diary, it does not bring any other.
+    game.scene.set('prologo');
+    game.told();
+    expect(game.scene()).toBeNull();
+    const { x, z } = game.realm();
+    expect(townAt(x, z, 50)).toBe(-1);
+    expect(townAt(x, z, 110)).toBe(0);
+    expect(heightAt(x, z)).toBeGreaterThan(WATER + 1);
+    for (let h = 0; h < 24 * 7; h++) expect(roamers({ x, z }, 26, h * 36e5)).toEqual([]);
   });
   it('an old character keeps its points, speciality and skills', () => {
     const game = fresh();
     game.create(hero);
-    const { arsenal: _, ...old } = game.save()!;
+    const { arsenal: _, roles: __, ...old } = game.save()!;
     game.restore(
       JSON.stringify({
         ...old,

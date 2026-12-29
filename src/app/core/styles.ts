@@ -1,11 +1,21 @@
 import { CLASSES } from './data';
 import type { Skill } from './data';
-import { ClassId, Item } from './models';
+import { ClassId, Item, Save } from './models';
 
 /** What one fights with: the weapon of a role, or nothing but the hands. */
 export type Hold = ClassId | 'punos';
 export const holdOf = (s: { hero: { cls: ClassId }; equip: { arma?: Item } }): Hold =>
   s.equip.arma ? s.hero.cls : 'punos';
+
+/** Levels between one role and the next. */
+export const ROLE_EVERY = 5;
+type Woken = Pick<Save, 'roles' | 'level'>;
+export const rolesOf = (s: Pick<Save, 'roles'>): ClassId[] => s.roles ?? ROLES;
+/** How many can be awakened now. */
+export const rolesDue = (s: Woken) =>
+  Math.max(0, Math.min(ROLES.length, 1 + Math.floor(s.level / ROLE_EVERY)) - rolesOf(s).length);
+/** Level at which the next one comes. */
+export const nextRole = (s: Pick<Save, 'roles'>) => rolesOf(s).length * ROLE_EVERY;
 
 /** How one gets out of the way of a blow: it comes with the weapon. */
 export type Evasion = 'rueda' | 'sombra' | 'clon' | 'parada' | 'destello';

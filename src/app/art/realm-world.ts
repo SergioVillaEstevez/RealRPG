@@ -1021,6 +1021,19 @@ void main(){
       });
     });
     if (ms) this.toil.run(ms);
+    this.settled = build && !this.toil.busy;
+  }
+  /** Nothing in sight is missing. */
+  settled = false;
+  /** How many things in sight are still to be built. */
+  left(at: At): number {
+    const edge = QUALITY[level()].land - 12;
+    const near = (p: At, more = 0) => Math.hypot(p.x - at.x, p.z - at.z) < edge + more;
+    return (
+      this.spots.filter((p) => !p.rig && near(p.s)).length +
+      this.tents.filter((p) => !p.rig && near(p.c)).length +
+      TOWNS.filter((t, i) => !this.towns[i].up && near(t, t.r)).length
+    );
   }
   private reveal(rig: Rig, far: number, edge: number, dt: number) {
     const u = rig.skin.u.uFade;

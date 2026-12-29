@@ -21,6 +21,7 @@ const WINDS: Partial<Record<keyof Air, [BiquadFilterType, number, number, number
   lluvia: ['highpass', 2300, 0.3, 0.085, 0.1],
   agua: ['bandpass', 800, 0.5, 0.13, 0.35],
   cueva: ['lowpass', 150, 0.8, 0.42, 0.4],
+  grieta: ['bandpass', 118, 7, 0.95, 0.7],
 };
 /** What is heard now and then, and how many times in a minute. */
 const CALLS: Partial<Record<keyof Air, [Fx, number]>> = {
@@ -31,6 +32,7 @@ const CALLS: Partial<Record<keyof Air, [Fx, number]>> = {
   crujidos: ['crujido', 3],
   gente: ['gentio', 34],
   truenos: ['trueno', 1.6],
+  lumbre: ['brasas', 60],
 };
 /** Seconds of music that are always written ahead. */
 const AHEAD = 1.5;
@@ -113,7 +115,7 @@ export class Engine {
     this.working = false;
   }
   private asked = new Set<Fx>();
-  private learn(n: Fx, urgent = false): Promise<void> {
+  learn(n: Fx, urgent = false): Promise<void> {
     if (this.asked.has(n)) return Promise.resolve();
     this.asked.add(n);
     const e = effect(n);

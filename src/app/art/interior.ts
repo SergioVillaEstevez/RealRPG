@@ -36,6 +36,10 @@ import { dot, Stage } from './stage';
 import { slabs } from './tiles';
 
 const HIGH = 3.5;
+/** At home: middle of each frame along the wall, their height, and that of the shelf. */
+export const FRAMES = [-2.25, -0.75, 0.75, 2.25];
+export const HANG = 2.12;
+export const SHELF = 0.72;
 interface Look {
   floor: 'tablas' | 'losas';
   /** Colour of the floor, of the walls and of the wood. */
@@ -82,6 +86,14 @@ const LOOKS: Record<Room, Look> = {
     cloth: '#3a4f9c',
     tone: '#a49aa4',
     stone: true,
+  },
+  hogar: {
+    floor: 'tablas',
+    ground: '#b07a4c',
+    wall: '#dcc49c',
+    wood: '#6e452e',
+    cloth: '#4a3a9c',
+    tone: '#b09c88',
   },
   casa: {
     floor: 'tablas',
@@ -1291,6 +1303,32 @@ const MAKE: Record<PieceKind, (put: Put, o: Tools) => void> = {
       G('#dff4ff', night ? 0.5 : 0.8),
       [0, 1.5, 0.1],
     );
+  },
+  // Four frames for weapons, each with its little lamp.
+  marcos(put, { light }) {
+    for (const x of FRAMES) {
+      put(box(1.38, 1.18, 0.05), P('#2c2348'), [x, HANG, 0.16]);
+      for (const s of [-1, 1]) {
+        put(box(1.48, 0.08, 0.12), P(GOLD, 0.8), [x, HANG + s * 0.6, 0.2]);
+        put(box(0.08, 1.28, 0.12), P(GOLD, 0.8), [x + s * 0.7, HANG, 0.2]);
+      }
+      put(box(0.36, 0.05, 0.16), P(GOLD, 0.8), [x, HANG + 0.76, 0.3]);
+      put(box(0.3, 0.03, 0.1), G('#ffe6b0'), [x, HANG + 0.725, 0.3]);
+    }
+    for (const x of [-1.6, 1.6]) light([x, HANG + 0.5, 1], '#ffd9a0', 3.2, 0.6);
+  },
+  // Where the trophies stand.
+  repisa(put, { look }) {
+    const [w, l] = [P(look.wood), P(shade(look.wood, 1.35))];
+    put(box(6.2, 0.08, 0.56), l, [0, SHELF, 0]);
+    put(box(6.2, 0.06, 0.5), w, [0, 0.24, 0]);
+    for (let i = 0; i < 5; i++) put(box(0.1, SHELF, 0.5), w, [-3.05 + i * 1.525, SHELF / 2, 0]);
+    for (let i = 0; i < 26; i++)
+      put(box(0.11, 0.26 + (i % 3) * 0.04, 0.3), P(BOOKS[(i * 5) % BOOKS.length]), [
+        -2.9 + (i % 13) * 0.12 + (i > 12 ? 3.05 : 0),
+        0.41 + (i % 3) * 0.02,
+        0,
+      ]);
   },
   cuadro(put, { rng }) {
     const [w, h] = rng.next() < 0.5 ? [1.2, 0.86] : [0.84, 1.1];

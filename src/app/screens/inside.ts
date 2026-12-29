@@ -1,21 +1,24 @@
 import { sound } from '../audio/sound';
-import { AfterViewInit, Component, computed, OnDestroy, signal } from '@angular/core';
+import { AfterViewInit, Component, computed, effect, OnDestroy, signal } from '@angular/core';
 import { Sprite, Vector3 } from 'three';
 import { Actor } from '../art/actor';
 import { buildHunter } from '../art/hunter';
 import { InteriorWorld } from '../art/interior';
+import { Keepsakes } from '../art/keepsakes';
 import { label } from '../art/realm-world';
 import { Stage } from '../art/stage';
 import { RANK_COLORS, RANKS } from '../core/data';
 import { MATS } from '../core/craft';
-import { Dweller, floorOf, inside, reading, rumour, Spot, SpotKind } from '../core/inside';
+import { Dweller, floorOf, inside, OwnSpot, reading, rumour, Spot, SpotKind } from '../core/inside';
 import { MatId } from '../core/models';
 import { Body } from '../core/motion';
-import { TOWNS } from '../core/realm';
+import { TOWNS, UNIQUES } from '../core/realm';
 import { neighbour } from '../core/rules';
 import { isNight } from '../core/sky';
+import { SELF } from '../core/specs';
 import { Cue } from '../ui/controls';
 import { CueKey } from '../ui/cue';
+import { Homestead } from '../ui/homestead';
 import { Icon } from '../ui/icon';
 import { Satchel } from '../ui/satchel';
 import { Arena, Band } from './arena';
@@ -34,12 +37,29 @@ const LOOK: Record<SpotKind, { icon: string; label: string }> = {
   rezar: { icon: 'gem', label: 'Rezar' },
   tablon: { icon: 'scroll', label: 'Encargos' },
   mirar: { icon: 'eye', label: 'Mirar' },
+  pared: { icon: 'swords', label: 'Pared' },
+  baul: { icon: 'chest', label: 'Baúl' },
+  comprar: { icon: 'coin', label: 'Comprar' },
+};
+
+/** The board that says that the house is for sale, and whoever sells it. */
+const SIGN = { x: 1.7, z: 1.9 };
+const SELLER: Dweller = {
+  name: 'Doña Casilda',
+  body: 'b',
+  x: 3.1,
+  z: 1.6,
+  face: -0.5,
+  lines: [
+    'Pasa sin miedo. Está amueblada, la chimenea tira bien y desde la cama no se oye la plaza.',
+    'Si la quieres, el cartel dice lo que vale. Quien vivía antes no volvió a por sus cosas.',
+  ],
 };
 
 /** The inside of a building: people to talk to, and things to look into. */
 @Component({
   selector: 'app-inside',
-  imports: [CueKey, Icon, Journal, Satchel],
+  imports: [CueKey, Homestead, Icon, Journal, Satchel],
   host: { '[class.telling]': '!!talk()' },
   template: `
     <div class="screen">
@@ -124,6 +144,9 @@ const LOOK: Record<SpotKind, { icon: string; label: string }> = {
           </nav>
         </div>
       }
+      @if (chore(); as c) {
+        <app-homestead [what]="c" (bought)="settleIn()" (closed)="chore.set(null)" />
+      }
       @if (satchel()) {
         <app-satchel
           [fasting]="false"
@@ -145,6 +168,15 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
   protected readonly color = RANK_COLORS[this.town.rank];
   protected readonly act = signal<Act | null>(null);
   protected readonly board = signal(false);
+  /** One's own house, and what one is doing in it. */
+  private readonly own = this.room.kind === 'hogar';
+  protected readonly chore = signal<OwnSpot | null>(null);
+  private keepsakes?: Keepsakes;
+  private readonly spots = computed((): Spot[] =>
+    !this.own || this.game.save()?.home
+      ? this.room.spots
+      : [{ kind: 'comprar', name: 'la casa', n: 0, ...SIGN }],
+  );
   protected readonly talk = signal<{
     name: string;
     lines: string[];
@@ -155,23 +187,73 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
   protected readonly ground = floorOf(this.room);
   protected readonly body = new Body({ ...(this.visit.at ?? this.room.start) }, this.ground);
   protected readonly bands = new Map<string, Band>();
-  private readonly people: Person[] = this.room.people.map((p) => ({ ...p }));
+  private people: Person[] = [
+    ...this.room.people,
+    ...(this.own && !this.game.save()?.home ? [SELLER] : []),
+  ].map((p) => ({ ...p }));
   private world!: InteriorWorld;
   private clock = 0;
   private frames = 0;
   /** Things said so far, so that nobody repeats the same rumour. */
   private heard = 0;
 
+  constructor() {
+    super();
+    effect(() => {
+      const s = this.game.save();
+      if (s?.home) this.keepsakes?.hang(s.home.stands, s.hero.cls);
+    });
+  }
   ngAfterViewInit() {
     const s = (this.stage = new Stage(this.canvas().nativeElement, { open: true }));
     s.camera.fov = 44;
     s.camera.updateProjectionMatrix();
     this.world = new InteriorWorld(s, this.room, this.town.rank, isNight(Date.now()));
     this.face = this.visit.at?.face ?? Math.PI;
+    if (this.own) this.furnish();
     this.begin();
     this.place(1);
     s.onFrame = (dt) => this.frame(dt);
     this.later(700, () => this.say(this.room.title, this.color, this.town.name));
+  }
+
+  private furnish() {
+    const wall = this.room.pieces.find((p) => p.k === 'marcos')!;
+    const k = (this.keepsakes = new Keepsakes(this.stage, wall, (r) => {
+      r.skin.outdoors(this.world.haze);
+      r.skin.u.uHaze.value = 0;
+    }));
+    const { home, hero } = this.game.save()!;
+    if (!home) return k.offer(SIGN);
+    k.hang(home.stands, hero.cls);
+    this.trophies();
+  }
+  private trophies() {
+    const { finds } = this.game.save()!;
+    UNIQUES.forEach((_, i) => {
+      if (i !== SELF && finds?.includes('u' + i)) this.keepsakes!.trophy(i);
+    });
+  }
+  /** It has just been bought: the sign goes, and so does whoever sold it. */
+  protected settleIn() {
+    if (!this.game.buyHome()) return;
+    this.chore.set(null);
+    this.act.set(null);
+    this.caught = true;
+    this.veil.set(true);
+    sound.fx('monedas');
+    this.later(420, () => {
+      this.keepsakes!.sold();
+      this.people.forEach((p) => p.actor?.dispose());
+      this.people = [];
+      this.trophies();
+    });
+    this.later(900, () => {
+      this.caught = false;
+      this.veil.set(false);
+      sound.fx('logro');
+      this.say('La casa es tuya', '#ffd257', 'Cama, pared, baúl y chimenea');
+    });
   }
 
   /* ---------- what the arena asks ---------- */
@@ -203,10 +285,18 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
     return { dust: '#b09a80', bare: false, step: 'madera' as const };
   }
   protected mood() {
+    if (this.own) return { piece: 'hogar' as const, air: { crujidos: 0.6 } };
     return { piece: 'ciudad' as const, air: { gente: this.people.length > 1 ? 0.9 : 0.2 } };
   }
   protected busy() {
-    return this.caught || !!this.talk() || this.board() || this.satchel() || !!this.game.levelUp();
+    return (
+      this.caught ||
+      !!this.talk() ||
+      this.board() ||
+      !!this.chore() ||
+      this.satchel() ||
+      !!this.game.levelUp()
+    );
   }
   protected readonly keep = () => {};
 
@@ -297,7 +387,7 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
       list.filter((p) => this.gap(p) < far).sort((a, b) => this.gap(a) - this.gap(b))[0] as
         T | undefined;
     const spot = near(
-      this.room.spots.filter((s) => !this.empty(s)),
+      this.spots().filter((s) => !this.empty(s)),
       1.35,
     );
     const who = near(this.people, 1.7);
@@ -352,6 +442,11 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
     switch (spot.kind) {
       case 'tienda':
         return this.trade();
+      case 'pared':
+      case 'baul':
+      case 'comprar':
+        sound.fx(spot.kind === 'baul' ? 'cofre' : 'abre', { k: 0.6 });
+        return this.chore.set(spot.kind);
       case 'tablon':
         sound.fx('pagina');
         return this.board.set(true);
@@ -472,6 +567,7 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
   ngOnDestroy() {
     this.quit();
     this.people.forEach((p) => p.actor?.dispose());
+    this.keepsakes?.dispose();
     this.world?.dispose();
     this.stage?.dispose();
   }

@@ -564,6 +564,17 @@ export function townAt(x: number, z: number, margin = 0): number {
 /** Front of the crystal, where one appears after travelling or falling. */
 export const plaza = (t: Town): At => ({ x: t.x, z: t.z + 3 });
 
+/** Where one wakes up for the first time: on the road, with the city in sight. */
+export const ARRIVAL: At & { face: number } = (() => {
+  const [t, road] = [TOWNS[0], ROADS[0]];
+  const far = (p: At) => Math.abs(Math.hypot(p.x - t.x, p.z - t.z) - t.r - 88);
+  const p = road.reduce((a, b) => (far(b) < far(a) ? b : a));
+  const face = Math.atan2(t.x - p.x, t.z - p.z);
+  return { ...p, face };
+})();
+/** Nothing with teeth lives this close to it. */
+const PEACE = 34;
+
 /* ---------- ground ---------- */
 export const STEP = 2.5;
 export const SIDE = 579;
@@ -1146,7 +1157,7 @@ export function roamers(at: At, d: number, now: number): Roamer[] {
       const x = (i + rng.range(0.25, 0.75)) * BLOCK;
       const z = (j + rng.range(0.25, 0.75)) * BLOCK;
       if (rng.next() > 0.85 || !wild(x, z, 5) || Math.hypot(x - at.x, z - at.z) > d) continue;
-      if (taken(x, z, 26)) continue;
+      if (taken(x, z, 26) || Math.hypot(x - ARRIVAL.x, z - ARRIVAL.z) < PEACE) continue;
       const rank = regionAt(x, z);
       const day = rng.pick(LOCALS[landAt(x, z)]);
       out.push({

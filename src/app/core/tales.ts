@@ -278,7 +278,7 @@ export const TALE: Step[] = [
       'Pregunta a la Hermana Nieve por qué el cielo sigue abierto',
       'Traduje mal una palabra. No era «corona». Era «quien la lleva».',
       'Cada cierto tiempo alguien despierta en el prado sin memoria y sin oficio. Los textos lo llaman el Vacante.',
-      'El último fue el rey. Ahora eres tú. Por eso te obedecen todas las armas y no solo una.',
+      'El último fue el rey. Ahora eres tú. Por eso las armas despiertan contigo, una detrás de otra.',
       'Hay seis colosos que sujetan el cielo, uno en cada tierra. Alguien los está enfureciendo. Empieza por el más viejo.',
     ),
     [

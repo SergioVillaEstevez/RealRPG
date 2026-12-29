@@ -21,11 +21,12 @@ import {
   Spot,
   StatId,
 } from './models';
-import { MAP, plaza, type Source, TOWNS } from './realm';
+import { ARRIVAL, MAP, plaza, type Source, TOWNS } from './realm';
 import { captured, formOf } from './forms';
 import { bossPack, chestIn, newRun, RUN_VERSION } from './dungeon';
 import { mapOf, newCave } from './cave';
 import {
+  arsenal,
   derive,
   infuseCost,
   respecCost,
@@ -55,7 +56,8 @@ import { GROWS, MOST, Piece, PIECES, Spot as Site } from './build';
 import { added, BREW, canMake, gathered, RECIPES } from './craft';
 import { Room, rummaged, Trinket, Visit } from './inside';
 import { advance, Chat, chatWith, Deed, DIARY, Errand, errandDay } from './tales';
-import { sceneNow } from './scenes';
+import { sawOf, sceneNow } from './scenes';
+import { ROLES, rolesDue, rolesOf } from './styles';
 import { CODES } from './codes';
 import {
   ALL,
@@ -138,6 +140,11 @@ export class GameService {
   /** Achievements and missions just completed, waiting for their banner. */
   readonly news = signal<{ over: string; title: string; icon: string; color: string }[]>([]);
 
+  /** Just created: once its first scenes are over, it wakes up in the world. */
+  newborn = false;
+  /** How much of the world is ready, from none to one, while it is being loaded. */
+  readonly loading = signal<number | null>(null);
+
   /** Scene of the tale on screen. */
   readonly scene = signal<string | null>(null);
 
@@ -168,11 +175,16 @@ export class GameService {
       hp: 1,
       equip: starterGear(hero.cls),
       bag: [],
+      // Only the weapon one woke up with; the others come with the levels.
+      roles: [hero.cls],
+      arsenal: true,
+      realm: { ...ARRIVAL, towns: [0], map: MAP },
       used: {},
       fedUntil: 0,
       totals: { walk: 0, wins: 0, raids: 0, chests: 0 },
     };
     this.save.set(modernize(save));
+    this.newborn = true;
     this.cue();
   }
 
@@ -324,9 +336,24 @@ export class GameService {
     const s = this.save();
     const node = nodeOf(id);
     const l = this.learned();
-    if (!s || !node || !canLearn(s.level, node, l)) return false;
+    if (!s || !node || !rolesOf(s).includes(node.cls) || !canLearn(s.level, node, l)) return false;
     this.patch(() => ({ skills: { ...l, [id]: (l[id] ?? 0) + 1 } }));
     sound.fx('aprende');
+    return true;
+  }
+  /** Wakes up another role, and puts its weapon in the bag. */
+  rouse(cls: ClassId): boolean {
+    const s = this.save();
+    if (!s || !rolesDue(s) || rolesOf(s).includes(cls)) return false;
+    const roles = [...rolesOf(s), cls];
+    const rank = Math.max(0, (s.equip.arma?.rank ?? 0) - 1) as Rank;
+    const gift = arsenal(
+      s.level,
+      rank,
+      ROLES.filter((c) => c !== cls),
+    );
+    this.patch((v) => ({ roles, bag: [...gift, ...v.bag], codex: noted(v, gift) }));
+    sound.fx('legendario');
     return true;
   }
   /** Gives every point back. */
@@ -616,8 +643,10 @@ export class GameService {
   told(answer?: string) {
     const id = this.scene();
     if (!id) return;
+    const again = sawOf(this.save()!, id);
     this.patch((s) => ({ finds: [...new Set([...(s.finds ?? []), 'h:' + id])] }));
-    this.scene.set(answer ?? null);
+    // Two in a row are told without going back to the game in between.
+    this.scene.set(answer ?? (again ? null : (sceneNow(this.save()!) ?? null)));
   }
   chat(who: string, usual: string[]): Chat {
     return chatWith(this.save()!, who, usual);

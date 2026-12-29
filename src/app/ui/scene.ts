@@ -12,6 +12,9 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import type { Fx } from '../audio/effects';
+import { type Hear, sound } from '../audio/sound';
+import { takeOf } from '../audio/takes';
 import { Diorama } from '../art/diorama';
 import { Stage } from '../art/stage';
 import { GameService } from '../core/game.service';
@@ -268,6 +271,7 @@ export class SceneView implements AfterViewInit, OnDestroy {
   private stage?: Stage;
   private set?: Diorama;
   private seen = '';
+  private heard = '';
   private written = 0;
   private busy = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -278,6 +282,13 @@ export class SceneView implements AfterViewInit, OnDestroy {
       this.id();
       untracked(() => {
         this.at.set(-1);
+        this.heard = '';
+        const { shots } = this.scene();
+        sound.need(
+          'titulo',
+          ...shots.flatMap((_, i) => takeOf(this.scene(), i).cues.map((c) => c[0])),
+        );
+        sound.fx('titulo');
         if (this.set) this.view();
       });
     });
@@ -288,11 +299,33 @@ export class SceneView implements AfterViewInit, OnDestroy {
     this.set = new Diorama(this.stage, hero, equip);
     this.stage.onFrame = (dt) => {
       this.set!.frame(dt);
+      this.play(dt);
       if (this.at() < 0 || this.chars() >= this.shot().text.length) return;
+      if (this.shot().who) sound.fx('habla', { rate: 0.72 });
       this.written += dt * 46;
       this.chars.set(Math.floor(this.written));
     };
     this.view();
+  }
+  /** What is still to be heard in this view, by the time at which it comes. */
+  private cues: { fx: Fx; t: number; how: Hear & { every?: number } }[] = [];
+  /** The sound of the place, and of what happens in it. */
+  private hear() {
+    const i = Math.max(0, Math.min(this.at(), this.scene().shots.length - 1));
+    const { air, piece, cues } = takeOf(this.scene(), i);
+    sound.air(air);
+    sound.score(piece);
+    // Under the title only the place is heard.
+    this.cues = this.at() < 0 ? [] : cues.map(([fx, t, how = {}]) => ({ fx, t, how }));
+  }
+  private play(dt: number) {
+    this.cues = this.cues.filter((c) => {
+      if ((c.t -= dt) > 0) return true;
+      const { every, ...how } = c.how;
+      sound.fx(c.fx, how);
+      c.t += every ?? 0;
+      return !!every;
+    });
   }
   /** Puts the camera where the words are. */
   private view() {
@@ -300,6 +333,8 @@ export class SceneView implements AfterViewInit, OnDestroy {
     this.written = 0;
     this.chars.set(0);
     const key = s.at + (s.view ?? 0);
+    if (key + this.title() !== this.heard) this.hear();
+    this.heard = key + this.title();
     if (key === this.seen) return;
     this.seen = key;
     this.set!.show(s.at, s.view);

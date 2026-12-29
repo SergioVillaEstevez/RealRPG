@@ -806,7 +806,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.yaw = this.face + Math.PI;
     // Two worlds at once are too much for a phone: this one waits.
     effect(() => {
-      const on = !!this.game.scene();
+      const on = !!this.game.scene() && this.game.loading() === null;
       untracked(() => {
         if (!this.stage || on === this.asleep) return;
         this.asleep = on;
@@ -830,6 +830,14 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     s.beforeDraw = () => this.world.shine(this.dt, this.treading(), this.at);
     this.pose(1);
     s.onFrame = (dt) => this.frame(dt);
+    if (this.game.loading() === null) this.arrived();
+    this.canvas().nativeElement.parentElement!.addEventListener('wheel', this.wheel, {
+      passive: false,
+    });
+  }
+  /** The curtain goes up. */
+  private arrived() {
+    this.game.loading.set(null);
     if (this.controls.device() === 'keys')
       this.later(1800, () =>
         this.game.notify('Haz clic para mirar con el ratón. Esc lo suelta', '#8fc9ff'),
@@ -841,9 +849,23 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           '#ffb347',
         ),
       );
-    this.canvas().nativeElement.parentElement!.addEventListener('wheel', this.wheel, {
-      passive: false,
-    });
+  }
+  /** When it began to be built, and how much there was at most. */
+  private readonly since = performance.now();
+  private peak = 1;
+  /** Behind the curtain: how much is left, and whether that is all. */
+  private load(made: boolean) {
+    const left =
+      this.world.left(this.at) +
+      this.people.filter((p) => !p.actor && this.gap(p) < NEAR() * 0.85).length +
+      [...this.beasts.values()]
+        .filter((b) => this.gap(b) < NEAR())
+        .reduce((n, b) => n + b.enc.foes.length - b.actors.length, 0);
+    this.peak = Math.max(this.peak, left);
+    this.game.loading.set(0.62 + 0.38 * (1 - left / this.peak));
+    const long = performance.now() - this.since;
+    const all = this.frames > 8 && !made && !this.brood.busy && this.world.settled;
+    if ((all && long > 1500) || long > 12_000) this.arrived();
   }
   protected respawn() {
     const r = this.game.realm();
@@ -969,6 +991,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected busy() {
     return (
       this.fallen() ||
+      this.game.loading() !== null ||
       !!this.game.levelUp() ||
       !!this.note() ||
       !!this.line() ||
@@ -1007,6 +1030,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     }
     this.beatAt = now;
     if (this.frames++ === 3) this.veil.set(false);
+    const hidden = this.game.loading() !== null;
     const busy = this.busy();
     this.cue(dt, busy);
     if (this.talk() && this.typed() < this.words().length) {
@@ -1019,7 +1043,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.clash(dt, busy);
     this.slow += dt;
     if (this.slow > 0.8) {
-      this.omens(this.slow, busy);
+      if (!hidden) this.omens(this.slow, busy);
       this.slow = 0;
       this.survey();
     }
@@ -1062,15 +1086,17 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     }
     this.hero.update(dt);
     // Everything at once behind the curtain; later, a few milliseconds in each frame.
-    const spare = this.frames < 5 ? 1e4 : this.brood.busy || made ? 1.2 : 3.5;
-    this.brood.run(this.frames < 5 ? 1e4 : 2.6);
+    const rush = this.frames < 5 || hidden;
+    const spare = rush ? 1e4 : this.brood.busy || made ? 1.2 : 3.5;
+    this.brood.run(rush ? 1e4 : 2.6);
     this.world.update(dt, this.at, this.frames < 2 ? 0 : spare);
+    if (hidden) this.load(made);
     this.pose(1 - Math.exp(-real * 9));
     this.stage.camera.lookAt(this.stage.look);
     this.stage.camera.updateMatrixWorld();
     this.brawl()!.draw();
     this.clock += dt;
-    if (this.clock > 0.1) {
+    if (this.clock > 0.1 && !hidden) {
       this.clock = 0;
       this.sense();
       this.draw();
@@ -2195,10 +2221,6 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         break;
       case 'tienda': {
         this.keep();
-        if (a.house.kind === 'hogar') {
-          void this.router.navigateByUrl('/casa');
-          break;
-        }
         this.game.visit.set({ town: a.town, house: TOWNS[a.town].houses.indexOf(a.house) });
         void this.router.navigateByUrl('/dentro');
         break;

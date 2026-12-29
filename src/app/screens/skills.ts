@@ -12,7 +12,7 @@ import { RouterLink } from '@angular/router';
 import { formOf, formTime } from '../core/forms';
 import { ClassId } from '../core/models';
 import { SPEC_LEVEL, specOf } from '../core/specs';
-import { EVASIONS, ROLES, STYLES } from '../core/styles';
+import { EVASIONS, nextRole, ROLES, rolesDue, rolesOf, STYLES } from '../core/styles';
 import { className, Skill } from '../core/data';
 import { GameService } from '../core/game.service';
 import { respecCost } from '../core/rules';
@@ -66,9 +66,13 @@ const curve = (u: number, a: number, v: number, b: number) =>
                 [class.hand]="s.hero.cls === a.c"
                 [style.--c]="a.color"
                 (click)="go(a.c)"
-                [attr.aria-label]="a.name + ', ' + a.spent + ' puntos'"
+                [class.asleep]="!a.awake"
+                [attr.aria-label]="a.name + ', ' + (a.awake ? a.spent + ' puntos' : 'dormida')"
               >
-                <app-icon [name]="a.icon" [size]="24" />
+                <app-icon [name]="a.awake || due() ? a.icon : 'lock'" [size]="24" />
+                @if (!a.awake && due()) {
+                  <b class="num call">!</b>
+                }
                 @if (a.spent) {
                   <b class="num">{{ a.spent }}</b>
                 }
@@ -164,6 +168,7 @@ const curve = (u: number, a: number, v: number, b: number) =>
               <button
                 class="node"
                 [class]="n.kind"
+                [class.asleep]="!n.awake"
                 [class.got]="n.rank"
                 [class.open]="n.open"
                 [class.sel]="picked()?.id === n.id"
@@ -191,9 +196,12 @@ const curve = (u: number, a: number, v: number, b: number) =>
                 [style.left.px]="a.x"
                 [style.top.px]="a.y"
                 [style.--c]="a.color"
+                [class.asleep]="!a.awake"
                 (click)="go(a.c)"
               >
-                <span class="shape"><app-icon [name]="a.icon" [size]="34" /></span>
+                <span class="shape"
+                  ><app-icon [name]="a.awake ? a.icon : 'lock'" [size]="34"
+                /></span>
                 <b class="head">{{ a.name }}</b>
               </button>
             }
@@ -225,7 +233,9 @@ const curve = (u: number, a: number, v: number, b: number) =>
                 <p>{{ t }}</p>
               }
             }
-            @if (n.rank >= n.max) {
+            @if (!n.awake) {
+              <p class="small dim">Despierta esta clase para gastar puntos en ella.</p>
+            } @else if (n.rank >= n.max) {
               <p class="small" style="color: var(--life)">
                 {{ n.skill ? 'Aprendida. Elígela arriba en uno de tus dos huecos.' : 'Al máximo.' }}
               </p>
@@ -244,6 +254,17 @@ const curve = (u: number, a: number, v: number, b: number) =>
             @if (focus()) {
               <h2 [style.color]="style().color">{{ name() }}: {{ style().arm.toLowerCase() }}</h2>
               <p>{{ style().text }}</p>
+              @if (asleep()) {
+                @if (due()) {
+                  <button class="btn gold block" (click)="wake()">Despertar esta clase</button>
+                  <p class="small dim">Puedes elegir una. Su arma aparecerá en tu mochila.</p>
+                } @else {
+                  <p class="row">
+                    <app-icon name="lock" /> Dormida. En el nivel {{ next() }} podrás elegir otra
+                    clase.
+                  </p>
+                }
+              }
               <p class="small dim">{{ evasion().label }}: {{ evasion().text }}</p>
             } @else {
               <p>
@@ -253,7 +274,7 @@ const curve = (u: number, a: number, v: number, b: number) =>
               </p>
               <p class="small dim">Tu transformación dura {{ span() }} s: uno más por punto.</p>
             }
-            @if (used()) {
+            @if (used() && !asleep()) {
               <button class="btn ghost block" [disabled]="s.gold < cost()" (click)="game.respec()">
                 Recuperar los puntos <app-icon name="coin" [size]="18" />{{ cost() }}
               </button>
@@ -307,6 +328,12 @@ const curve = (u: number, a: number, v: number, b: number) =>
     .pts {
       font: 400 1.5rem/1.1 var(--impact);
       color: var(--dim);
+    }
+    .asleep {
+      filter: grayscale(0.85) brightness(0.62);
+    }
+    .roles .asleep.on {
+      filter: grayscale(0.5);
     }
     .pts.some {
       color: var(--gold);
@@ -793,6 +820,16 @@ export class Skills implements AfterViewInit {
   protected readonly equipped = computed(() =>
     equippedSkills(this.role(), this.game.learned(), this.game.save()!.loadouts?.[this.role()]),
   );
+  /** Roles that have been awakened, and whether another one can be now. */
+  private readonly awake = computed(() => rolesOf(this.game.save()!));
+  protected readonly due = computed(() => rolesDue(this.game.save()!));
+  protected readonly next = computed(() => nextRole(this.game.save()!));
+  protected readonly asleep = computed(() => !this.awake().includes(this.role()));
+  protected wake() {
+    if (!this.game.rouse(this.role())) return;
+    navigator.vibrate?.(30);
+    this.game.notify(`${this.name()}: tu arma está en la mochila`, this.style().color);
+  }
   protected readonly nodes = computed(() => {
     const l = this.game.learned();
     const level = this.game.save()!.level;
@@ -800,7 +837,8 @@ export class Skills implements AfterViewInit {
       TREES[c].flatMap((b) =>
         b.nodes.map((n) => {
           const rank = l[n.id] ?? 0;
-          const can = canLearn(level, n, l);
+          const awake = this.awake().includes(c);
+          const can = awake && canLearn(level, n, l);
           const { u, r } = spot(n);
           return {
             ...n,
@@ -810,6 +848,7 @@ export class Skills implements AfterViewInit {
             arm,
             rank,
             can,
+            awake,
             color: b.color,
             open: can && !rank,
             missing: missing(n, l),
@@ -825,7 +864,8 @@ export class Skills implements AfterViewInit {
       const spent = own.reduce((a, n) => a + n.rank, 0);
       const { icon, color } = STYLES[c];
       const done = Math.min(1, spent / 24);
-      return { c, icon, color, spent, done, name: this.called(c), ...place(0, EMBLEM, i) };
+      const awake = this.awake().includes(c);
+      return { c, icon, color, spent, done, awake, name: this.called(c), ...place(0, EMBLEM, i) };
     }),
   );
   protected readonly picked = computed(() => this.nodes().find((n) => n.id === this.selected()));

@@ -1,5 +1,11 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router, Routes } from '@angular/router';
+import {
+  ActivatedRouteSnapshot,
+  CanActivateFn,
+  Router,
+  RouterStateSnapshot,
+  Routes,
+} from '@angular/router';
 import { GameService } from './core/game.service';
 
 const hasHero: CanActivateFn = async () => {
@@ -17,6 +23,34 @@ const hasShop: CanActivateFn = () =>
 
 const hasVisit: CanActivateFn = () =>
   !!inject(GameService).visit() || inject(Router).parseUrl('/mundo');
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Until what has just changed is on screen. Hidden pages do not paint. */
+const painted = () =>
+  Promise.race([
+    new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    wait(300),
+  ]);
+/** The world takes a while: its curtain has to be there before it begins. */
+const toWorld: CanActivateFn = async (r: ActivatedRouteSnapshot, s: RouterStateSnapshot) => {
+  const { loading } = inject(GameService);
+  const hero = hasHero(r, s) as Promise<unknown>;
+  // Coming out of a house one was already there.
+  if (/^\/(dentro|tienda)/.test(inject(Router).url)) return hero as Promise<boolean>;
+  loading.set(0);
+  // Its picture first, but without waiting for it forever.
+  await Promise.all([painted(), wait(650)]);
+  const ok = await hero;
+  if (ok !== true) {
+    loading.set(null);
+    return ok as boolean;
+  }
+  loading.set(0.2);
+  await import('./screens/realm');
+  loading.set(0.62);
+  await painted();
+  return true;
+};
 
 export const routes: Routes = [
   {
@@ -59,12 +93,6 @@ export const routes: Routes = [
     loadComponent: () => import('./screens/spec').then((m) => m.SpecScreen),
   },
   {
-    path: 'casa',
-    canActivate: [hasHero],
-    data: { bare: true },
-    loadComponent: () => import('./screens/house').then((m) => m.HouseScreen),
-  },
-  {
     path: 'misiones',
     canActivate: [hasHero],
     loadComponent: () => import('./screens/quests').then((m) => m.Quests),
@@ -88,7 +116,7 @@ export const routes: Routes = [
   },
   {
     path: 'mundo',
-    canActivate: [hasHero],
+    canActivate: [toWorld],
     data: { bare: true },
     loadComponent: () => import('./screens/realm').then((m) => m.Realm),
   },

@@ -1,14 +1,24 @@
 import { sound } from './audio/sound';
 import type { Piece } from './audio/score';
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import {
+  NavigationCancel,
+  NavigationEnd,
+  NavigationError,
+  Router,
+  RouterLink,
+  RouterLinkActive,
+  RouterOutlet,
+} from '@angular/router';
 import { RANK_COLORS, RANKS } from './core/data';
 import { GameService } from './core/game.service';
 import { GeoService } from './core/geo.service';
 import { zoneAt } from './core/world';
 import { hunterRank } from './core/rules';
+import { rolesDue } from './core/styles';
 import { Controls } from './ui/controls';
 import { Icon } from './ui/icon';
+import { Loading } from './ui/loading';
 import { SceneView } from './ui/scene';
 
 /** Music of the screens that have no world of their own; those that have one choose theirs. */
@@ -22,7 +32,7 @@ const PLACES: [RegExp, Piece][] = [
 @Component({
   selector: 'app-root',
   host: { '[class.railed]': '!bare() && !game.scene()' },
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, SceneView],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Loading, SceneView],
   template: `
     <router-outlet />
 
@@ -66,9 +76,13 @@ const PLACES: [RegExp, Piece][] = [
       </div>
     }
 
-    @if (game.scene(); as id) {
+    @if (loading()) {
+      <app-loading animate.leave="bye" />
+    }
+
+    @if (scene(); as id) {
       @defer (on immediate) {
-        <app-scene [id]="id" (done)="game.told($event)" />
+        <app-scene [id]="id" (done)="told($event)" />
       } @placeholder {
         <div class="dark"></div>
       } @loading {
@@ -76,13 +90,13 @@ const PLACES: [RegExp, Piece][] = [
       } @error {
         <div class="dark">
           <p>No se ha podido cargar la escena. Revisa la conexión.</p>
-          <button class="btn" (click)="game.told()">Seguir jugando</button>
+          <button class="btn" (click)="told()">Seguir jugando</button>
         </div>
       }
     }
 
     @if (game.levelUp(); as l) {
-      @if (!fighting() && !game.scene()) {
+      @if (!fighting() && !game.scene() && !loading()) {
         <div class="up" (click)="game.levelUp.set(null)">
           <i class="rush"></i>
           <span class="kanji" aria-hidden="true">覚醒</span>
@@ -98,7 +112,12 @@ const PLACES: [RegExp, Piece][] = [
               Tienes {{ game.save()?.points }} puntos de atributos y {{ game.skillPoints() }} de
               habilidad.
             </p>
-            <button class="btn gold block" routerLink="/habilidades">Árbol de habilidades</button>
+            @if (due()) {
+              <p style="color: var(--gold)">Puedes despertar otra clase y llevarte su arma.</p>
+            }
+            <button class="btn gold block" routerLink="/habilidades">
+              {{ due() ? 'Elegir clase nueva' : 'Árbol de habilidades' }}
+            </button>
             <button class="btn block" routerLink="/" [queryParams]="{ ver: 'atributos' }">
               Repartir atributos
             </button>
@@ -504,6 +523,9 @@ export class App {
   ]);
   protected readonly bare = signal(true);
   private readonly url = signal('/');
+  protected readonly loading = computed(() => this.game.loading() !== null);
+  /** Never two worlds being built at once. */
+  protected readonly scene = computed(() => (this.loading() ? null : this.game.scene()));
   protected readonly fighting = signal(false);
   protected readonly newRank = computed(() => {
     const l = this.game.levelUp();
@@ -511,12 +533,17 @@ export class App {
     return { name: RANKS[hunterRank(l)], color: RANK_COLORS[hunterRank(l)] };
   });
 
+  protected readonly due = computed(() => rolesDue(this.game.save()!));
   protected readonly rewards = computed(() =>
     Object.values(this.game.waiting()).reduce((a, n) => a + n, 0),
   );
   /** One at a time, and never over a fight or another window. */
   protected readonly news = computed(() =>
-    this.fighting() || this.game.scene() || this.game.levelUp() || this.game.toast()
+    this.fighting() ||
+    this.loading() ||
+    this.game.scene() ||
+    this.game.levelUp() ||
+    this.game.toast()
       ? null
       : this.game.news()[0],
   );
@@ -537,12 +564,11 @@ export class App {
     });
     // A scene of the tale has its own music, and afterwards comes back that of the place.
     effect(() => {
-      const told = !!this.game.scene();
+      const told = !!this.scene();
       const url = this.url();
-      if (told) {
-        sound.air({});
-        sound.score('historia');
-      } else if (!OWN.test(url)) {
+      // Each scene brings its own.
+      if (told) return;
+      if (!OWN.test(url)) {
         sound.air({});
         sound.score(PLACES.find(([r]) => r.test(url))?.[1] ?? 'hogar');
       }
@@ -559,10 +585,21 @@ export class App {
       if (pos && this.game.save()) this.game.walked(m, zoneAt(pos));
     };
     this.router.events.subscribe((e) => {
+      const lost = e instanceof NavigationCancel || e instanceof NavigationError;
+      if (lost || (e instanceof NavigationEnd && !e.urlAfterRedirects.startsWith('/mundo')))
+        this.game.loading.set(null);
       if (!(e instanceof NavigationEnd)) return;
       this.url.set(e.urlAfterRedirects);
       this.bare.set(!!this.router.routerState.snapshot.root.firstChild?.data['bare']);
       this.fighting.set(e.urlAfterRedirects.startsWith('/combate'));
     });
+  }
+  protected told(answer?: string) {
+    this.game.told(answer);
+    if (!this.game.newborn || this.game.scene()) return;
+    // The tale is told: one opens the eyes already in the world.
+    this.game.newborn = false;
+    this.game.loading.set(0);
+    void this.router.navigateByUrl('/mundo');
   }
 }

@@ -94,6 +94,7 @@ function unlockAll(s: Save): Save {
   return modernize({
     ...s,
     dev: true,
+    roles: undefined,
     level,
     xp: 0,
     points: Math.max(s.points, 30),

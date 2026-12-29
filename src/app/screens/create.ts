@@ -165,7 +165,7 @@ import { wide } from '../ui/wide';
       <header>
         @if (step() === 0) {
           <h1>Has despertado</h1>
-          <p>Dominas las seis armas, y cada una lucha a su manera. Pruébalas.</p>
+          <p>Elige tu primera arma. Las otras cinco despiertan al subir de nivel.</p>
         } @else if (step() === 1) {
           <h1>Tu aspecto</h1>
           <p>
@@ -223,7 +223,7 @@ import { wide } from '../ui/wide';
                 <b>{{ evasion().label }}.</b> {{ evasion().text }}
               </p>
               <p class="dim small">
-                Empiezas con esta en la mano y las otras cinco en la mochila. Cambia cuando quieras.
+                Las otras cinco duermen. Cada cinco niveles despiertas la que tú elijas.
               </p>
             </div>
           }
@@ -691,6 +691,7 @@ export class Create {
     const name = this.name().trim();
     if (!name) return undefined;
     this.game.create({ ...this.hero(), name });
-    return this.router.navigateByUrl('/');
+    // Something light under the first scenes; after them comes the world.
+    return this.router.navigateByUrl('/jugar');
   }
 }
