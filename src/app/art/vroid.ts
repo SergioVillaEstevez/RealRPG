@@ -14,12 +14,16 @@ import {
   SkinnedMesh,
   SRGBColorSpace,
   Texture,
+  Vector2,
   Vector3,
   Vector4,
 } from 'three';
-import type { Kit, Look } from '../core/models';
+import type { Item, Kit, Look, Slot } from '../core/models';
+import { paletteOf } from './gear';
+import { mix } from './ink';
 import { GRAIN, Rig } from './kit';
 import { NATURE_GLSL } from './nature';
+import { armourFor, isFull, Mould, originOf, SEATS } from './plate';
 
 /**
  * Figures made of pieces from VRoid Studio: a body, a face and some hair that fit on each other.
@@ -78,11 +82,16 @@ export const HAIRS = [
   { id: 'f', name: 'Corto con cuernos' },
 ];
 const pick = <T>(list: T[], i: number) => list[i] ?? list[0];
+/** What goes under the plates, that has to be plain and close to the body. */
+const UNDER = { a: 'cuerpo-m', b: 'cuerpo-n' };
 const piecesOf = (body: Look['body'], kit: Kit) => ({
   body: 'cuerpo-' + pick(SUITS[body], kit.suit).id,
   face: 'cara-' + pick(FACES[body], kit.face).id,
   hair: 'pelo-' + pick(HAIRS, kit.hair).id,
 });
+
+/** Armour can be put on at any moment, so what goes under it comes too. */
+const needs = ({ body, kit }: Look) => [...Object.values(piecesOf(body, kit!)), UNDER[body]];
 
 type V3 = [number, number, number];
 interface Info {
@@ -124,6 +133,17 @@ async function painting(data: ArrayBuffer, color: boolean): Promise<Texture> {
   t.anisotropy = 8;
   t.needsUpdate = true;
   return t;
+}
+/** Tells where a painting covers something: clothes bring pieces that nobody sees. */
+function solid(map: Texture): (u: number, v: number) => boolean {
+  const n = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = n;
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(map.image as ImageBitmap, 0, 0, n, n);
+  const { data } = g.getImageData(0, 0, n, n);
+  const at = (x: number) => Math.min(n - 1, Math.max(0, Math.floor(x * n)));
+  return (u, v) => data[(at(v) * n + at(u)) * 4 + 3] > 127;
 }
 async function fetchPiece(name: string): Promise<Piece> {
   const r = await fetch(`modelos/${name}.bin`);
@@ -178,35 +198,43 @@ function ask(name: string): Promise<Piece> {
 export async function bring(look: Look): Promise<boolean> {
   if (!look.kit) return true;
   try {
-    await Promise.all(Object.values(piecesOf(look.body, look.kit)).map(ask));
+    await Promise.all(needs(look).map(ask));
     return true;
   } catch {
     return false;
   }
 }
 /** Whether it can be built right now. */
-export const isHere = (look: Look) =>
-  !!look.kit && Object.values(piecesOf(look.body, look.kit)).every((n) => here.has(n));
+export const isHere = (look: Look) => !!look.kit && needs(look).every((n) => here.has(n));
 
 /* ---------- paint ---------- */
 const VERT = /* glsl */ `
 attribute float what;
 uniform sampler2D uMask;
 uniform float uOutline, uFace, uBlink, uFierce;
+uniform vec2 uBrim;
 #ifdef FACE
 attribute vec3 blink, angry;
 #endif
 varying vec3 vN, vW;
 centroid varying vec2 vM;
-varying float vWhat;
+varying float vWhat, vHid;
+varying vec3 vP;
 #include <skinning_pars_vertex>
 void main() {
   vM = uv;
   vWhat = what;
+  // Under a helmet only the hair that comes out below is seen.
+  vHid = position.y - uBrim.x;
+  vP = position;
   vec3 p = position;
   #ifndef LOCKS
     // The painted roots stay well under whatever hair is worn.
     if (abs(what - 1.) < .1) p -= normal * .007 * texture2D(uMask, uv).r;
+  #endif
+  #ifdef LOCKS
+    // Long hair falls over the cape.
+    p.z -= .11 * smoothstep(0., .16, uBrim.y - p.y) * step(p.z, -.02);
   #endif
   #ifdef FACE
     p += blink * uBlink + angry * uFierce * (1. - uBlink);
@@ -231,14 +259,18 @@ uniform vec3 uKey, uRimA, uRimB, uFlashColor, uFog, uHue, uTone;
 uniform vec3 uHair, uTip, uSkin, uFlesh, uIris;
 uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge, uShade, uFade;
 uniform vec4 uCloth;
+// Second skin: up to where on the neck, from where the hands, and whether they have gloves.
+uniform vec3 uWrap;
 uniform float uFace, uLocks, uOver;
 varying vec3 vN, vW;
 centroid varying vec2 vM;
-varying float vWhat;
+varying float vWhat, vHid;
+varying vec3 vP;
 ${GRAIN}
 float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 void main() {
   if (uFade < 1. && grain(gl_FragCoord.xy) >= uFade) discard;
+  if (vHid > 0.) discard;
   float far = length(cameraPosition - vW) * uHaze;
   float haze = 1. - exp(-far * far);
   if (uHole > 0.) {
@@ -259,11 +291,15 @@ void main() {
   vec3 lock = mix(uHair, uTip, uLocks > .5 ? smoothstep(.45, 1., vWhat / 255.) : 0.);
   lock = lock * min(k, 1.7) + (lock * .5 + .06) * max(0., k - 1.7);
   vec3 base = tex.rgb;
-  if (uCloth.a > .5 && abs(vWhat - 7.) < .1 && uLocks < .5)
+  if (uCloth.a > .5 && (uCloth.a > 1.5 || abs(vWhat - 7.) < .1) && uLocks < .5 && uFace < .5)
     base = uCloth.rgb * (.2 + .95 * sqrt(dot(tex.rgb, vec3(.3, .55, .15))));
   base = mix(base, lock, m.r);
   base = mix(base, min(tex.rgb / uFlesh, vec3(1.25)) * uSkin, m.g);
   base = mix(base, uIris * min(k, 2.2) + max(0., k - 1.5) * .12, m.b);
+  if (uWrap.x > 0. && vP.y < uWrap.x && m.g > .5 && (uWrap.z > .5 || abs(vP.x) < uWrap.y)) {
+    base = uCloth.rgb * (.3 + 1.1 * dot(tex.rgb, vec3(.33)));
+    m = vec3(0.);
+  }
   bool hair = m.r > .5, skin = m.g > .5, eye = uFace > .5 && vWhat > 1.5;
   if (uOutline > 0.) {
     vec3 line = base * (hair ? vec3(.2) : skin ? vec3(.34, .16, .16) : vec3(.18));
@@ -325,6 +361,8 @@ interface Strand {
   r: number;
   now: Vector3;
   old: Vector3;
+  /** How far it can turn from its place, as a cosine. */
+  most?: number;
 }
 const SIDES = [
   ['L', 'left', 1],
@@ -354,6 +392,8 @@ export class Puppet {
   private readonly strands: Strand[] = [];
   private readonly balls: { bone: Bone; at: Vector3; r: number }[] = [];
   private readonly made: ShaderMaterial[] = [];
+  /** Plates between two bones: they turn only a part of what the second does. */
+  private readonly loose: [Bone, Bone, number][] = [];
   private readonly mood = { value: 0 };
   /** Which hands hold something. */
   private readonly full = { L: false, R: false };
@@ -368,8 +408,10 @@ export class Puppet {
     private readonly look: Look,
     /** Whether the weapon asks for both hands. */
     private readonly both = false,
+    private readonly equip: Partial<Record<Slot, Item>> = {},
   ) {
     const names = piecesOf(look.body, look.kit!);
+    if (isFull(equip.pecho)) names.body = UNDER[look.body];
     const [body, face, hair] = [names.body, names.face, names.hair].map((n) => here.get(n)!);
     const { info } = body;
     info.bones.forEach((b) => {
@@ -392,6 +434,7 @@ export class Puppet {
     this.dress(
       body,
       info.bones.map((b) => this.bones[b.n]),
+      new Vector2(equip.casco ? this.rest['head'].y - 0.01 : 9, -9),
     );
     this.hang(
       body,
@@ -420,23 +463,38 @@ export class Puppet {
         own[i].position.set(b.at[0] - up.at[0], b.at[1] - up.at[1], b.at[2] - up.at[2]);
         own[b.p].add(own[i]);
       });
-      this.dress(p, own);
+      const locks = p === hair;
+      const brim = new Vector2(
+        !equip.casco ? 9 : locks && !equip.capa ? p.info.head[1] - 0.045 : -9,
+        equip.capa ? p.info.head[1] - 0.06 : -9,
+      );
+      this.dress(p, own, brim);
       this.hang(p, own, k);
     }
     for (const [i, x, y, z, r] of info.balls)
       this.balls.push({ bone: this.bones[info.bones[i].n], at: new Vector3(x, y, z), r });
+    this.arm(names.body, body);
     this.lend();
     this.clench();
     rig.root.add(this.group);
   }
 
-  private dress(p: Piece, bones: Bone[]) {
-    const { look, rig } = this;
+  private dress(p: Piece, bones: Bone[], brim: Vector2) {
+    const { look, rig, equip } = this;
     const { u } = rig.skin;
     const face = !!p.geometry.attributes['blink'];
     const flesh = p.info.flesh ?? [1, 1, 1];
-    const dye = new Color(look.cloth ?? '#fff');
-    const cloth = new Vector4(dye.r, dye.g, dye.b, look.cloth ? 1 : 0);
+    const full = isFull(equip.pecho);
+    const tone = full
+      ? mix(paletteOf(equip.pecho!).dark, paletteOf(equip.pecho!).cloth, 0.4)
+      : look.cloth;
+    const dye = new Color(tone ?? '#fff');
+    const cloth = new Vector4(dye.r, dye.g, dye.b, full ? 2 : tone ? 1 : 0);
+    const wrap = new Vector3(
+      full && p.info.flesh && !face ? this.rest['neck'].y + (equip.casco ? 1 : 0.035) : 0,
+      this.rest['leftHand'].x - 0.01,
+      equip.guantes ? 1 : 0,
+    );
     const uniforms = {
       ...u,
       uFierce: this.mood,
@@ -449,6 +507,8 @@ export class Puppet {
       uIris: { value: new Color(look.eyes ?? look.aura) },
       uCloth: { value: cloth },
       uFace: { value: face ? 1 : 0 },
+      uBrim: { value: brim },
+      uWrap: { value: wrap },
       uLocks: { value: p.info.flesh ? 0 : 1 },
     };
     const make = (o: { over?: boolean; line?: number }) => {
@@ -489,6 +549,75 @@ export class Puppet {
     const none = new ShaderMaterial({ visible: false });
     this.made.push(none);
     add([make({ line: look.body === 'b' ? 0.0026 : 0.003 }), none], true);
+  }
+  /** Plates and cape, over the body and with the materials of the rest of the game. */
+  private arm(name: string, body: Piece) {
+    const { rig, look, equip } = this;
+    const { info, geometry } = body;
+    const joint = (n: string) => this.rest[n].clone();
+    const set = armourFor(
+      equip,
+      name,
+      look.body === 'b',
+      () => new Mould(geometry, info.bones.map((b) => b.n), joint, solid(body.map)), // prettier-ignore
+    );
+    if (!set) return;
+    const seats = SEATS.map((s) => {
+      const seat = new Bone();
+      seat.position.copy(joint(originOf(s))).sub(joint(s.bone));
+      this.bones[s.bone].add(seat);
+      if (s.half) this.loose.push([seat, this.bones[s.half[0]], s.half[1]]);
+      return seat;
+    });
+    const threads: Bone[] = [];
+    for (const { up, at, way } of set.joints) {
+      const bone = new Bone();
+      const over = typeof up === 'string';
+      bone.position.copy(at).sub(over ? joint(up) : set.joints[up].at);
+      (over ? this.bones[up] : threads[up]).add(bone);
+      threads.push(bone);
+      this.strands.push({
+        bone,
+        axis: way.clone().normalize(),
+        long: way.length(),
+        k: 1.1,
+        g: 0.5,
+        d: 0.36,
+        most: over ? 0.8 : 0.93,
+        r: 0.02,
+        now: new Vector3(),
+        old: new Vector3(),
+      });
+    }
+    const bind = [...set.homes, ...set.joints.map((j) => j.at)];
+    const frame = new Skeleton(
+      [...seats, ...threads],
+      bind.map((p) => new Matrix4().makeTranslation(-p.x, -p.y, -p.z)),
+    );
+    for (const like of [rig.skin.fill, rig.skin.ink]) {
+      const m = new ShaderMaterial({
+        vertexShader: like.vertexShader,
+        fragmentShader: like.fragmentShader,
+        defines: { PLATED: '' },
+        side: like.side,
+        polygonOffset: like.polygonOffset,
+        polygonOffsetFactor: like.polygonOffsetFactor,
+        polygonOffsetUnits: like.polygonOffsetUnits,
+        uniforms: {
+          ...rig.skin.u,
+          uOutline: { value: like === rig.skin.ink ? 0.0028 : 0 },
+          uMap: { value: set.map },
+          uMapSize: { value: set.size },
+        },
+      });
+      this.made.push(m);
+      rig.skin.extra.push(m);
+      const mesh = new SkinnedMesh(set.geometry, m);
+      mesh.bind(frame, new Matrix4());
+      mesh.frustumCulled = false;
+      mesh.userData['ink'] = like === rig.skin.ink;
+      this.group.add(mesh);
+    }
   }
   private hang(p: Piece, bones: Bone[], scale: number) {
     for (const s of p.info.springs)
@@ -614,6 +743,7 @@ export class Puppet {
       this.set(n + 'LowerLeg', n + 'UpperLeg', leg.multiply(b['shin' + s].quaternion));
       this.set(n + 'Foot', n + 'LowerLeg', leg.multiply(b['foot' + s].quaternion));
     }
+    for (const [seat, bone, k] of this.loose) seat.quaternion.copy(NONE).slerp(bone.quaternion, k);
     this.sway(Math.min(dt, 0.034));
   }
   /** Hair and cloth: each tip wants to go on where it was going. */
@@ -656,6 +786,16 @@ export class Puppet {
           next.sub(c.at).setLength(r).add(c.at);
           next.sub(at).setLength(long).add(at);
         }
+        if (s.most) {
+          const to = next.sub(at).normalize();
+          const c = to.dot(way);
+          // Back to the edge of the cone where it can be.
+          if (c < s.most) {
+            to.addScaledVector(way, -c).normalize();
+            to.multiplyScalar(Math.sqrt(1 - s.most ** 2)).addScaledVector(way, s.most);
+          }
+          next.setLength(long).add(at);
+        }
         s.old.copy(s.now);
         s.now.copy(next);
       }
@@ -667,7 +807,7 @@ export class Puppet {
   }
   /** Another one like this, for bones that are a copy of its own. */
   twin(rig: Rig): Puppet {
-    const p = new Puppet(rig, this.look, this.both);
+    const p = new Puppet(rig, this.look, this.both, this.equip);
     // It stands in the same air and light, but shines and fades on its own.
     p.made.forEach((m, i) => {
       const from = this.made[i].uniforms;

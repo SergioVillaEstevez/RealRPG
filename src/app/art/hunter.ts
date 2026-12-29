@@ -1390,7 +1390,7 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
 /** The one that is not drawn here: only the weapon is, and the bones that move it. */
 function buildPuppet(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>): Actor {
   arm(rig, hero, equip);
-  const puppet = new Puppet(rig, hero.look, !!equip.arma && hero.cls === 'guerrero');
+  const puppet = new Puppet(rig, hero.look, !!equip.arma && hero.cls === 'guerrero', equip);
   const a = finish(rig, hero, equip, false);
   a.puppet = puppet;
   return a;

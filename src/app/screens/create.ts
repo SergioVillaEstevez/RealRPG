@@ -171,7 +171,7 @@ import { wide } from '../ui/wide';
           <p>
             {{
               look().kit
-                ? 'Estilo en pruebas: lleva tus armas, pero aún no las armaduras.'
+                ? 'Estilo en pruebas. Aquí vas sin armadura; en el juego la llevas puesta.'
                 : flat()
                   ? 'Así te verán los demás cazadores.'
                   : 'Gira al personaje con el dedo.'
@@ -614,6 +614,8 @@ export class Create {
     setTimeout(() => this.view()?.show(), 60);
   }
   protected readonly gear = computed(() => {
+    // Nothing over the clothes that are being chosen.
+    if (this.look().kit) return { arma: this.edit ? undefined : starterGear(this.cls()).arma };
     const worn = this.edit ? this.game.save()?.equip : undefined;
     // Whatever could cover the face while it is being edited.
     return worn

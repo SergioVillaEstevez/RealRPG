@@ -369,6 +369,7 @@ attribute vec2 puv;
 uniform float uTime, uOutline, uWind;
 varying vec3 vN, vW, vC, vP, vS;
 varying vec2 vFx, vM;
+#include <skinning_pars_vertex>
 void main() {
   vP = position;
   vS = strand;
@@ -377,14 +378,19 @@ void main() {
   vec3 p = position;
   p.z -= s * (.5 + .5 * sin(uTime * 2.1 + p.y * 5. + p.x * 3.)) * (.10 + uWind * .5);
   p.x += s * sin(uTime * 1.6 + p.y * 6.) * .05;
-  vec4 w = modelMatrix * vec4(p, 1.);
+  mat4 at = modelMatrix;
+  #ifdef USE_SKINNING
+    at *= bindMatrixInverse * (skinWeight.x * getBoneMatrix(skinIndex.x) + skinWeight.y * getBoneMatrix(skinIndex.y)
+      + skinWeight.z * getBoneMatrix(skinIndex.z) + skinWeight.w * getBoneMatrix(skinIndex.w)) * bindMatrix;
+  #endif
+  vec4 w = at * vec4(p, 1.);
   if (uOutline > 0.) {
     // Line of constant weight on screen; pieces without a line are thrown away.
     if (dot(onorm, onorm) < 1e-9) { gl_Position = vec4(0., 0., 2., 1.); return; }
-    w.xyz += mat3(modelMatrix) * onorm * uOutline * clamp(length(cameraPosition - w.xyz) * .27, .3, 2.2);
+    w.xyz += mat3(at) * onorm * uOutline * clamp(length(cameraPosition - w.xyz) * .27, .3, 2.2);
   }
   vW = w.xyz;
-  vN = normalize(mat3(modelMatrix) * normal);
+  vN = normalize(mat3(at) * normal);
   vC = tint;
   vFx = fx.xy;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -487,6 +493,10 @@ void main() {
     vec4 t = texture2D(nMap, q * 2.6);
     base *= mix(.86 + .28 * t.g, .9 + .2 * t.r + .12 * t.b, metal);
   }
+  #ifdef PLATED
+  // Metal is greyer than cloth.
+  base = mix(vec3(dot(base, vec3(.3, .55, .15))), base, mix(mix(1., .68, metal), 1., vFx.x));
+  #endif
   vec3 c = base * mix(dark, vec3(1.), lit);
   // Coloured seam where light turns into shadow.
   float edge = smoothstep(.09, .0, abs(d + .02));
@@ -523,9 +533,24 @@ void main() {
     vec3 r = reflect(-v, n);
     float s1 = smoothstep(.80, .83, dot(r, key));
     float s2 = smoothstep(.1, .14, r.y) * (1. - smoothstep(.24, .28, r.y));
+    #ifdef PLATED
+    c += metal * (s1 * (base * 1.7 + vec3(.03, .03, .045)) + s2 * lit * base * .3);
+    #else
     c += metal * (s1 * (base * .95 + .09) + s2 * lit * (base * .28 + .03));
+    #endif
     c += metal * (1. - lit) * smoothstep(.2, .9, -r.y) * uRimA * .10;
   }
+  #ifdef PLATED
+  if (metal > .5) {
+    // Drawn steel: bright right over the horizon that it reflects, dark under it, lit from below.
+    vec3 r = reflect(-v, n);
+    float sky = r.y + r.x * .22;
+    float band = smoothstep(.02, .07, sky) * (1. - smoothstep(.08, .6, sky));
+    c += band * (base * 1.3 + vec3(.024, .025, .036)) * (.45 + .55 * lit);
+    c *= mix(.5, 1., smoothstep(-.42, .0, sky));
+    c += smoothstep(-.25, -.8, sky) * uRimA * .03;
+  }
+  #endif
   if (inside && painted) c *= .62;
   // Rim: a crisp strip of light on the sides, wider away from the key.
   float f = 1. - nv;
@@ -533,6 +558,10 @@ void main() {
   float side = n.x;
   vec3 rc = mix(uRimA, uRimB, smoothstep(-.3, .3, side));
   vec3 glint = hair ? base * .7 + rc * .16 : skin ? rc * .1 + base * .2 : rc * .5 + base * .35 + .04;
+  #ifdef PLATED
+  // Cloth in the air would shine all over.
+  if (painted) glint *= .22;
+  #endif
   c += rim * smoothstep(.1, .45, abs(side)) * glint * (hair ? .55 * smoothstep(-.2, .2, n.y) : .8);
   c *= mix(vec3(1.), vec3(.56, .6, .76), under);
   vec3 glare = lamps(vW, n);
