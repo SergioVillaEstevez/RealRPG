@@ -6,7 +6,13 @@ export const RUN = 6.4;
 export const SPRINT = 9.4;
 const GLIDE = 8.2;
 /** Metres per second and seconds of each way of getting out of the way. */
-export const DASHES = { rueda: [10.5, 0.46], sombra: [20, 0.24], clon: [22, 0.17] } as const;
+export const DASHES = {
+  rueda: [9, 0.6],
+  sombra: [20, 0.24],
+  clon: [22, 0.17],
+  /** A hop back, for who does not say where. */
+  atras: [8, 0.36],
+} as const;
 export type Dash = keyof typeof DASHES;
 const GRAVITY = 21;
 export const JUMP = 7.6;
@@ -22,8 +28,10 @@ export interface Wish {
   sprint: boolean;
   /** How much faster the mount is; zero on foot. */
   mount: number;
-  /** Times the speed on foot, in the shape of something else. */
+  /** Times the speed on foot: in the shape of something else, or watching a foe. */
   pace?: number;
+  /** Nobody is after us: running does not tire. */
+  calm?: boolean;
 }
 export type Feat = 'salta' | 'aterriza' | 'golpe' | Dash | 'planea' | 'frena' | 'para' | 'gira';
 
@@ -85,9 +93,10 @@ export class Body {
     this.aloft = up > 0.1;
     this.gliding = false;
   }
-  private pay(n: number) {
+  /** Takes breath. Whatever is left is enough for one more effort. */
+  pay(n: number) {
     this.stamina = Math.max(0, this.stamina - n);
-    this.rest = 0.7;
+    this.rest = 0.55;
     if (!this.stamina) this.spent = true;
   }
   /** Jumps from the ground; in the air, opens or folds the wings, if there is a sky. */
@@ -112,24 +121,32 @@ export class Body {
   }
   /** An effort without leaving the spot. False when there is no breath left for it. */
   brace(n = COST.roll): boolean {
-    if (this.aloft || this.roll > 0 || this.spent || this.wish.mount) return false;
+    if (this.aloft || this.roll > 0 || this.stamina <= 0 || this.wish.mount) return false;
     this.pay(n);
     return true;
   }
   /** Rolls where it is going, or where it faces. */
   dive(face: number, dash: Dash = 'rueda'): boolean {
-    if (this.aloft || this.roll > 0 || this.spent || this.wish.mount) return false;
+    if (this.aloft || this.roll > 0 || this.stamina <= 0 || this.wish.mount) return false;
     const { x, z } = this.wish;
-    const l = Math.hypot(x, z);
+    const l = dash === 'atras' ? 0 : Math.hypot(x, z);
     const [dx, dz] = l > 0.15 ? [x / l, z / l] : [Math.sin(face), Math.cos(face)];
     const [speed, time] = DASHES[(this.dash = dash)];
     [this.vx, this.vz] = [dx * speed, dz * speed];
     this.roll = time;
-    this.rolled = 0;
+    // A hop is safe for less time than a roll.
+    this.rolled = dash === 'atras' ? 0.2 : 0;
     this.thrust = null;
     this.pay(COST.roll);
     this.feats.push(dash);
     return true;
+  }
+  /** From the air, straight down with the blade ahead. Returns the seconds it will take. */
+  plunge(): number {
+    this.gliding = false;
+    this.vy = Math.min(this.vy, -13);
+    [this.vx, this.vz] = [this.vx * 0.6, this.vz * 0.6];
+    return this.high / 14;
   }
   /** A push that dies out by itself: stepping into a blow, or being thrown back by one. */
   shove(vx: number, vz: number) {
@@ -154,7 +171,7 @@ export class Body {
     const l = Math.min(1, Math.hypot(wish.x, wish.z));
     const go = l > 0.15;
     this.sprinting = go && wish.sprint && !this.spent && !this.aloft && this.roll <= 0;
-    if (this.sprinting) this.pay(COST.sprint * dt * (wish.mount ? 0.6 : 1));
+    if (this.sprinting && !wish.calm) this.pay(COST.sprint * dt * (wish.mount ? 0.6 : 1));
     // The stick halfway is a walk; the rest of its way, a run.
     let top = this.sprinting ? SPRINT : l < 0.62 ? WALK * (0.55 + l * 0.73) : RUN;
     if (wish.mount) top = (this.sprinting ? 1.3 : l < 0.62 ? 0.5 : 1) * RUN * wish.mount;
@@ -169,14 +186,15 @@ export class Body {
       this.roll -= dt;
       const [speed, time] = DASHES[this.dash];
       const k = Math.max(0, this.roll) / time;
-      const v = go ? Math.max(top, speed * (0.45 + k * 0.6)) : speed * k;
+      const v =
+        go && this.dash !== 'atras' ? Math.max(top * 0.7, speed * (0.42 + k * 0.6)) : speed * k;
       const n = v / (was || 1);
       [this.vx, this.vz] = [this.vx * n, this.vz * n];
     } else {
       const d = Math.hypot(wish.x, wish.z) || 1;
       const [tx, tz] = go ? [(wish.x / d) * top, (wish.z / d) * top] : [0, 0];
       // On its feet it answers at once; in the air, it hardly turns.
-      const grip = this.gliding ? 1.8 : this.aloft ? 2.2 : go ? 9 : 11;
+      const grip = this.gliding ? 1.8 : this.aloft ? 2.2 : go ? 7.5 : 9.5;
       const k = 1 - Math.exp(-dt * grip);
       if (!this.gliding || go) {
         this.vx += (tx - this.vx) * k;
@@ -248,7 +266,7 @@ export class Body {
     } else this.y = floor;
 
     this.rest -= dt;
-    if (this.rest <= 0 && !this.aloft) this.stamina = Math.min(100, this.stamina + 28 * dt);
+    if (this.rest <= 0 && !this.aloft) this.stamina = Math.min(100, this.stamina + 40 * dt);
     if (this.stamina > 25) this.spent = false;
   }
   private drive(dt: number, t: NonNullable<Body['thrust']>) {

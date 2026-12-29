@@ -48,6 +48,8 @@ describe('controls', () => {
   it('gives each thing its own key and button', () => {
     const all = Object.values(CUES);
     expect(new Set(all.map((c) => c.key)).size).toBe(all.length);
-    expect(new Set(all.map((c) => c.pad)).size).toBe(all.length);
+    // The one that fixes a foe turns the view when there is none.
+    expect(CUES.camera.pad).toBe(CUES.lock.pad);
+    expect(new Set(all.map((c) => c.pad)).size).toBe(all.length - 1);
   });
 });

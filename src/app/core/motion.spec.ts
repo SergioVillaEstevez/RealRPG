@@ -51,6 +51,18 @@ describe('Movimiento', () => {
     expect(b.spent).toBe(false);
   });
 
+  it('el paso atrás es corto, y sin rivales correr no cansa', () => {
+    const b = new Body(open);
+    expect(b.dive(Math.PI, 'atras')).toBe(true);
+    run(b, 0.8);
+    const far = open.z - b.at.z;
+    expect(far).toBeGreaterThan(0.8);
+    expect(far).toBeLessThan(2.6);
+    const c = new Body(open);
+    run(c, 1, { x: 1, sprint: true, calm: true });
+    expect(c.stamina).toBe(100);
+  });
+
   it('salta algo más de un metro y vuelve al suelo', () => {
     const b = new Body(open);
     expect(b.jump()).toBe(true);

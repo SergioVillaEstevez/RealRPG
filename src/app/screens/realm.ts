@@ -2266,6 +2266,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.wrong.set(this.spotted.no ?? '');
     this.estate.aim(this.spotted, this.ready() ? '#6dffb0' : '#ff5470');
   }
+  protected override swings() {
+    return !this.building();
+  }
   override strike() {
     if (this.building()) this.put();
     else super.strike();

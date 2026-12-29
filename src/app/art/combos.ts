@@ -1240,6 +1240,17 @@ const COMBOS: Record<ClassId, Clip[]> = {
   arquero: BOW,
   sanador: HOLY,
 };
+/** The great blow of each weapon, held back until it is let go: the feet stay on the ground. */
+export const charged = (cls: ClassId): Clip => {
+  const all = COMBOS[cls];
+  const from = all[all.length - 1].keys[0][1];
+  const legs = Object.fromEntries(
+    Object.entries(BACK).filter(([b]) => /^(thigh|shin|foot)/.test(b)),
+  );
+  const low: Pose = { ...from, ...legs, at: [0, -0.14, -0.06] };
+  delete low['body'];
+  return { keys: [[1.6, low, 15]], hold: 1.2 };
+};
 /** What each one adds to what everybody knows how to do. */
 export const clipsOf = (cls: ClassId): Clips => ({
   ...EVADES,

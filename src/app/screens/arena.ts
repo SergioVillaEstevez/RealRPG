@@ -35,7 +35,7 @@ import { randomSeed } from '../core/rng';
 import { rewards } from '../core/rules';
 import { kitOf } from '../core/skills';
 import { REACH, Rival, Skirmish } from '../core/skirmish';
-import { EVASIONS, ROLES, STYLES } from '../core/styles';
+import { EVASIONS, ROLES, STYLES, TEMPO } from '../core/styles';
 import { bindChance, prey, TRIES } from '../core/specs';
 import { Brawl } from './brawl';
 
@@ -269,6 +269,7 @@ export abstract class Arena implements Playable {
     this.stage.scene.add(this.hero.root);
     this.unedge?.();
     this.hero.rooted = true;
+    this.hero.tempo = TEMPO[hero.cls];
     this.hero.floor = (x, z) => this.ground.height(x, z);
     this.unedge = edgeTrail(this.stage, this.hero, hero.cls, blowColor(this.kit().element));
   }
@@ -340,7 +341,7 @@ export abstract class Arena implements Playable {
   protected clash(dt: number, busy: boolean) {
     const brawl = this.brawl()!;
     const { body } = this;
-    // With the feet still, holding the button keeps the shield up.
+    // Holding the button keeps the shield up, and one walks behind it.
     brawl.covering =
       !busy &&
       (this.dash || this.keys.has('shift')) &&
@@ -348,7 +349,9 @@ export abstract class Arena implements Playable {
       !this.mounted() &&
       !body.aloft &&
       !body.spent &&
-      body.speed < 1.2;
+      body.roll <= 0 &&
+      brawl.loose &&
+      (brawl.on || body.speed < 1.2);
     if (!busy) this.hammer();
     if (!busy) brawl.update(dt, this.face);
     this.leash(busy);
@@ -397,17 +400,23 @@ export abstract class Arena implements Playable {
     const way = Math.atan2(wx, wz);
     brawl.wish = { l, way };
     // In the middle of a swing the feet are for the blow.
-    const free = brawl.swing > 0 ? 0 : 1;
+    const free = brawl.loose ? 1 : 0;
     const keys = this.keys.size > 0;
     b.step(dt, {
       x: wx * free,
       z: wz * free,
-      sprint: this.dash || on('shift') > 0 || (!keys && l > 1.3),
+      sprint: !brawl.covering && !brawl.sip && (this.dash || on('shift') > 0 || (!keys && l > 1.3)),
       mount,
-      pace: this.shape() ? FORMS[this.shape()!.monster].pace : 1,
+      pace: this.shape() ? FORMS[this.shape()!.monster].pace : b.sprinting ? 1 : brawl.pace,
+      calm: !this.fight.active,
     });
     const before = this.face;
-    const eye = this.caught ? null : brawl.gaze(l < 0.15 && b.roll <= 0);
+    // The eyes stay on the one fixed, whichever way the feet go, unless one runs or rolls.
+    const hop = b.roll > 0 && b.dash === 'atras';
+    const circling = brawl.watching && !b.sprinting && !b.aloft && !mount;
+    const watch = (l < 0.15 || circling) && (b.roll <= 0 || hop);
+    const eye = this.caught ? null : hop && !brawl.watching ? this.face : brawl.gaze(watch);
+    this.circling = circling && eye !== null && b.roll <= 0;
     if (eye !== null) this.face = this.veerTo(eye, dt, 24, 20);
     else if (b.gliding || b.aloft || b.roll > 0 || mount) {
       if (b.speed > 0.4 && l > 0.05 && !this.caught)
@@ -418,6 +427,9 @@ export abstract class Arena implements Playable {
     if (!this.caught) this.bear(dt, l);
     return { x: x / n, l };
   }
+  /** Walking around a foe, and whether that is backwards. */
+  private circling = false;
+  private back = false;
   /** How fast it is turning. */
   private veer = 0;
   /** Turns as a body does: it takes an instant to start, and never goes past. */
@@ -437,7 +449,7 @@ export abstract class Arena implements Playable {
     const brawl = this.brawl()!;
     const { cls } = this.game.save()!.hero;
     // On the move the weapon goes low; the guard is for standing in front of someone.
-    const still = l < 0.15 || brawl.swing > 0;
+    const still = l < 0.15 || brawl.swing > 0 || this.circling;
     const calm = !brawl.on && this.packs && brawl.rested > 5.5;
     const how: Poise = brawl.on && still ? 'guardia' : calm ? 'libre' : 'calma';
     if (how !== 'libre') {
@@ -477,7 +489,7 @@ export abstract class Arena implements Playable {
   private stride(dt: number, before: number) {
     const b = this.body;
     // Against a wall the legs stop too.
-    const blow = this.brawl()!.swing > 0 && !this.shape();
+    const blow = !this.brawl()!.loose && !this.shape();
     const v = blow ? 0 : b.speed * (b.free < 0.3 && b.roll <= 0 ? 0.12 : 1);
     const h = this.hero;
     const k = Math.min(1, dt * 10);
@@ -509,7 +521,13 @@ export abstract class Arena implements Playable {
     h.surge += (push - h.surge) * Math.min(1, dt * 9);
     const old = h.gait.phase;
     // One turn is two steps; their length grows with speed, so that feet do not skate.
-    h.gait.phase += (v * dt * Math.PI * 2) / strideOf(h.gait.run);
+    // Going back, the same steps the other way round.
+    const way = this.circling && b.speed > 0.4 ? Math.atan2(b.vx, b.vz) - this.face : 0;
+    const off = Math.atan2(Math.sin(way), Math.cos(way));
+    this.back = Math.abs(off) > (this.back ? 1.6 : 1.95);
+    const drift = this.back ? off - Math.sign(off) * Math.PI : off;
+    h.gait.drift = (h.gait.drift ?? 0) + (drift - (h.gait.drift ?? 0)) * Math.min(1, dt * 11);
+    h.gait.phase += ((this.back ? -1 : 1) * (v * dt * Math.PI * 2)) / strideOf(h.gait.run);
     const spin = Math.atan2(Math.sin(this.face - before), Math.cos(this.face - before)) / dt;
     const lean = Math.max(-0.3, Math.min(0.3, -spin * v * 0.014));
     h.lean += (lean - h.lean) * Math.min(1, dt * 7);
@@ -545,6 +563,9 @@ export abstract class Arena implements Playable {
         if (own) this.hero.play('roll');
         else this.stage.burst(at, GHOST, 18, 1.2);
         ring(5, 0.45);
+      } else if (f === 'atras') {
+        if (own) this.hero.play('backstep');
+        ring(3, 0.35);
       } else if (f === 'sombra' || f === 'clon') {
         // The fight draws them.
         ring(3, 0.35);
@@ -561,7 +582,7 @@ export abstract class Arena implements Playable {
         this.stage.burst(at, this.game.save()!.hero.look.aura, 18, 0.9);
       } else {
         const hard = f === 'golpe';
-        if (own && (hard || b.speed < RUN * 0.6)) this.hero.play('land');
+        if (own && this.brawl()!.loose && (hard || b.speed < RUN * 0.6)) this.hero.play('land');
         ring(hard ? 9 : 4, hard ? 0.75 : 0.35);
         if (hard) {
           this.stage.shake = Math.max(this.stage.shake, 0.4);
@@ -772,8 +793,18 @@ export abstract class Arena implements Playable {
   /** Held down, the blows follow one another. */
   protected hold(e: PointerEvent) {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    this.strike();
-    this.brawl()!.holding = !this.busy();
+    this.lay();
+  }
+  /** The button of attacking goes down. */
+  private lay(great = false) {
+    if (this.busy()) return;
+    if (!this.swings()) return this.strike();
+    this.dismount();
+    this.brawl()!.press(great);
+  }
+  /** Whether the button of attacking attacks: the hands may be busy with something else. */
+  protected swings() {
+    return true;
   }
   protected unhold() {
     this.brawl()!.holding = false;
@@ -794,12 +825,26 @@ export abstract class Arena implements Playable {
     this.satchel.set(false);
     this.renew();
   }
-  protected drink() {
+  protected drink(): void {
     if ((this.busy() && !this.satchel()) || this.fight.potionCd > 0) return;
+    const brawl = this.brawl()!;
+    // With someone after us it takes a moment, and a blow spoils it.
+    if (this.fight.active && !this.satchel() && !this.shape() && !this.mounted()) {
+      if (!brawl.loose || brawl.sip || this.body.roll > 0 || this.body.aloft) return;
+      if (!this.potions() || this.hp() >= 1) return void this.game.sip();
+      brawl.sip = 0.85;
+      this.fight.potionCd = 0.9;
+      this.hero.play('drink');
+      this.later(520, () => brawl.sip > 0 && this.swallow());
+      return;
+    }
+    this.swallow();
+  }
+  private swallow() {
     this.vitals();
     this.game.sip();
     this.vitals();
-    this.fight.potionCd = this.fight.active ? 6 : 0;
+    this.fight.potionCd = this.fight.active ? 2.5 : 0;
     this.stage.burst(this.spot3(this.at, 1), '#4fe08f', 22, 1);
   }
   jump() {
@@ -916,17 +961,26 @@ export abstract class Arena implements Playable {
     this.keys.clear();
     this.loose();
   };
+  /** Whether the right stick has been back to the middle. */
+  private flicked = true;
   pad(p: PadState, dt: number) {
     this.lean = p.move;
+    // With someone fixed, a flick of the stick passes to the next one.
+    const flick = Math.abs(p.view.x);
+    if (flick > 0.75 && this.flicked) this.brawl()!.turnTo(Math.sign(p.view.x));
+    this.flicked = flick < (this.flicked ? 0.75 : 0.3);
     if (p.view.x || p.view.y) this.turnView?.(-p.view.x * dt * 3, p.view.y * dt * 1.7);
-    if (p.hit('x')) {
-      this.strike();
-      this.brawl()!.holding = true;
-    } else if (p.freed('x')) this.unhold();
+    if (p.hit(CUES.hit.pad)) this.lay();
+    else if (p.hit(CUES.heavy.pad)) this.lay(true);
+    else if (p.freed(CUES.hit.pad) || p.freed(CUES.heavy.pad)) this.unhold();
     if (p.hit('b')) this.dodge(true);
     else if (p.freed('b')) this.dodge(false);
     for (const c of Object.keys(CUES) as Cue[])
-      if (c !== 'hit' && c !== 'dodge' && p.hit(CUES[c].pad)) this.perform(c);
+      if (!['hit', 'heavy', 'dodge', 'lock', 'camera'].includes(c) && p.hit(CUES[c].pad))
+        this.perform(c);
+    // With nobody to fix, the same button turns the view to one's own.
+    if (p.hit(CUES.lock.pad))
+      this.perform(this.fight.lock || this.brawl()!.close().length ? 'lock' : 'camera');
   }
   protected perform(c: Cue) {
     if (this.busy()) return;
@@ -968,16 +1022,15 @@ export abstract class Arena implements Playable {
     if (e.type === 'contextmenu') return e.preventDefault();
     if (this.controls.device() !== 'keys') return;
     if (e.type === 'mouseup') {
-      if (e.button === 0) this.unhold();
+      if (e.button !== 1) this.unhold();
     } else if (e.type === 'mousemove') {
       if (this.held && !this.busy()) this.turnView?.(-e.movementX * 0.003, e.movementY * 0.0022);
     } else if (this.busy()) return;
     else if (this.turnView && !this.held) this.grab();
-    else if (e.button === 2) this.brawl()!.toggle();
-    else if (e.button === 0) {
-      this.strike();
-      this.brawl()!.holding = true;
-    }
+    else if (e.button === 1) {
+      e.preventDefault();
+      this.brawl()!.toggle();
+    } else this.lay(e.button === 2);
   };
   private readonly key = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();

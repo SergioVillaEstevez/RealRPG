@@ -56,21 +56,22 @@ const SONY: Record<PadKey, string> = {
 };
 /** Everything one can do, with its key and its button. */
 export const CUES = {
-  hit: { key: 'Clic', pad: 'x', text: 'Atacar' },
+  hit: { key: 'Clic', pad: 'rb', text: 'Atacar; mantenido, golpe cargado' },
+  heavy: { key: 'Clic der.', pad: 'rt', text: 'Golpe fuerte; mantenido, se carga' },
   dodge: { key: 'Mayús', pad: 'b', text: 'Esquivar; mantenido, correr' },
   jump: { key: 'Espacio', pad: 'a', text: 'Saltar y planear' },
   use: { key: 'E', pad: 'y', text: 'Hablar, abrir, recoger' },
-  lock: { key: 'Q', pad: 'lt', text: 'Fijar al enemigo' },
-  one: { key: '1', pad: 'rb', text: 'Primera habilidad' },
-  two: { key: '2', pad: 'rt', text: 'Segunda habilidad' },
-  ult: { key: '3', pad: 'lb', text: 'Definitiva' },
+  lock: { key: 'Q', pad: 'r3', text: 'Fijar al enemigo' },
+  one: { key: '1', pad: 'lb', text: 'Primera habilidad' },
+  two: { key: '2', pad: 'lt', text: 'Segunda habilidad' },
+  ult: { key: '3', pad: 'l3', text: 'Definitiva' },
   arms: { key: 'R', pad: 'down', text: 'Cambiar de arma' },
   form: { key: 'F', pad: 'left', text: 'Transformarse' },
-  potion: { key: 'H', pad: 'up', text: 'Beber poción' },
+  potion: { key: 'H', pad: 'x', text: 'Beber poción' },
   mount: { key: 'G', pad: 'right', text: 'Montura' },
   map: { key: 'M', pad: 'select', text: 'Mapa del mundo' },
   menu: { key: 'Tab', pad: 'start', text: 'Menú' },
-  bag: { key: 'I', pad: 'l3', text: 'Mochila y construir' },
+  bag: { key: 'I', pad: 'up', text: 'Mochila y construir' },
   camera: { key: 'C', pad: 'r3', text: 'Ver a tu personaje' },
 } satisfies Record<string, { key: string; pad: PadKey; text: string }>;
 export type Cue = keyof typeof CUES;

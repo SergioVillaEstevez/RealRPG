@@ -381,6 +381,43 @@ describe('Combate en el mundo', () => {
     expect(log.some((e) => e.t === 'dazed')).toBe(true);
     expect(f.evade()).toBe(false);
   });
+  it('enough blows break the footing, and the next one is a great one', () => {
+    const { f, foes } = begin('guerrero', 10);
+    const [foe] = foes;
+    foe.foe = { ...foe.foe, hp: 1e6 };
+    foe.hp = 1e6;
+    f.wake('g');
+    const log: Event[] = [];
+    const on = () => {
+      Object.assign(foe, { x: field.x, z: field.z + 1.5 });
+      f.hp = f.me.hp;
+      log.push(...f.tick(1 / 60, still));
+    };
+    for (let t = 0; t < 20 && !foe.open; t += 1 / 60) {
+      f.attack();
+      on();
+    }
+    expect(foe.open).toBe(true);
+    expect(foe.stun).toBeGreaterThan(1.5);
+    for (let t = 0; t < 3 && foe.open; t += 1 / 60) {
+      f.attack();
+      on();
+    }
+    expect(log.filter((e) => e.t === 'riposte').length).toBe(1);
+  });
+  it('a blow held back hits harder, and one that is taken back does nothing', () => {
+    const hurt = (how?: { charge: number }) => {
+      const { f, foe } = threatened('guerrero');
+      Object.assign(foe, { x: field.x, z: field.z + 1.5 });
+      f.attack(how);
+      if (!how) expect(f.recall()).toBe(true);
+      for (let t = 0; t < 2 && foe.hp === 1e6; t += 1 / 60)
+        f.tick(1 / 60, { ...still, rolled: 0.3 });
+      return 1e6 - foe.hp;
+    };
+    expect(hurt()).toBe(0);
+    expect(hurt({ charge: 1 })).toBeGreaterThan(hurt({ charge: 0 }) * 1.3);
+  });
   it('changing weapon changes the way of fighting and nothing else', () => {
     const { f } = begin('guerrero', 10);
     f.hp *= 0.5;

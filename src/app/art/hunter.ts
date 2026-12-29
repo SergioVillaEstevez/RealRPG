@@ -434,6 +434,15 @@ const BACK: Record<ClassId, Record<string, [V3, V3]>> = {
     ],
   },
 };
+/** At a run blades trail behind, low, and staffs lie along the way. */
+const CARRY: Record<ClassId, { R?: number; L?: number }> = {
+  guerrero: { R: 4.25 },
+  asesino: { R: 4.1, L: 4.1 },
+  tanque: { R: 4.15 },
+  mago: { R: 1.3 },
+  arquero: {},
+  sanador: { R: 1.3 },
+};
 /** At ease with the weapon in the hand, on guard, or with it on the back. */
 export type Poise = 'calma' | 'guardia' | 'libre';
 export function poise(a: Actor, cls: ClassId, how: Poise) {
@@ -1111,11 +1120,11 @@ const ball: Pose = {
 };
 const roll: Clip = {
   keys: [
-    [0.1, { ...ball, body: [1.3, 0, 0], at: [0, -0.42, 0.05] }, 24],
-    [0.13, { ...ball, body: [3.6, 0, 0], at: [0, -0.5, 0.1] }, 24],
-    [0.13, { ...ball, body: [6.28, 0, 0], at: [0, -0.46, 0] }, 24],
+    [0.12, { ...ball, body: [1.3, 0, 0], at: [0, -0.42, 0.05] }, 22],
+    [0.15, { ...ball, body: [3.6, 0, 0], at: [0, -0.5, 0.1] }, 22],
+    [0.15, { ...ball, body: [6.28, 0, 0], at: [0, -0.46, 0] }, 24],
     [
-      0.12,
+      0.2,
       {
         body: [6.28, 0, 0],
         torso: [0.5, 0, 0],
@@ -1127,6 +1136,114 @@ const roll: Clip = {
       },
       18,
     ],
+  ],
+};
+/** A hop backwards without looking away. */
+const backstep: Clip = {
+  keys: [
+    [
+      0.2,
+      {
+        torso: [0.3, -0.3, 0],
+        head: [-0.24, 0.28, 0],
+        armR: [-0.35, 0, -0.55],
+        foreR: [-0.8, 0, 0],
+        handR: [2.2, 0, 0.1],
+        armL: [-0.7, 0, 0.6],
+        foreL: [-0.8, 0, 0],
+        thighL: [-0.95, 0, 0.1],
+        shinL: [0.7, 0, 0],
+        thighR: [0.05, 0, -0.12],
+        shinR: [1.05, 0, 0],
+        at: [0, 0.1, 0],
+      },
+      26,
+    ],
+    [
+      0.2,
+      {
+        torso: [0.36, -0.3, 0],
+        head: [-0.26, 0.28, 0],
+        armR: [-0.2, 0, -0.5],
+        foreR: [-0.8, 0, 0],
+        handR: [2.2, 0, 0.1],
+        armL: [-0.4, 0, 0.55],
+        foreL: [-0.8, 0, 0],
+        thighL: [-0.9, 0.1, 0.12],
+        shinL: [0.95, 0, 0],
+        thighR: [0.15, -0.2, -0.16],
+        shinR: [0.95, 0, 0],
+        at: [0, -0.2, 0],
+      },
+      18,
+    ],
+  ],
+};
+/** A blow too great to stand: down on a knee, and up again. */
+const knock: Clip = {
+  keys: [
+    [
+      0.14,
+      {
+        torso: [-0.5, 0.35, 0.1],
+        head: [0.4, -0.2, 0.1],
+        armR: [-0.5, 0, -0.9],
+        armL: [-0.9, 0, 0.9],
+        foreL: [-0.5, 0, 0],
+        thighL: [-0.7, 0, 0.12],
+        shinL: [0.4, 0, 0],
+        thighR: [0.1, 0, -0.14],
+        shinR: [0.6, 0, 0],
+        at: [0, -0.06, -0.12],
+      },
+      28,
+    ],
+    [
+      0.34,
+      {
+        torso: [0.72, -0.1, 0],
+        head: [-0.2, 0.1, 0],
+        armR: [0.1, 0, -0.45],
+        foreR: [-0.4, 0, 0],
+        armL: [-0.55, 0, 0.2],
+        foreL: [-0.5, 0, 0],
+        thighL: [-1.45, 0, 0.14],
+        shinL: [1.5, 0, 0],
+        thighR: [-0.1, 0, -0.12],
+        shinR: [1.65, 0, 0],
+        at: [0, -0.5, 0],
+      },
+      20,
+    ],
+    [0.24, { torso: [0.25, -0.1, 0], at: [0, -0.12, 0] }, 14],
+  ],
+};
+/** The flask to the mouth. */
+const drink: Clip = {
+  keys: [
+    [
+      0.22,
+      {
+        torso: [0.08, 0.1, 0],
+        armL: [-0.5, 0, 0.2],
+        foreL: [-1.5, -0.3, 0],
+        at: [0, -0.03, 0],
+      },
+      18,
+    ],
+    [
+      0.42,
+      {
+        torso: [-0.14, 0.12, 0],
+        head: [-0.34, 0, 0],
+        armL: [-1.25, -0.35, 0.25],
+        foreL: [-1.95, -0.3, 0],
+        handL: [-0.3, 0, 0],
+        at: [0, -0.02, 0],
+      },
+      18,
+    ],
+    [0.2, { torso: [0.08, 0, 0], armL: [0, 0, 0.3], at: [0, -0.02, 0] }, 14],
   ],
 };
 const land: Clip = {
@@ -1259,6 +1376,9 @@ export const HUMAN_CLIPS: Clips = {
   skid,
   halt,
   sheathe,
+  backstep,
+  knock,
+  drink,
   leap,
   strike: swing,
   cast,
@@ -1361,6 +1481,10 @@ function stride(a: Actor, t: number, pose: Pose) {
   const yaw = -wave(0.02) * mix(0.1, 0.17, 0.2);
   const shift = side * mix(0.022, 0.012, 0.008);
   const lean = a.surge;
+  // Going where it does not look: the hip turns to the way, the legs a little more, and what is
+  // left is a step across. The chest stays with the foe.
+  const drift = a.gait?.drift ?? 0;
+  const [twist, open, cross] = [drift * 0.5, drift * 0.24, Math.sin(drift * 0.26)];
 
   const thigh = -a.rig.bones['shinL'].position.y;
   const hip = a.rig.rest['bodyPos'][1] - 0.02 + y;
@@ -1410,45 +1534,74 @@ function stride(a: Actor, t: number, pose: Pose) {
     const knee = Math.PI - bend(thigh, ANKLE, d);
     const up = -Math.atan2(z, h) - bend(thigh, d, ANKLE);
     const out = s === 'L' ? 1 : -1;
-    pose['thigh' + s] = [up, -yaw + out * 0.05, -roll - shift + out * mix(0.012, -0.012)];
+    pose['thigh' + s] = [
+      up,
+      -yaw + open + out * 0.05,
+      -roll - shift + out * mix(0.012, -0.012) + (fz * cross) / hip,
+    ];
     pose['shin' + s] = [knee, 0, 0];
     pose['foot' + s] = [tip - up - knee, 0, 0];
   }
-  pose['body'] = [0, yaw, a.lean + roll];
+  pose['body'] = [0, yaw + twist, a.lean + roll];
   pose['at'] = [shift, y, lean * 0.12];
+  // What hangs from springs gets there late: it is asked for that much before.
+  const lag = mix(0.055, 0.087, 0.1);
   // The chest turns against the hip and nods with every step; the head looks ahead.
-  const chest = wave(0.05) * mix(0.09, 0.2, 0.26);
+  const chest = wave(-lag) * mix(0.08, 0.2, 0.24);
   const nod = wave(down * 0.6, 2) * mix(0.014, 0.035, 0.045);
-  const tilt = mix(0.05, 0.28, 0.5) * k + nod + lean;
-  pose['torso'] = [tilt, chest - yaw, -roll * 1.35];
-  pose['head'] = [-tilt * 0.72 - nod * 0.5, -chest * 0.9, roll * 0.3 - a.lean * 0.5];
-  // Arms against the legs: elbow and wrist follow the shoulder, each one a little later.
-  const swing = (late: number) => wave(0.03 + late);
-  const [arm, elbow] = [swing(0), swing(mix(0.09, 0.07))];
-  // A bow or a shield weighs on that arm.
-  const load = a.laden ? 0.5 : 1;
-  pose['armL'] = [
-    arm * load * mix(0.44, 0.88, 1.05) + mix(0.02, 0.14) * k,
-    Math.max(0, -arm) * mix(0.1, 0.35),
-    0.13 + Math.abs(arm) * 0.05,
-  ];
-  pose['foreL'] = [mix(-0.3, -1.4, -1.55) * k + elbow * load * mix(0.2, 0.34, 0.4), 0, 0];
-  if (a.laden) add('handL', -(arm * mix(0.22, 0.44, 0.52) + elbow * mix(0.1, 0.17, 0.2)) * 0.7);
-  if (a.away) {
-    // With the hands empty both arms go the same.
-    pose['armR'] = [
-      -arm * mix(0.44, 0.88, 1.05) + mix(0.02, 0.14) * k,
-      -Math.max(0, arm) * mix(0.1, 0.35),
-      -0.13 - Math.abs(arm) * 0.05,
-    ];
-    pose['foreR'] = [mix(-0.3, -1.4, -1.55) * k - elbow * mix(0.2, 0.34, 0.4), 0, 0];
+  const tilt = mix(0.05, 0.24, 0.42) * k + nod + lean;
+  // Arms go against the legs, and are furthest when the legs are: just before each foot lands.
+  const arm = wave(mix(0, -0.05) - lag);
+  const elbow = wave(mix(0.07, -0.01) - lag);
+  const still = (b: string) => pose[b] ?? a.rig.rest[b];
+  if (a.alert) {
+    // On guard only the legs walk: the weapon stays between the hunter and the foe.
+    const [t, h] = [still('torso'), still('head')];
+    pose['at'][1] -= 0.035;
+    pose['torso'] = [t[0] * 0.7 + nod + lean, t[1] + chest * 0.25 - yaw - twist, -roll * 1.2];
+    pose['head'] = [h[0] * 0.7 - nod * 0.5, h[1] - chest * 0.25, roll * 0.3];
+    for (const [b, n] of [
+      ['armL', arm],
+      ['armR', -arm],
+    ] as const)
+      add(b, n * 0.07 + nod * 0.6);
     return;
   }
-  const [reach, fold] = [arm * mix(0.26, 0.56, 0.44), elbow * mix(0.12, 0.26, 0.2)];
-  add('armR', -reach + mix(0, 0.2, 0.6) * k, 0, -mix(0, 0.1, 0.18) * k);
-  add('foreR', mix(-0.05, -0.42, -0.28) * k - fold);
-  // The wrist gives, so that the weapon hardly nods.
-  add('handR', (reach + fold) * 0.62);
+  pose['torso'] = [tilt, chest - yaw - twist, -roll * 1.35];
+  pose['head'] = [-tilt * 0.72 - nod * 0.5, -chest * 0.9, roll * 0.3 - a.lean * 0.5];
+  for (const [s, out, swing, bend] of [
+    ['L', 1, arm, elbow],
+    ['R', -1, -arm, -elbow],
+  ] as const) {
+    const [up, low, hand] = ['arm' + s, 'fore' + s, 'hand' + s];
+    const full = !a.away && (s === 'R' || a.laden || a.carry?.L !== undefined);
+    if (!full) {
+      // Elbow at a right angle: the hand goes from the hip to the chin, and a little inwards.
+      pose[up] = [
+        swing * mix(0.36, 0.74, 0.92) + mix(0.02, 0.24, 0.26) * k,
+        out * Math.min(0, swing) * mix(0.05, 0.42),
+        out * (0.13 + mix(0, 0.09) * k),
+      ];
+      pose[low] = [
+        mix(-0.26, -1.62, -1.72) * k + bend * mix(0.14, 0.3, 0.36),
+        out * -mix(0.05, 0.16) * k,
+        0,
+      ];
+      pose[hand] = [bend * 0.12, 0, 0];
+      continue;
+    }
+    // What is held keeps its own way, whatever the arm does: the wrist makes up for it.
+    const [u, f, w] = [still(up), still(low), still(hand)];
+    const own = u[0] + f[0] + w[0];
+    const goal = a.carry?.[s] ?? own;
+    const shield = s === 'L' && a.laden;
+    const [ua, fa] = shield ? [u[0], f[0]] : [mix(u[0], 0.42, 0.62), mix(f[0], -0.52, -0.42)];
+    const x = ua + swing * mix(0.2, shield ? 0.2 : 0.34, shield ? 0.24 : 0.3);
+    const e = fa + bend * mix(0.08, 0.16);
+    pose[up] = [x, u[1], shield ? u[2] : mix(u[2], out * 0.3, out * 0.36)];
+    pose[low] = [e, f[1] * (1 - r * 0.6), f[2]];
+    pose[hand] = [own + (goal - own) * r - (x + e + tilt) + swing * 0.1, w[1] * (1 - r), w[2]];
+  }
 }
 
 /** Standing: breathes from the belly to the shoulders and passes its weight from leg to leg. */
@@ -1683,5 +1836,6 @@ function finish(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>, bare =
     humanMotion,
   );
   a.laden = !!equip.arma && (hero.cls === 'arquero' || hero.cls === 'tanque');
+  a.carry = CARRY[hero.cls];
   return a;
 }

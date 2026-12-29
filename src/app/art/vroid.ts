@@ -671,7 +671,7 @@ export class Puppet {
       for (const [i, f] of ['Index', 'Middle', 'Ring', 'Little'].entries())
         for (const [j, part] of ['Proximal', 'Intermediate', 'Distal'].entries()) {
           const bone = this.bones[n + f + part];
-          const a = fist ? [1.15, 1.5, 0.9][j] : [0.22, 0.38, 0.25][j] * (1 + i * 0.16);
+          const a = fist ? [1.15, 1.5, 0.9][j] : [0.36, 0.62, 0.4][j] * (1 + i * 0.13);
           bone?.quaternion.setFromAxisAngle(Z, -side * a);
         }
       const thumb = (part: string, x: number, y: number, z: number) =>

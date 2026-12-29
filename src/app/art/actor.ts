@@ -33,7 +33,10 @@ export type Anim =
   | 'parry'
   | 'deflect'
   | 'nova'
-  | 'swap';
+  | 'swap'
+  | 'backstep'
+  | 'knock'
+  | 'drink';
 /** Bone rotations; `at` moves the whole body. Bones not named go back to rest. */
 export type Pose = Record<string, V3>;
 export interface Clip {
@@ -77,7 +80,16 @@ export class Actor {
   /** Speed of its steps. */
   pace = 1;
   /** Steps that match the ground covered: phase, and from walk (0) through run (1) to sprint (2). */
-  gait: { phase: number; run: number } | null = null;
+  gait: {
+    phase: number;
+    run: number;
+    /** Where it goes from where it looks, in radians: a step to its left is a quarter of a turn. */
+    drift?: number;
+  } | null = null;
+  /** Where the tip of what each hand holds points at a run: up is 0, ahead a quarter of a turn. */
+  carry: { R?: number; L?: number } | null = null;
+  /** Times that its own blows last. */
+  tempo = 1;
   /** Off the ground: going up, coming down or on its wings. */
   air: 'sube' | 'baja' | 'planea' | null = null;
   /** Leans into a turn. */
@@ -178,10 +190,21 @@ export class Actor {
     if (Array.isArray(c)) {
       this.combo = (step ?? (this.since < 1.15 ? this.combo + 1 : 0)) % c.length;
       this.since = 0;
-      this.clip = c[this.combo];
-      this.begin(this.clip);
+      this.begin(this.slower(c[this.combo]));
     } else this.begin(c);
     this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
+  }
+  private readonly slowed = new Map<Clip, Clip>();
+  /** Heavier weapons take longer to go the same way. */
+  private slower(c: Clip): Clip {
+    const k = this.tempo;
+    if (k === 1) return c;
+    let s = this.slowed.get(c);
+    if (!s) {
+      s = { keys: c.keys.map(([d, p, n]) => [d * k, p, n] as Clip['keys'][number]) };
+      this.slowed.set(c, s);
+    }
+    return s;
   }
   /** Acts a clip that is not among its own. */
   act(c: Clip) {
@@ -402,6 +425,8 @@ export class Actor {
       this.alive,
     );
     a.laden = this.laden;
+    a.carry = this.carry;
+    a.tempo = this.tempo;
     a.away = this.away;
     a.floor = this.floor;
     a.puppet = this.puppet?.twin(rig);

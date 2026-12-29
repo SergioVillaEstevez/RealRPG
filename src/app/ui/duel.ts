@@ -11,7 +11,7 @@ import { SkillGlyph } from './skill-glyph';
   imports: [Icon],
   template: `
     @let a = of();
-    <div class="breath" [class.full]="a.breath() >= 1" [class.spent]="a.winded()">
+    <div class="breath" [class.full]="a.breath() >= 1 && !a.duel()" [class.spent]="a.winded()">
       <i [style.transform]="'scaleX(' + a.breath() + ')'"></i>
     </div>
     @if (a.shape(); as s) {
@@ -42,6 +42,9 @@ import { SkillGlyph } from './skill-glyph';
           </p>
           <div class="bar foe big" [class.lord]="f.lord">
             <i [style.transform]="'scaleX(' + f.hp + ')'"></i>
+          </div>
+          <div class="poise" [class.open]="f.open">
+            <i [style.transform]="'scaleX(' + (f.open ? 1 : f.poise) + ')'"></i>
           </div>
           <p class="row small">
             @if (f.weak; as w) {
@@ -80,20 +83,20 @@ import { SkillGlyph } from './skill-glyph';
       gap: 6px;
       font-weight: 600;
     }
-    /* Breath: only there while it is being used. */
+    /* Breath: there in a fight, or while it is being used. */
     .breath {
-      height: 5px;
-      width: 62%;
-      margin-top: -4px;
+      height: 7px;
+      width: 82%;
+      margin-top: -3px;
       background: #05060f;
-      outline: 1px solid rgba(255, 224, 150, 0.45);
+      outline: 1.5px solid rgba(190, 255, 200, 0.5);
       transform: skewX(-24deg);
       transition: opacity 0.4s;
     }
     .breath i {
       display: block;
       height: 100%;
-      background: linear-gradient(90deg, #ff9f2e, #ffe07a);
+      background: linear-gradient(90deg, #3fae5c, #a6f08a);
       transform-origin: left;
       transition: transform 0.1s linear;
     }
@@ -102,6 +105,30 @@ import { SkillGlyph } from './skill-glyph';
     }
     .breath.spent i {
       background: #ff4f6d;
+    }
+    /* How firm the foe stands: empty, it falls open. */
+    .poise {
+      height: 5px;
+      width: 70%;
+      background: #05060f;
+      outline: 1px solid rgba(255, 224, 122, 0.4);
+      transform: skewX(-24deg);
+    }
+    .poise i {
+      display: block;
+      height: 100%;
+      background: #ffe07a;
+      transform-origin: left;
+      transition: transform 0.12s linear;
+    }
+    .poise.open i {
+      background: #fff;
+      animation: open 0.3s infinite alternate;
+    }
+    @keyframes open {
+      to {
+        background: #ffb02e;
+      }
     }
     .mana {
       height: 6px;

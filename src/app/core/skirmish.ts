@@ -6,7 +6,7 @@ import { Monarch, REIGN_TAKEN } from './monarch';
 import { At, Ground, LAND, UNIQUES } from './realm';
 import { Rng } from './rng';
 import { Kit } from './skills';
-import { BEAST, Evasion, EVASIONS, STYLES } from './styles';
+import { BEAST, Evasion, EVASIONS, STYLES, weighty } from './styles';
 import type { LawId } from './tower';
 
 export type Blow =
@@ -125,6 +125,18 @@ export interface Rival extends At {
   again: number;
   /** Metres walked in the last step. */
   moved: number;
+  /** How firm it stands, from 1 to 0: then it falls open, and the next blow is a great one. */
+  poise: number;
+  open: boolean;
+}
+/** How a blow of the hand is given, when it is not one more of the chain. */
+export interface Swing {
+  /** Held back before letting it go: from 0 to 1. */
+  charge?: number;
+  /** From the air: seconds until the ground. */
+  plunge?: number;
+  /** At a full run. */
+  rush?: boolean;
 }
 interface Mind {
   idle: number;
@@ -138,6 +150,8 @@ interface Mind {
   /** Until when it cannot be dazed again. */
   clear: number;
   struck: boolean;
+  /** Seconds since it last lost some of its footing. */
+  firmed: number;
 }
 
 /** What is left of a monster when the week makes them burst. */
@@ -185,7 +199,18 @@ export type Event =
   | { t: 'spit'; by: Rival }
   | { t: 'strike'; by: Rival }
   | { t: 'broken'; to: Rival }
-  | { t: 'hurt'; by: Rival; amount: number; absorbed: boolean; heavy: boolean; held: boolean }
+  /** It has lost its footing, and it has been made to pay for it. */
+  | { t: 'open'; to: Rival }
+  | { t: 'riposte'; to: Rival }
+  | {
+      t: 'hurt';
+      by: Rival;
+      amount: number;
+      absorbed: boolean;
+      heavy: boolean;
+      held: boolean;
+      firm: boolean;
+    }
   | { t: 'dodge' }
   | { t: 'parry'; by: Rival }
   | { t: 'dazed'; to: Rival }
@@ -214,6 +239,9 @@ const BODY = 0.35;
 /** Rolling, nothing touches the hunter for this long. */
 const SAFE = 0.45;
 const PERFECT = 0.3;
+/** Damage, in attacks, that knocks someone off its feet; and seconds that it stays like that. */
+const FOOTING = { one: 4.6, lord: 13 };
+const OPEN = 2.3;
 
 const gap = (a: At, b: At) => Math.hypot(a.x - b.x, a.z - b.z);
 const way = (a: At, b: At) => Math.atan2(b.x - a.x, b.z - a.z);
@@ -265,6 +293,8 @@ export class Skirmish {
     stun?: number;
     /** Of the double. */
     twin?: boolean;
+    /** Times it shakes the footing. */
+    weight?: number;
   }[] = [];
   private step = 0;
   private last = -9;
@@ -325,7 +355,7 @@ export class Skirmish {
     return this.shape?.melee ?? CLASSES[this.cls].basic === 'slash';
   }
   get steps() {
-    return this.shape ? BEAST : STYLES[this.cls].steps;
+    return this.shape ? BEAST : weighty(this.cls);
   }
   /** How it gets out of the way now. */
   get dodge(): Evasion {
@@ -374,6 +404,8 @@ export class Skirmish {
         phase: 0,
         again: 0,
         moved: 0,
+        poise: 1,
+        open: false,
       };
       this.minds.set(r, {
         idle: 0.5 + i * 0.8,
@@ -385,6 +417,7 @@ export class Skirmish {
         firm: 0,
         clear: 0,
         struck: false,
+        firmed: 9,
       });
       return r;
     });
@@ -410,6 +443,8 @@ export class Skirmish {
       if (r.hp > 0 && (!group || r.group === group)) {
         r.awake = r.enraged = false;
         r.phase = r.again = 0;
+        r.poise = 1;
+        r.open = false;
         r.state = 'acecha';
         r.stun = r.frozen = r.burn = r.poison = 0;
       }
@@ -427,26 +462,41 @@ export class Skirmish {
       .filter((r) => r.hp > 0 && gap(h, r) - r.r < reach && this.sees(r))
       .sort((a, b) => worth(a) - worth(b))[0];
   }
-  attack(): { to?: Rival; last: boolean; step: number } | null {
-    if (this.down || this.attackCd > 0 || this.hero.rolled < 0.32) return null;
+  attack({ charge, plunge, rush }: Swing = {}): {
+    to?: Rival;
+    last: boolean;
+    step: number;
+    at: number;
+  } | null {
+    if (this.down || this.attackCd > 0 || this.hero.rolled < 0.34) return null;
     const chain = this.steps;
-    this.step = this.time - this.last < 1.15 ? (this.step + 1) % chain.length : 0;
+    const great = charge !== undefined || plunge !== undefined;
+    this.step = great
+      ? chain.length - 1
+      : !rush && this.time - this.last < 1.35
+        ? (this.step + 1) % chain.length
+        : 0;
     this.last = this.time;
     const s = chain[this.step];
     const last = this.step === chain.length - 1;
     this.attackCd = s.cd / this.me.haste;
     this.mana = Math.min(100, this.mana + 8 * s.cd);
     const to = this.aim();
+    const wait = plunge === undefined ? (s.at ?? 0.15) : Math.max(0.12, plunge);
+    const more =
+      charge !== undefined ? 1.1 + charge : plunge !== undefined ? 1.25 : rush ? 1.25 : 1;
+    const mult = s.mult * more;
+    const weight = great ? 1.3 : 1;
     for (let i = 0; i < (s.hits ?? 1); i++) {
-      const blow = { mult: s.mult, from: 'basic' as const, color: '', step: this.step, last };
-      const at = this.time + (s.at ?? 0.15) + i * 0.09;
+      const blow = { mult, weight, from: 'basic' as const, color: '', step: this.step, last };
+      const at = this.time + wait + i * 0.09;
       if (this.melee) this.queue.push({ ...blow, at, reach: s.reach, half: s.half, stun: s.stun });
       else if (to) {
         this.queue.push({ ...blow, at: at + gap(this.hero, to) * 0.02, to });
         if (this.decoy)
           this.queue.push({
             at: at + 0.1 + gap(this.decoy, to) * 0.02,
-            mult: s.mult * 0.45,
+            mult: mult * 0.45,
             from: 'basic',
             to,
             color: '',
@@ -454,7 +504,15 @@ export class Skirmish {
           });
       }
     }
-    return { to, last, step: this.step };
+    return { to, last, step: this.step, at: wait };
+  }
+  /** Takes back a blow that has not landed yet. False when there is none. */
+  recall(): boolean {
+    const n = this.queue.length;
+    this.queue = this.queue.filter((q) => q.from !== 'basic');
+    if (this.queue.length === n) return false;
+    this.attackCd = 0;
+    return true;
   }
   /** Gets ready to be out of the way, each in its own fashion. False while it rests. */
   evade(): boolean {
@@ -652,7 +710,7 @@ export class Skirmish {
     from: Source,
     sure = false,
     pet = false,
-    blow?: { step?: number; last?: boolean },
+    blow?: { step?: number; last?: boolean; weight?: number },
   ) {
     if (r.hp <= 0) return;
     const m = this.minds.get(r)!;
@@ -666,6 +724,13 @@ export class Skirmish {
     const crit = !proc && (counter || surprise || this.rng.next() < (pet ? 0.1 : this.me.crit));
     const match = pet ? 0 : this.matches(r);
     let k = mult * this.rng.range(0.92, 1.08);
+    // Whoever is off its feet pays for it, once.
+    const riposte = r.open && !pet && !proc && from === 'basic';
+    if (riposte) {
+      r.open = false;
+      k *= r.foe.boss ? 2 : 2.4;
+      this.events.push({ t: 'riposte', to: r });
+    }
     if (crit) k *= pet ? 1.8 : 1.8 + b.critDmg + (this.kit.element === 'sombra' ? 0.25 : 0);
     if (!pet) {
       k *= might(this.kit, from, {
@@ -701,6 +766,7 @@ export class Skirmish {
     });
     if (!pet && b.leech) this.hp = Math.min(this.me.hp, this.hp + amount * b.leech);
     if (r.hp <= 0) return this.fell(r);
+    if (!proc && !pet) this.shake(r, m, mult * (blow?.weight ?? 1) * (from === 'basic' ? 1 : 0.7));
     if (!proc) {
       const last = from !== 'basic' || !!blow?.last;
       const v = (last ? 7 : 2.8) * (r.foe.boss ? 0.2 : 1) * (pet ? 0.3 : 1);
@@ -730,6 +796,20 @@ export class Skirmish {
       r.again = 0;
       this.events.push({ t: 'phase', by: r });
     }
+  }
+  /** Every blow takes some of its footing away, until it falls open. */
+  private shake(r: Rival, m: Mind, by: number) {
+    if (r.stun > 0 || r.open) return;
+    m.firmed = 0;
+    r.poise -= by / (r.foe.boss ? FOOTING.lord : FOOTING.one);
+    if (r.poise > 0) return;
+    r.poise = 1;
+    if (r.state === 'carga' || r.state === 'golpe') this.breakOff(r);
+    r.open = true;
+    r.stun = OPEN;
+    m.clear = this.time + OPEN + 1;
+    this.bare = Math.max(this.bare, OPEN);
+    this.events.push({ t: 'open', to: r });
   }
   private breakOff(r: Rival) {
     r.state = 'repone';
@@ -813,8 +893,11 @@ export class Skirmish {
       const k = Math.exp(-dt * 9);
       [m.vx, m.vz] = [m.vx * k, m.vz * k];
     }
+    m.firmed += dt;
+    if (m.firmed > 3.5) r.poise = Math.min(1, r.poise + dt * 0.25);
     if (r.stun > 0) {
       r.stun -= dt;
+      if (r.stun <= 0) r.open = false;
       return;
     }
     const pace = (r.enraged ? 1.3 : 1) * (this.laws.has('prisa') ? 1.25 : 1);
@@ -986,14 +1069,25 @@ export class Skirmish {
     this.shield -= take;
     dmg = Math.round(dmg - take);
     this.hp = Math.max(0, this.hp - dmg);
-    this.mercy = 0.45;
+    const great = heavy(r.blow);
+    // A great sword already on its way is only stopped by a great blow.
+    const firm =
+      dmg <= 0 ||
+      held ||
+      (!great && this.cls === 'guerrero' && this.queue.some((q) => q.from === 'basic'));
+    this.mercy = great && !firm ? 0.95 : 0.5;
+    if (!firm) {
+      this.recall();
+      this.attackCd = Math.max(this.attackCd, great ? 0.62 : 0.3);
+    }
     this.events.push({
       t: 'hurt',
       by: r,
       amount: dmg,
       absorbed: dmg <= 0,
-      heavy: heavy(r.blow),
+      heavy: great,
       held,
+      firm,
     });
     if (dmg > 0) this.combo = 0;
     if (dmg > 0 && r.hp > 0 && this.laws.has('sangre'))
