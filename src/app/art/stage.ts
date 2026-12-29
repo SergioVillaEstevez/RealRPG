@@ -28,6 +28,7 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
+import { DESK, level, QUALITY } from './quality';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -170,14 +171,17 @@ export class Stage {
       alpha: !!opts.bare,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(this.dots, opts.bare ? 2 : 1.75));
+    this.most = opts.bare ? 2 : 1.75;
     if (!opts.bare) {
       if (!opts.open) {
         this.scene.background = new Color('#07070f');
         this.scene.fog = new FogExp2('#0b0a1c', 0.075);
         this.dungeon(opts.aura ?? '#7a5cff');
       }
-      const rt = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4 });
+      const rt = new WebGLRenderTarget(4, 4, {
+        type: HalfFloatType,
+        samples: DESK ? { baja: 0, media: 2, alta: 4, ultra: 4 }[level()] : 4,
+      });
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.shine = opts.bloom ?? 0.6;
@@ -203,14 +207,19 @@ export class Stage {
     return devicePixelRatio * Math.max(1, k);
   }
   /** Most pixels for each point of the screen. */
+  private most = 1.75;
   sharpness(k: number) {
-    this.renderer.setPixelRatio(Math.min(this.dots, k));
+    this.most = k;
     this.fit();
   }
   private fit() {
     const p = this.canvas.parentElement;
     const w = p?.clientWidth || 1,
       h = p?.clientHeight || 1;
+    // On a large screen it is the whole that counts, not each point.
+    const share = this.most / QUALITY[level()].pixels;
+    const total = Math.sqrt((QUALITY[level()].total * Math.min(1, share * share)) / (w * h));
+    this.renderer.setPixelRatio(Math.min(this.dots, this.most, total));
     this.renderer.setSize(w, h, false);
     this.composer?.setPixelRatio(this.renderer.getPixelRatio());
     this.composer?.setSize(w, h);

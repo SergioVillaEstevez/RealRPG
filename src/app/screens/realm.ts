@@ -19,7 +19,7 @@ import { buildMount } from '../art/bound';
 import { TONE } from '../art/kit';
 import { LANDS } from '../art/lands';
 import { FEET } from '../art/meadow';
-import { level, Pulse, QUALITY } from '../art/quality';
+import { bareHands, level, Pulse, QUALITY } from '../art/quality';
 import { patiently, Toil } from '../art/toil';
 import { casts } from '../art/shade';
 import { buildMonster } from '../art/monsters';
@@ -120,6 +120,7 @@ import { Satchel } from '../ui/satchel';
 import { Arena, Band, Soul, Wisp } from './arena';
 import { Gear } from './gear';
 import { enterable } from '../core/inside';
+import { Atlas, Flag } from './atlas';
 import { Journal } from './journal';
 import { Skills } from './skills';
 import { Spirits } from './spirits';
@@ -174,6 +175,7 @@ function zoomKept(): number {
 const keepZoom = (z: number) => localStorage.setItem(ZOOM, z.toFixed(2));
 
 let chart: HTMLCanvasElement | undefined;
+const flag = signal<Flag | null>(null);
 const CHART = 1024;
 
 /** The virtual world: walking from town to town, hunting, and looking for rifts. */
@@ -186,6 +188,7 @@ const CHART = 1024;
     DuelPad,
     Gear,
     Icon,
+    Atlas,
     Journal,
     LootList,
     Recipes,
@@ -238,6 +241,12 @@ const CHART = 1024;
                 <span>{{ q.text }}</span>
               </button>
             }
+            @if (trail(); as f) {
+              <p class="goal small marked">
+                <app-icon name="up" [size]="18" [style.transform]="'rotate(' + f.turn + 'rad)'" />
+                <span>{{ f.name }} a {{ f.far }} m</span>
+              </p>
+            }
             @if (lead(); as l) {
               <p class="goal small">
                 <app-icon name="up" [size]="18" [style.transform]="'rotate(' + l.turn + 'rad)'" />
@@ -249,7 +258,7 @@ const CHART = 1024;
             }
           }
         </div>
-        <button class="map" (click)="atlas.set(true)" aria-label="Abrir el mapa del mundo">
+        <button class="map" (click)="unfold()" aria-label="Abrir el mapa del mundo">
           <canvas #m width="208" height="208"></canvas>
         </button>
       </header>
@@ -467,7 +476,7 @@ const CHART = 1024;
               <p class="dim small">
                 {{
                   cave(g)
-                    ? 'No sale en el mapa. Se vuelve a llenar cada día.'
+                    ? 'Se vuelve a llenar cada día.'
                     : 'Se cierra en ' + minutes(g) + ' min. Dentro no corre el tiempo.'
                 }}
               </p>
@@ -570,63 +579,21 @@ const CHART = 1024;
       }
 
       @if (atlas()) {
-        <div class="over">
-          <div class="win stack atlas" role="dialog" aria-label="Mapa del mundo">
-            <div class="row between">
-              <h1>Mapa del mundo</h1>
-              <button class="closer" (click)="atlas.set(false)" aria-label="Cerrar">
-                <app-icon name="close" />
-              </button>
-            </div>
-            <div class="sheet-map">
-              <img [src]="picture()" alt="" />
-              @for (s of marked(); track s.key) {
-                <span
-                  class="pin site"
-                  [style]="pin(s)"
-                  [class.done]="s.done"
-                  [attr.aria-label]="s.name"
-                  ><app-icon [name]="s.icon" [size]="16"
-                /></span>
-              }
-              @for (c of forts(); track c.id) {
-                <span
-                  class="pin camp"
-                  [style]="pin(c)"
-                  [class.done]="c.done"
-                  [attr.aria-label]="c.name"
-                  ><app-icon name="tent" [size]="13"
-                /></span>
-              }
-              @for (r of charted(); track r.key) {
-                <i class="pin rift" [style]="pin(r)" [style.--c]="colors[r.rank]"></i>
-              }
-              @for (u of legends(); track u.name) {
-                <span class="pin beast" [style]="pin(u)" [attr.aria-label]="u.name"
-                  ><app-icon name="skull" [size]="16"
-                /></span>
-              }
-              <i class="pin me" [style]="pin(at)"></i>
-              @for (t of towns; track t.name; let i = $index) {
-                <button
-                  class="pin town"
-                  [style]="pin(t)"
-                  [disabled]="!known().includes(i)"
-                  (click)="travel(i)"
-                >
-                  <app-icon [name]="known().includes(i) ? 'gem' : 'lock'" [size]="16" />
-                  <span>{{ t.name }}</span>
-                </button>
-              }
-            </div>
-            <p class="small">
-              Toca una ciudad que ya conozcas para viajar a ella. Los puntos de color son brechas,
-              las calaveras, monstruos únicos, las tiendas, campamentos, y las estrellas, ruinas.
-              Sube a la torre de cada región para ver lo que hay en ella.
-            </p>
-            <button class="btn ghost block" (click)="home()">Salir del mundo virtual</button>
-          </div>
-        </div>
+        <app-atlas
+          [at]="at"
+          [face]="face"
+          [seen]="seen()"
+          [known]="known()"
+          [rifts]="charted()"
+          [camps]="forts()"
+          [uniques]="legends()"
+          [goal]="aimOf()"
+          [flag]="flag()"
+          (travel)="travel($event)"
+          (flagged)="flag.set($event)"
+          (closed)="fold()"
+          (left)="home()"
+        />
       }
       <div class="veil" [class.on]="veil()"></div>
     </div>
@@ -657,6 +624,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     answer?: string;
   } | null>(null);
   protected readonly atlas = signal(false);
+  /** What has been marked on the map, and the way to it. */
+  protected readonly flag = flag;
+  protected readonly trail = signal<{ name: string; far: number; turn: number } | null>(null);
 
   /* What is being put up. */
   protected readonly pieces = PIECES;
@@ -722,19 +692,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   } | null>(null);
   private readonly finds = computed(() => new Set(this.game.save()?.finds));
   /** Regions one can see on the map: the first, and those with their tower climbed. */
-  private readonly seen = computed(() => REGIONS.map((_, i) => !i || this.finds().has('m' + i)));
+  protected readonly seen = computed(() => REGIONS.map((_, i) => !i || this.finds().has('m' + i)));
   protected readonly charted = computed(() => this.open().filter((r) => this.seen()[r.rank]));
-  protected readonly marked = computed(() =>
-    sites()
-      .filter((s) => s.kind === 'mirador' || (s.kind === 'ruina' && this.seen()[s.rank]))
-      .map((s) => ({
-        ...s,
-        key: siteKey(s),
-        icon: s.kind === 'mirador' ? 'tower' : 'star',
-        name: s.kind === 'mirador' ? 'Mirador' : 'Ruina',
-        done: this.finds().has(siteKey(s)),
-      })),
-  );
   protected readonly forts = computed(() => {
     const used = this.game.save()?.used ?? {};
     return camps()
@@ -834,6 +793,13 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       this.later(1800, () =>
         this.game.notify('Haz clic para mirar con el ratón. Esc lo suelta', '#8fc9ff'),
       );
+    if (bareHands())
+      this.later(4200, () =>
+        this.game.notify(
+          'Tu navegador no usa la tarjeta gráfica. Activa la aceleración por hardware en sus ajustes',
+          '#ffb347',
+        ),
+      );
     this.canvas().nativeElement.parentElement!.addEventListener('wheel', this.wheel, {
       passive: false,
     });
@@ -862,7 +828,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
   protected override extra(c: Cue) {
     if (c === 'mount') this.saddle();
-    if (c === 'map') this.atlas.set(true);
+    if (c === 'map') this.unfold();
     if (c === 'camera') this.portrait();
   }
   protected override turnView(x: number, y: number) {
@@ -1688,6 +1654,16 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         : null,
     );
     this.track();
+    const f = this.flag();
+    if (f && this.gap(f) < 7) {
+      this.flag.set(null);
+      this.game.notify(`Has llegado: ${f.name}`, '#ff9aaa');
+    }
+    this.trail.set(
+      f && this.gap(f) >= 7
+        ? { name: f.name, far: Math.round(this.gap(f)), turn: this.towards(f) }
+        : null,
+    );
   }
   /** Says where one has just walked into, and why a chest does not open. */
   private enterCamp(locked: boolean, left: number) {
@@ -1873,6 +1849,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         this.climb(a.site);
         break;
       case 'cueva':
+        // From now on it is on the map.
+        if (this.game.found(siteKey(a.site)))
+          this.game.notify('Cueva apuntada en tu mapa', '#9ff0d8');
         this.gate.set({
           ...a.site,
           key: 'cv:' + a.site.rank + (a.site.n ?? ''),
@@ -1883,7 +1862,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         this.gate.set(a.rift);
         break;
       case 'cristal':
-        this.atlas.set(true);
+        this.unfold();
         break;
       case 'obra':
         this.work(a.piece, a.i);
@@ -2383,7 +2362,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.later(320, () => void this.router.navigateByUrl('/mazmorra'));
   }
   protected travel(i: number) {
-    this.atlas.set(false);
+    this.fold();
     this.caught = true;
     this.stage.pillar(this.hero.root.position, '#7fd4ff', 1.6);
     this.later(350, () => this.veil.set(true));
@@ -2399,7 +2378,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.later(1000, () => this.veil.set(false));
   }
   protected home() {
-    this.atlas.set(false);
+    this.fold();
     this.keep();
     void this.router.navigateByUrl('/');
   }
@@ -2492,25 +2471,23 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   };
 
   /* ---------- maps ---------- */
-  /** The painted map, with the lands not yet seen from their tower in the dark. */
-  protected readonly picture = computed(() => {
-    if (!this.atlas()) return '';
-    const c = document.createElement('canvas');
-    c.width = c.height = CHART;
-    const g = c.getContext('2d')!;
-    g.drawImage(chart!, 0, 0);
-    g.globalCompositeOperation = 'source-atop';
-    g.fillStyle = 'rgba(14, 16, 38, .74)';
-    const seen = this.seen();
-    const S = 4;
-    for (let y = 0; y < CHART; y += S)
-      for (let x = 0; x < CHART; x += S)
-        if (!seen[regionAt((x / CHART - 0.5) * SPAN, (y / CHART - 0.5) * SPAN)])
-          g.fillRect(x, y, S, S);
-    return c.toDataURL();
-  });
-  protected pin(p: At) {
-    return { left: `${(p.x / SPAN + 0.5) * 100}%`, top: `${(p.z / SPAN + 0.5) * 100}%` };
+  protected unfold() {
+    if (this.busy()) return;
+    this.release();
+    this.unhold();
+    this.keep();
+    this.leash(true);
+    this.stage.paused = true;
+    this.atlas.set(true);
+  }
+  protected fold() {
+    this.atlas.set(false);
+    this.stage.paused = false;
+  }
+  /** Where the tale goes on. */
+  protected aimOf(): At | undefined {
+    const step = stepOf(this.game.save()!);
+    return step && this.whereIs(step.goal);
   }
   /** Small map, turned the way the camera looks. */
   private draw() {
@@ -2552,6 +2529,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         mark(p, '#ffe9b8', 5, p.k === 'tienda' && this.gap(p) < 420);
     for (const c of this.chests.values()) if (!this.used(c.c.key)) mark(c.c, '#ffc94a', 4);
     for (const b of this.beasts.values()) mark(b, '#ff4f6d', b.g.unique === undefined ? 4 : 8);
+    if (this.flag()) mark(this.flag()!, '#ff7d92', 7, true);
     for (const r of this.open()) mark(r, RANK_COLORS[r.rank], 6, this.gap(r) < 220);
     g.rotate(-this.face);
     g.beginPath();

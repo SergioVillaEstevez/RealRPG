@@ -2,7 +2,7 @@ import { Component, computed, inject, linkedSignal, signal } from '@angular/core
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { className, RANK_COLORS, RANKS, STATS } from '../core/data';
-import { choose, LEVELS, wanted } from '../art/quality';
+import { choose, level, LEVELS, wanted } from '../art/quality';
 import { GameService } from '../core/game.service';
 import { HunterView } from '../ui/hunter-view';
 import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
@@ -577,7 +577,7 @@ export class Home {
   private readonly router = inject(Router);
   private readonly query = toSignal(inject(ActivatedRoute).queryParamMap);
   protected readonly quality = computed(() =>
-    wanted() === 'auto' ? 'automática' : (wanted() as string),
+    wanted() === 'auto' ? `automática (${level()})` : (wanted() as string),
   );
   protected cycle() {
     const all = ['auto', ...LEVELS] as const;

@@ -103,86 +103,14 @@ header .num {
     grid-template-columns: 1fr 1fr;
   }
 }
-.over .atlas {
-  padding: 18px;
-  width: min(100%, 460px);
-}
-.atlas h1 {
-  font-size: 1.375rem;
-}
 .closer {
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
 }
-.sheet-map {
-  position: relative;
-  aspect-ratio: 1;
-}
-.sheet-map img {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.pin {
-  position: absolute;
-  transform: translate(-50%, -50%);
-}
-.pin.rift {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: var(--c);
-  box-shadow:
-    0 0 0 2.5px #05060f,
-    0 0 10px 3px var(--c);
-}
-.pin.beast {
-  color: #ff6b84;
-  padding: 3px;
-  background: #14060c;
-  border-radius: 50%;
-}
-.pin.me {
-  width: 14px;
-  height: 14px;
-  rotate: 45deg;
-  background: #fff;
-  box-shadow: 0 0 0 3px #05060f;
-}
-.pin.town {
-  display: grid;
-  justify-items: center;
-  min-width: 48px;
-  min-height: 48px;
-  align-content: center;
-  color: #8fdcff;
-  font: 700 0.8125rem/1.05 var(--head);
-  text-shadow:
-    0 0 4px #000,
-    0 0 4px #000,
-    0 0 2px #000;
-}
-.pin.town:disabled {
-  color: #c9cfe6;
-}
-
-.pin.site {
-  color: #ffd9a0;
-  padding: 2px;
-  background: #1c1420;
-}
-.pin.camp {
-  color: #ffb347;
-  padding: 2px;
-  background: #2a1410;
-}
-.pin.camp.done {
-  color: #8b8fa8;
-}
-.pin.site.done {
-  color: #a9a4c0;
+.goal.marked {
+  color: #ffb3c0;
 }
 .quest {
   color: #ffd257;

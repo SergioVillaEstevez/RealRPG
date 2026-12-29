@@ -304,7 +304,7 @@ const PLACES: Place[] = [
   },
 ];
 /** Roads wander a little. The way to the last town starts in the one before. */
-const ROADS: At[][] = [
+export const ROADS: At[][] = [
   [PLACES[0], PLACES[1]],
   [PLACES[0], PLACES[2]],
   [PLACES[0], PLACES[3]],

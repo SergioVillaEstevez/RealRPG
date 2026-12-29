@@ -177,6 +177,8 @@ export class Controls {
   readonly plugged = signal('');
   private readonly names = signal(SONY);
   host: Playable | null = null;
+  /** A map on the table: the right stick moves it, and the triggers bring it near or far. */
+  sheet: ((x: number, y: number, near: number, dt: number) => void) | null = null;
   private old: boolean[] = [];
   private raf = 0;
   private last = 0;
@@ -318,7 +320,8 @@ export class Controls {
       h.wait = 0.11;
       this.go(at, parts, x, y);
     }
-    if (p.view.y) this.scroll(at ?? scope, p.view.y * dt * 900);
+    if (this.sheet) this.sheet(p.view.x, p.view.y, on('rt') - on('lt'), dt);
+    else if (p.view.y) this.scroll(at ?? scope, p.view.y * dt * 900);
     if (p.hit('a')) this.press(at, scope);
     else if (p.hit('b')) this.back();
     else if (p.hit('lb')) this.flip(-1);
