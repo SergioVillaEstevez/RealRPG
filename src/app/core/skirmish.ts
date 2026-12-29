@@ -2,10 +2,12 @@ import { matchOf, might, mitigation, Source } from './combat';
 import { CLASSES, MONSTERS, Skill } from './data';
 import { ELEMENTS, ElementId } from './elements';
 import { ClassId, Derived, Encounter, Foe, MonsterId } from './models';
+import { Monarch, REIGN_TAKEN } from './monarch';
 import { At, Ground, LAND, UNIQUES } from './realm';
 import { Rng } from './rng';
 import { Kit } from './skills';
 import { BEAST, Evasion, EVASIONS, STYLES } from './styles';
+import type { LawId } from './tower';
 
 export type Blow =
   | 'zarpazo'
@@ -124,6 +126,16 @@ interface Mind {
   struck: boolean;
 }
 
+/** What is left of a monster when the week makes them burst. */
+export interface Bomb extends At {
+  t: number;
+  by: Rival;
+}
+export const FUSE = 1.15;
+export const BLAST = 2.6;
+/** Seconds that armour stays open after getting out of a blow in style. */
+const BARE = 6;
+
 /** What the screen says of the hunter in each step. */
 export interface Stance extends At {
   face: number;
@@ -164,6 +176,10 @@ export type Event =
   | { t: 'parry'; by: Rival }
   | { t: 'dazed'; to: Rival }
   | { t: 'pop'; at: At }
+  | { t: 'fuse'; at: At }
+  | { t: 'blast'; at: At }
+  /** What a monarch does without lifting a finger. */
+  | { t: 'pulse'; to: Rival[] }
   | { t: 'heal'; amount: number }
   | { t: 'echo' }
   | { t: 'revive' }
@@ -248,6 +264,13 @@ export class Skirmish {
   /** Skills still resting with the other weapons. */
   private readonly racks: Partial<Record<ClassId, { cd: number[]; at: number }>> = {};
   private counter = false;
+  /** Rules of the week in the tower. */
+  laws: ReadonlySet<LawId> = new Set();
+  /** Fighting as a monarch: what its presence does. */
+  reign: Monarch['pulse'] | null = null;
+  private beat = 0;
+  private bombs: Bomb[] = [];
+  private bare = 0;
   private revived = false;
   private mercy = 0;
   /** Between the blows of different monsters. */
@@ -299,6 +322,10 @@ export class Skirmish {
   }
   get ultimate(): Skill {
     return this.kit.ultimate ?? CLASSES[this.cls].ultimate;
+  }
+  /** Whether blows go through its armour, in the weeks that have one. */
+  exposed(r: Rival) {
+    return !this.laws.has('coraza') || r.stun > 0 || this.bare > 0;
   }
   /** Nothing solid between the hunter and it. */
   sees(r: At, from: At = this.hero) {
@@ -449,6 +476,7 @@ export class Skirmish {
     if (r.state === 'carga' || r.state === 'golpe') this.breakOff(r);
     if (this.time < m.clear) return;
     r.stun = Math.max(r.stun, time * (1 + this.kit.bonus.stun) * (r.foe.boss ? 0.55 : 1));
+    this.bare = Math.max(this.bare, 3);
     m.clear = this.time + r.stun + 1.2;
     this.events.push({ t: 'dazed', to: r });
   }
@@ -531,7 +559,10 @@ export class Skirmish {
           this.hit(r, 0.6, '', 'basic');
         }
     this.mercy -= dt;
-    this.turn -= dt;
+    this.bare -= dt;
+    this.turn -= dt * (this.laws.has('prisa') ? 1.4 : 1);
+    if (this.reign) this.preside(dt, this.reign);
+    this.explode(dt);
     const due = this.queue.filter((q) => q.at <= this.time);
     this.queue = this.queue.filter((q) => q.at > this.time);
     for (const q of due) this.land(q);
@@ -546,6 +577,34 @@ export class Skirmish {
     const out = this.events;
     this.events = [];
     return out;
+  }
+  /** The presence of a monarch strikes by itself. */
+  private preside(dt: number, p: Monarch['pulse']) {
+    this.beat -= dt;
+    if (this.beat > 0 || this.down || !this.active) return;
+    const near = this.rivals
+      .filter((r) => r.awake && r.hp > 0 && gap(this.hero, r) - r.r < p.reach && this.sees(r))
+      .sort((a, b) => gap(this.hero, a) - gap(this.hero, b));
+    if (!near.length) return;
+    this.beat = p.every;
+    const own = this.lock && near.includes(this.lock) ? this.lock : near[0];
+    const to = p.who === 'todos' ? near : [p.who === 'azar' ? this.rng.pick(near) : own];
+    this.events.push({ t: 'pulse', to });
+    for (const r of to) {
+      if (p.stun) this.daze(r, p.stun);
+      this.hit(r, p.mult, '', 'proc');
+    }
+  }
+  private explode(dt: number) {
+    const h = this.hero;
+    for (const b of this.bombs) {
+      b.t -= dt;
+      if (b.t > 0) continue;
+      this.events.push({ t: 'blast', at: { x: b.x, z: b.z } });
+      if (gap(b, h) < BLAST && h.rolled > SAFE && h.high < 1.25 && this.mercy <= 0 && !this.down)
+        this.hurt(b.by, 1.3);
+    }
+    this.bombs = this.bombs.filter((b) => b.t > 0);
   }
   private land(q: (typeof this.queue)[number]) {
     const h = this.hero;
@@ -609,6 +668,8 @@ export class Skirmish {
         this.ult = Math.min(100, this.ult + gain * (1 + b.ultGain));
       }
     }
+    if (this.laws.has('cristal')) k *= 1.6;
+    if (!this.exposed(r)) k *= 0.25;
     const amount = Math.max(1, Math.round(this.me.atk * k)) + (surprise ? r.foe.hp * 0.1 : 0);
     r.hp = Math.max(0, r.hp - Math.round(amount));
     if (surprise) this.events.push({ t: 'surprise', to: r });
@@ -667,6 +728,12 @@ export class Skirmish {
     r.awake = false;
     const near = this.lock === r;
     this.events.push({ t: 'foeDead', who: r });
+    if (this.laws.has('ayuno')) this.heal(0.12);
+    // The last one leaves in peace.
+    if (this.laws.has('estalla') && this.rivals.some((o) => o.awake && o.hp > 0)) {
+      this.bombs.push({ x: r.x, z: r.z, t: FUSE, by: r });
+      this.events.push({ t: 'fuse', at: { x: r.x, z: r.z } });
+    }
     if (this.rivals.every((o) => o.group !== r.group || o.hp <= 0))
       this.events.push({ t: 'cleared', group: r.group, last: r });
     // The eyes go to the next one that is still after us.
@@ -736,7 +803,7 @@ export class Skirmish {
       r.stun -= dt;
       return;
     }
-    const pace = r.enraged ? 1.3 : 1;
+    const pace = (r.enraged ? 1.3 : 1) * (this.laws.has('prisa') ? 1.25 : 1);
     const tempo = r.foe.monster ? MONSTERS[r.foe.monster].tempo : 1;
     const far = gap(r, h) - r.r - BODY;
     const to = way(r, h);
@@ -860,6 +927,7 @@ export class Skirmish {
       this.counter = true;
       this.parry = 0;
       this.dodgeCd = 0.1;
+      this.bare = BARE;
       this.mercy = 0.5;
       this.mana = Math.min(100, this.mana + 18);
       this.ult = Math.min(100, this.ult + 14);
@@ -878,6 +946,7 @@ export class Skirmish {
       this.counter = true;
       this.mana = Math.min(100, this.mana + 18);
       this.ult = Math.min(100, this.ult + 14);
+      this.bare = BARE;
       this.events.push({ t: 'dodge' });
       return;
     }
@@ -887,13 +956,14 @@ export class Skirmish {
     m.struck = true;
     this.hurt(r);
   }
-  private hurt(r: Rival) {
+  private hurt(r: Rival, power = BLOWS[r.blow].power) {
     const b = this.kit.bonus;
     let dmg =
       r.foe.atk *
-      BLOWS[r.blow].power *
+      power *
       mitigation(this.me.def) *
-      (this.shape?.taken ?? CLASSES[this.cls].taken) *
+      (this.shape?.taken ?? CLASSES[this.cls].taken * (this.reign ? REIGN_TAKEN : 1)) *
+      (this.laws.has('cristal') ? 1.6 : 1) *
       (1 - b.taken) *
       this.rng.range(0.9, 1.1);
     const held = !!this.hero.guard;
@@ -912,6 +982,8 @@ export class Skirmish {
       held,
     });
     if (dmg > 0) this.combo = 0;
+    if (dmg > 0 && r.hp > 0 && this.laws.has('sangre'))
+      r.hp = Math.min(r.foe.hp, r.hp + r.foe.hp * (r.foe.boss ? 0.03 : 0.12));
     if (b.thorns) this.hit(r, b.thorns, '#ff7a5c', 'proc');
     if (this.hp > 0) return;
     if (b.revive && !this.revived) {

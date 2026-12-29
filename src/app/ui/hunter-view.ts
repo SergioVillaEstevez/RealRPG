@@ -9,7 +9,10 @@ import {
   viewChild,
 } from '@angular/core';
 import { Actor, Anim } from '../art/actor';
+import { aura } from '../art/aura';
 import { buildHunter } from '../art/hunter';
+import { buildRegalia, Regalia } from '../art/monarch';
+import { MonarchId, MONARCHS } from '../core/monarch';
 import { STYLES } from '../core/styles';
 import { Stage } from '../art/stage';
 import { Hero, Item, Slot } from '../core/models';
@@ -44,6 +47,10 @@ export class HunterView implements AfterViewInit, OnDestroy {
   /** Camera distance and the height it aims at. */
   readonly distance = input(6.4);
   readonly aim = input(0.82);
+  /** Dressed as one of the monarchs. */
+  readonly monarch = input<MonarchId | null>(null);
+  private robe?: Regalia;
+  private flare = 0;
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('c');
   private stage?: Stage;
   private actor?: Actor;
@@ -56,6 +63,10 @@ export class HunterView implements AfterViewInit, OnDestroy {
       const hero = this.hero(),
         equip = this.equip();
       untracked(() => this.rebuild(hero, equip));
+    });
+    effect(() => {
+      const id = this.monarch();
+      untracked(() => this.enrobe(id));
     });
   }
   ngAfterViewInit() {
@@ -74,8 +85,17 @@ export class HunterView implements AfterViewInit, OnDestroy {
       this.turn += this.spin * dt;
       this.actor.root.rotation.y = this.turn;
       this.actor.update(dt);
+      const id = this.monarch();
+      if (!this.robe || !id) return;
+      this.robe.wear(this.actor);
+      this.robe.update(dt);
+      this.flare -= dt;
+      if (this.flare > 0) return;
+      this.flare = 0.5;
+      aura(s, this.actor.root.position, MONARCHS.find((m) => m.id === id)!.color, 0.72, 0.75);
     };
     this.rebuild(this.hero(), this.equip());
+    this.enrobe(this.monarch());
   }
   play(a: Anim) {
     this.actor?.play(a);
@@ -91,8 +111,15 @@ export class HunterView implements AfterViewInit, OnDestroy {
       at += s.cd * 1000;
     });
   }
+  private enrobe(id: MonarchId | null) {
+    if (!this.stage) return;
+    this.robe?.dispose();
+    this.robe = id ? buildRegalia(id) : undefined;
+    this.stage.setAura(MONARCHS.find((m) => m.id === id)?.color ?? this.hero().look.aura);
+  }
   private rebuild(hero: Hero, equip: Partial<Record<Slot, Item>>) {
     if (!this.stage) return;
+    this.robe?.loosen();
     this.actor?.dispose();
     this.stage.setAura(hero.look.aura);
     this.actor = buildHunter(hero, equip);
@@ -117,6 +144,7 @@ export class HunterView implements AfterViewInit, OnDestroy {
   }
   ngOnDestroy() {
     this.timers.forEach(clearTimeout);
+    this.robe?.dispose();
     this.actor?.dispose();
     this.stage?.dispose();
   }

@@ -4,6 +4,7 @@ import { MONSTERS, RANK_COLORS, RANKS } from '../core/data';
 import { ELEMENTS } from '../core/elements';
 import { bondOf, formName, formOf, FORMS, formTime, MAX_BOND, MONSTER_IDS } from '../core/forms';
 import { GameService } from '../core/game.service';
+import { CROWN } from '../core/monarch';
 import { Icon } from '../ui/icon';
 
 /** Captured spirits: which one to turn into, and those still to be found. */
@@ -22,6 +23,19 @@ import { Icon } from '../ui/icon';
           podrás transformarte.
         }
       </p>
+      @if (game.monarch(); as m) {
+        <button
+          [class.on]="game.save()!.form === crown"
+          (click)="game.become(crown)"
+          [attr.aria-pressed]="game.save()!.form === crown"
+        >
+          <app-icon name="crown" [size]="64" [style.color]="m.color" />
+          <span>
+            <b class="impact">{{ m.name }}</b>
+            <span>{{ m.power }}</span>
+          </span>
+        </button>
+      }
       @for (s of list(); track s.key) {
         <button [class.on]="s.on" (click)="game.become(s.key)" [attr.aria-pressed]="s.on">
           <img [src]="s.img" alt="" />
@@ -161,6 +175,7 @@ import { Icon } from '../ui/icon';
 })
 export class Spirits {
   protected readonly game = inject(GameService);
+  protected readonly crown = CROWN;
   protected readonly max = MAX_BOND;
   protected readonly pips = Array.from({ length: MAX_BOND }, (_, i) => i + 1);
   protected readonly list = computed(() => {
@@ -178,7 +193,7 @@ export class Spirits {
         time: formTime(save, s),
         bond: bondOf(s),
         skills: [...f.skills, f.ultimate].map((k) => k.name).join(', '),
-        on: s === on,
+        on: s === on && save.form !== CROWN,
         img: monsterImage(s.monster, s.boss),
       };
     });

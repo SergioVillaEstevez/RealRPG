@@ -1,6 +1,7 @@
 import { CLASSES, Skill } from './data';
 import { ElementId, elementOf } from './elements';
 import { ClassId, Item, Save, Slot } from './models';
+import { crownFx } from './monarch';
 import { specOf, squadOf, worth } from './specs';
 
 /** Everything a node can improve. All values add up; fractions unless noted. */
@@ -688,15 +689,21 @@ const LIMIT: Partial<Bonus> = {
   thorns: 1.2,
   combo: 0.08,
 };
-type Trained = { hero: { cls: ClassId }; skills?: Learned; specs?: Save['specs'] };
+type Trained = {
+  hero: { cls: ClassId };
+  skills?: Learned;
+  specs?: Save['specs'];
+  monarch?: Save['monarch'];
+};
 /** What is learnt counts with any weapon; the speciality, only with that of its role. */
-export function bonusOf({ hero, skills, specs }: Trained): Bonus {
+export function bonusOf({ hero, skills, specs, monarch }: Trained): Bonus {
   const total = noBonus();
   const l = cleanLearned(skills);
   for (const n of NODES)
     for (const [k, v] of Object.entries(n.fx ?? {})) total[k as keyof Bonus] += v * (l[n.id] ?? 0);
   for (const [k, v] of Object.entries(specOf(hero.cls, specs)?.fx ?? {}))
     total[k as keyof Bonus] += v;
+  for (const [k, v] of Object.entries(crownFx({ monarch }))) total[k as keyof Bonus] += v;
   for (const [k, v] of Object.entries(LIMIT))
     total[k as keyof Bonus] = Math.min(v, total[k as keyof Bonus]);
   return total;
@@ -754,6 +761,7 @@ export function kitOf(s: {
   shadows?: Save['shadows'];
   squad?: string[];
   brews?: Save['brews'];
+  monarch?: Save['monarch'];
 }): Kit {
   const { cls } = s.hero;
   const spec = specOf(cls, s.specs);

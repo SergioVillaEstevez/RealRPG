@@ -258,6 +258,7 @@ export class DungeonWorld {
     this.circle(map.exit.x, map.exit.z, '#7fc4ff');
     this.way = this.circle(map.portal.x, map.portal.z, '#ffd257');
     this.way.visible = false;
+    if (map.bare) this.door.rig.root.visible = this.water.visible = false;
   }
 
   /* ---------- state ---------- */

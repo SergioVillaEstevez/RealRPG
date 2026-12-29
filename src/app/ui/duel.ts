@@ -22,6 +22,17 @@ import { SkillGlyph } from './skill-glyph';
         ></span>
       </p>
     }
+    @if (a.reign(); as m) {
+      <p class="row small shape" [style.color]="'color-mix(in srgb, ' + m.color + ' 45%, #fff)'">
+        <app-icon [name]="m.icon" [size]="16" /><b>{{ m.name }}</b>
+        <span class="bar grow"
+          ><i
+            [style.background]="m.color"
+            [style.transform]="'scaleX(' + a.span().left / a.span().total + ')'"
+          ></i
+        ></span>
+      </p>
+    }
     @if (a.duel(); as d) {
       <div class="bar mana"><i [style.transform]="'scaleX(' + d.mana / 100 + ')'"></i></div>
       @if (d.foe; as f) {
@@ -250,20 +261,21 @@ export class DuelBars {
         ><app-cue k="lock" />
       </button>
     }
-    @if (a.spirit(); as s) {
+    @if (a.gift(); as s) {
       @let t = a.span();
+      @let on = !!a.shape() || !!a.reign();
       <button
         class="orb form"
         [class.ready]="!t.rest"
-        style="--c: #7fe0ff"
+        [style.--c]="s.color"
         [disabled]="t.rest > 0"
         (pointerdown)="a.shift()"
-        [attr.aria-label]="a.shape() ? 'Volver a ser tú' : 'Transformarte en ' + a.formName(s)"
+        [attr.aria-label]="on ? 'Volver a ser tú' : 'Transformarte en ' + s.name"
       >
-        <span class="gem" [style.--k]="a.shape() ? t.left / t.total : 1 - t.rest / 45">
-          <app-icon [name]="a.shape() ? 'hunter' : 'spirit'" [size]="28" />
-          @if (a.shape() || t.rest) {
-            <b class="cost num">{{ secs(a.shape() ? t.left : t.rest) }}</b>
+        <span class="gem" [style.--k]="on ? t.left / t.total : 1 - t.rest / t.full">
+          <app-icon [name]="on ? 'hunter' : s.icon" [size]="28" />
+          @if (on || t.rest) {
+            <b class="cost num">{{ secs(on ? t.left : t.rest) }}</b>
           }
         </span>
         <app-cue k="form" />

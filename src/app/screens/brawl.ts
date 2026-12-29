@@ -1,19 +1,21 @@
 import { signal } from '@angular/core';
-import { BufferAttribute, BufferGeometry, Mesh, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CircleGeometry, Group, Mesh, Vector3 } from 'three';
 import { Actor } from '../art/actor';
 import { COVERED } from '../art/combos';
 import { arrow, double, echo, veil } from '../art/doubles';
 import { aura } from '../art/aura';
 import { castSpell, debris, hurl, POSE, spellOf } from '../art/spells';
 import { Stage } from '../art/stage';
-import { claws, elemental, finisher, geyser } from '../art/strike';
+import { claws, elemental, finisher, flames, geyser } from '../art/strike';
 import { Telegraph } from '../art/telegraph';
 import { Skill } from '../core/data';
 import { AFFINITY, ElementId, ELEMENTS } from '../core/elements';
 import { Body } from '../core/motion';
 import { FORMS } from '../core/forms';
 import { ClassId } from '../core/models';
-import { aimed, Event, NOVA, Rival, Skirmish, waveAt } from '../core/skirmish';
+import { LAWS } from '../core/tower';
+import { aimed, BLAST, Event, FUSE, NOVA, Rival, Skirmish, waveAt } from '../core/skirmish';
+import type { Monarch } from '../core/monarch';
 
 /** What the fight needs from the world it happens in. */
 export interface Ring {
@@ -26,6 +28,8 @@ export interface Ring {
   /** Colour of the blows of the hunter, and of those of the creatures that follow. */
   hue(): string;
   petHue: () => string;
+  /** The monarch the hunter is being, if any. */
+  reign(): Monarch | null;
   /** Shakes what is in the hands. */
   buzz(ms: number | number[]): void;
   say(text: string, color: string, more?: string): void;
@@ -391,6 +395,8 @@ export class Brawl {
       team: [flat],
     });
     if (k.mult && (k.heal || k.shield)) s.pillar(flat, k.color, 0.7);
+    if (got.ultimate && to && ring.reign())
+      for (let i = 0; i < 6; i++) ring.later(300 + i * 130, () => this.pulse([to]));
     for (let i = 0; i < Math.max(1, k.hits); i++) ring.later(320 + i * 90, () => land(i));
     if (near && kind !== 'quake')
       for (let t = 500; t < k.hits * 90; t += 380) ring.later(t, () => hero.play('attack'));
@@ -416,6 +422,7 @@ export class Brawl {
       if (!fight.decoy) this.merge();
       this.twin?.update(dt);
     }
+    this.march(dt);
     for (const e of events) this.show(e);
     this.calm = fight.active || this.swing ? 0 : this.calm + dt;
     if (this.locked() !== !!fight.lock) this.locked.set(!!fight.lock);
@@ -503,6 +510,7 @@ export class Brawl {
               { ...ELEMENTS.fuego, n: r.burn > 0 ? 1 : 0 },
               { ...ELEMENTS.hielo, n: r.frozen > 0 ? 1 : 0 },
               { ...ELEMENTS.veneno, n: r.poison },
+              { ...LAWS.coraza, n: fight.exposed(r) ? 0 : 1 },
             ].filter((s) => s.n),
           }
         : null,
@@ -577,7 +585,7 @@ export class Brawl {
         this.number(
           at,
           String(e.amount) + (e.match === 1 && !e.proc ? '!' : ''),
-          e.pet ? ring.petHue() : e.proc ? e.color! : e.crit ? '#ffd257' : '#ffffff',
+          e.pet ? ring.petHue() : e.proc ? (e.color ?? ring.hue()) : e.crit ? '#ffd257' : '#ffffff',
           e.crit && !e.pet,
         );
         break;
@@ -676,7 +684,7 @@ export class Brawl {
         const at = this.front(hero, 0.8);
         hero.play('deflect');
         this.slow = 0.5;
-        ring.say('¡Parry!', '#cfe4ff');
+        ring.say('¡Parry!', '#cfe4ff', this.open);
         s.flash(at, '#cfe4ff', 4);
         s.impact(at, '#cfe4ff', 2.8, 0.45);
         s.loop(at, this.front(hero, 4), '#ffffff', 1.5, 0.4);
@@ -706,9 +714,24 @@ export class Brawl {
       }
       case 'dodge':
         this.slow = 0.45;
-        ring.say('Esquiva perfecta', '#9fe0ff');
+        ring.say('Esquiva perfecta', '#9fe0ff', this.open);
         s.flash(this.at(hero), '#9fe0ff', 3);
         this.ring.buzz(15);
+        break;
+      case 'fuse':
+        this.fuse(e.at.x, e.at.z);
+        break;
+      case 'blast': {
+        const at = new Vector3(e.at.x, s.floor(e.at.x, e.at.z) + 0.5, e.at.z);
+        s.puff(at, '#ff8a3c', 1.8, 0.6, 1);
+        s.impact(at, '#ff8a3c', 2.6);
+        s.shockwave(at, '#ff6a2e', BLAST * 0.55);
+        debris(s, at, '#ffb347', 14, 1.3, 0.08, true);
+        s.shake = Math.max(s.shake, 0.6);
+        break;
+      }
+      case 'pulse':
+        this.pulse(e.to);
         break;
       case 'heal':
         this.number(this.at(hero, 1), `+${e.amount}`, '#4fe08f', false);
@@ -759,6 +782,85 @@ export class Brawl {
         hero.die();
         this.slow = 0.9;
         ring.fallen(e.by);
+    }
+  }
+  /** What a good parry is worth in the weeks of armour. */
+  private get open() {
+    return this.fight.laws.has('coraza') ? 'Su coraza se abre' : undefined;
+  }
+  /** A circle that fills until it bursts. */
+  private fuse(x: number, z: number) {
+    const s = this.ring.stage;
+    const y = s.floor(x, z) + 0.05;
+    const g = new Group();
+    const disc = (r: number, o: number) => {
+      const m = new Mesh(new CircleGeometry(r, 40).rotateX(-Math.PI / 2), s.glow('#ff6a2e', o));
+      g.add(m);
+      return m;
+    };
+    disc(BLAST, 0.28);
+    const core = disc(BLAST, 0.5);
+    g.position.set(x, y, z);
+    s.spawn(g, FUSE, (k) => {
+      core.scale.setScalar(0.05 + k * 0.95);
+      core.position.y = 0.02;
+    });
+  }
+  /** The presence of a monarch, each in its own way. */
+  private pulse(to: Rival[]) {
+    const { ring } = this;
+    const m = ring.reign();
+    const s = ring.stage;
+    if (!m) return;
+    const hero = ring.hero();
+    const me = hero.root.position;
+    if (m.id === 'hielo') {
+      s.shockwave(me, m.color, 3);
+      s.puff(this.at(hero, 0.1), '#bfeeff', 1.4, 0.6);
+    }
+    if (m.id === 'fuego') flames(s, me, m.color, 2.4, 0.6, 5);
+    for (const r of to) {
+      const a = ring.view(r);
+      if (!a) continue;
+      const size = Math.min(1.8, a.tall / 1.9);
+      const base = a.root.position;
+      if (m.id === 'sombras') this.soldier(hero, r, m.color);
+      else if (m.id === 'bestias') claws(s, this.at(a), m.color, 1.3 * size, Math.random() * 3);
+      else if (m.id === 'fuego') flames(s, base, m.color, 1.1 * size, 0.6);
+      else elemental(s, m.element, this.at(a), base, size);
+    }
+  }
+  /** One of the army comes out of the ground, strikes and is gone. */
+  private soldier(hero: Actor, r: Rival, color: string) {
+    const { ring } = this;
+    const s = ring.stage;
+    const a = double(hero, color);
+    const w = Math.random() * 6.28;
+    const d = r.r + 1.1;
+    const at = new Vector3(r.x + Math.sin(w) * d, 0, r.z + Math.cos(w) * d);
+    at.y = s.floor(at.x, at.z);
+    a.root.position.copy(at);
+    a.root.rotation.y = w + Math.PI;
+    a.snap();
+    a.play('attack', Math.floor(Math.random() * 3));
+    this.army.push({ a, t: 0.62 });
+    s.scene.add(a.root);
+    s.puff(at, color, 0.7, 0.45);
+    ring.later(200, () => {
+      const foe = ring.view(r);
+      if (foe) s.slash(this.at(foe), color, 1.3, Math.random() * 3);
+    });
+  }
+  private readonly army: { a: Actor; t: number }[] = [];
+  private march(dt: number) {
+    for (let i = this.army.length - 1; i >= 0; i--) {
+      const o = this.army[i];
+      o.t -= dt;
+      o.a.update(dt);
+      if (o.t > 0) continue;
+      this.ring.stage.puff(this.at(o.a, 0.5), this.ring.reign()?.color ?? '#8f5bff', 0.6, 0.4);
+      o.a.dispose();
+      this.army.splice(i, 1);
     }
   }
   private spit(r: Rival) {
@@ -837,6 +939,7 @@ export class Brawl {
   }
   dispose() {
     this.merge();
+    this.army.forEach((o) => o.a.dispose());
     [...this.signs.values(), ...this.pool].forEach((t) => t.dispose());
   }
 }

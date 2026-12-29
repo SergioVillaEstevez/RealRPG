@@ -22,6 +22,7 @@ import { edgeTrail } from '../art/tools';
 import { Combat, CombatEvent } from '../core/combat';
 import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
 import { AFFINITY, blowColor, ELEMENTS } from '../core/elements';
+import { monarchOf } from '../core/monarch';
 import { kitOf } from '../core/skills';
 import { Evasion, EVASIONS, STYLES } from '../core/styles';
 import { GameService } from '../core/game.service';
@@ -780,7 +781,11 @@ export class Fight implements AfterViewInit, OnDestroy {
   protected readonly shadowy = this.game.spec()?.pets?.kind === 'sombra';
   protected readonly def = CLASSES[this.save.hero.cls];
   protected readonly evasion = EVASIONS[STYLES[this.save.hero.cls].dodge];
-  protected readonly kit = kitOf(this.save);
+  protected readonly kit = (() => {
+    const kit = kitOf(this.save);
+    // Out in the street there is no transformation, but the power is the same.
+    return { ...kit, ultimate: monarchOf(this.save)?.ultimate ?? kit.ultimate };
+  })();
   protected readonly ultimate = this.kit.ultimate ?? this.def.ultimate;
   private readonly spec = this.game.spec();
   private readonly squad = this.game.squad();

@@ -85,6 +85,18 @@ export const routes: Routes = [
     loadComponent: () => import('./screens/realm').then((m) => m.Realm),
   },
   {
+    path: 'torre',
+    canActivate: [hasHero],
+    data: { bare: true },
+    loadComponent: () => import('./screens/tower').then((m) => m.TowerScreen),
+  },
+  {
+    path: 'monarca',
+    canActivate: [hasHero],
+    data: { bare: true },
+    loadComponent: () => import('./screens/throne').then((m) => m.Throne),
+  },
+  {
     path: 'mazmorra',
     canActivate: [hasHero],
     data: { bare: true },

@@ -2,7 +2,7 @@ import { MAP, TOWNS, UNIQUES } from './realm';
 import { itemName, MONSTERS, RANKS, SLOTS } from './data';
 import { itemKey, PAGES } from './lore';
 import { CountId, Item, Save, Slot, StatId } from './models';
-import { FEATS, modernize, STORY } from './quests';
+import { FEATS, modernize, STORY, weekId } from './quests';
 import { TREES } from './skills';
 import { ROLES } from './styles';
 import { MOUNTS } from './mounts';
@@ -22,7 +22,7 @@ const TOP = RANKS.length - 1;
 function unlockAll(s: Save): Save {
   const nodes = Object.values(TREES).flatMap((t) => t.flatMap((b) => b.nodes));
   const skills = Object.fromEntries(nodes.map((n) => [n.id, n.max]));
-  const level = Math.max(s.level, 45);
+  const level = Math.max(s.level, 60);
   const piece = (slot: Slot, variant: number, cls = s.hero.cls): Item => ({
     id: `dev-${slot}-${variant}${slot === 'arma' ? cls : ''}`,
     slot,
@@ -135,6 +135,9 @@ function unlockAll(s: Save): Save {
         ...UNIQUES.flatMap((_, i) => (i === SELF ? [] : ['u' + i])),
       ]),
     ],
+    tower: { week: weekId(), top: 0, paid: [], ...s.tower, best: Math.max(s.tower?.best ?? 0, 60) },
+    // The choice of the throne is left to the player.
+    monarch: { xp: 0, paths: {}, ...s.monarch, level: Math.max(s.monarch?.level ?? 0, 30) },
     home: s.home ?? { stands: [null, null, null, null], store: [] },
     story: STORY.flatMap((c) => c.quests.map((q) => q.id)),
     feats: Object.fromEntries(FEATS.map((f) => [f.id, 3])),

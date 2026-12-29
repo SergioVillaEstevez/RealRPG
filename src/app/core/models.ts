@@ -163,6 +163,10 @@ export interface Save {
   /** Errands of the day, by their id: how much is done, or -1 once paid. */
   errands?: { day: number; list: Record<string, number> };
   home?: { stands: (Item | null)[]; store: Item[] };
+  /** Highest floor ever and this week, lords already paid this week, and the climb left halfway. */
+  tower?: { best: number; week: string; top: number; paid: number[]; floor?: number };
+  /** Passed the exam; the rest comes once the monarch has been chosen. */
+  monarch?: { id?: string; level: number; xp: number; paths: Record<string, number> };
   totals: { walk: number; wins: number; raids: number; chests: number };
 }
 

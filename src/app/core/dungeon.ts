@@ -83,6 +83,8 @@ export interface Solid {
   kind: 'pilar' | 'fuente' | 'cofre';
 }
 export interface Layout {
+  /** Nothing but the hall: neither door nor spring. */
+  bare?: boolean;
   rooms: Room[];
   packs: Pack[];
   chests: Chest[];

@@ -1,6 +1,7 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { GameService } from '../core/game.service';
+import { TOWER_LEVEL } from '../core/tower';
 import { Icon } from '../ui/icon';
 
 /** Where to play today: the virtual world, the real street or a single dungeon. */
@@ -34,13 +35,20 @@ import { Icon } from '../ui/icon';
           }}</span>
         </span>
       </a>
+      <a class="mode rise" routerLink="/torre">
+        <app-icon name="tower" [size]="36" />
+        <span>
+          <b class="impact">Torre del Primero</b>
+          <span>{{ tower() }}</span>
+        </span>
+      </a>
       <p class="small dim">El personaje, el equipo y el nivel son los mismos en todos los modos.</p>
     </div>
   `,
   styles: `
     .list {
       display: grid;
-      grid-template-rows: auto 1.35fr 1.35fr 1fr auto;
+      grid-template-rows: auto 1.3fr 1.3fr 1fr 1fr auto;
       gap: 12px;
       padding: calc(22px + env(safe-area-inset-top)) 18px calc(var(--nav) + 16px);
       overflow: auto;
@@ -115,13 +123,42 @@ import { Icon } from '../ui/icon';
         linear-gradient(0deg, rgba(10, 4, 8, 0.6), transparent 70%),
         radial-gradient(70% 130% at 84% 100%, #ff9a3c, #7c2c20 45%, transparent 75%), #1a0d14;
     }
-    .deep b {
+    .rise {
+      background:
+        linear-gradient(0deg, rgba(8, 6, 26, 0.7), transparent 72%),
+        linear-gradient(180deg, #2a2160, #a0507a 70%, #f0a066);
+    }
+    .rise::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      right: 5%;
+      bottom: 0;
+      width: 84px;
+      height: 96%;
+      background: #0c0e26;
+      clip-path: polygon(
+        50% 0,
+        60% 22%,
+        70% 24%,
+        68% 54%,
+        86% 57%,
+        84% 100%,
+        16% 100%,
+        14% 57%,
+        32% 54%,
+        30% 24%,
+        40% 22%
+      );
+    }
+    .deep b,
+    .rise b {
       font-size: 1.25rem;
     }
     @media (max-height: 520px) and (orientation: landscape),
       (min-width: 900px) and (orientation: landscape) {
       .list {
-        grid-template: auto minmax(0, 1fr) auto / 1.15fr 1.15fr 1fr;
+        grid-template: auto minmax(0, 1fr) auto / 1.2fr 1.2fr 1fr 1fr;
         padding: 18px var(--right) calc(12px + env(safe-area-inset-bottom)) var(--left);
       }
       h1,
@@ -136,7 +173,8 @@ import { Icon } from '../ui/icon';
         padding: 14px 16px 16px;
       }
       .mode b,
-      .deep b {
+      .deep b,
+      .rise b {
         font-size: 1.25rem;
       }
     }
@@ -144,4 +182,10 @@ import { Icon } from '../ui/icon';
 })
 export class Play {
   protected readonly game = inject(GameService);
+  protected readonly tower = computed(() => {
+    const { best, floor } = this.game.tower();
+    if (this.game.save()!.level < TOWER_LEVEL) return `Se abre en el nivel ${TOWER_LEVEL}.`;
+    if (floor) return `Te esperan en el piso ${floor}.`;
+    return best ? `Tu récord: piso ${best}.` : 'Sin techo. Reglas nuevas cada semana.';
+  });
 }

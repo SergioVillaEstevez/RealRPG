@@ -125,6 +125,12 @@ const BY_NAME: Record<string, Spell> = {
   'Caída del sol': 'meteor',
   'Cláusula de fuego': 'meteor',
   'Fin del contrato': 'void',
+  // Those of the monarchs.
+  Levantaos: 'souls',
+  'Era glacial': 'ice',
+  'Ley del colmillo': 'blades',
+  'Sol blanco': 'meteor',
+  'Juicio del cielo': 'holy',
 };
 export function spellOf(k: Pick<Skill, 'name' | 'anim' | 'mult' | 'heal'>): Spell {
   return (

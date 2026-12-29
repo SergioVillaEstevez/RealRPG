@@ -39,6 +39,8 @@ export type Metric =
   | 'codex'
   | 'bestiary'
   | 'level'
+  | 'tower'
+  | 'crown'
   | 'power'
   | MonsterId;
 
@@ -83,6 +85,8 @@ export function measure(s: Save): Record<Metric, number> {
     codex: s.codex?.items.length ?? 0,
     bestiary: all.filter(([, n]) => n > 0).length,
     level: s.level,
+    tower: s.tower?.best ?? 0,
+    crown: s.monarch?.level ?? 0,
     power: derive(s.hero.cls, s.level, s.stats, s.equip, bonusOf(s)).power,
     ...(Object.fromEntries(
       FAMILIES.map((m) => [m, (kills[m] ?? 0) + (kills[m + '*'] ?? 0)]),
@@ -394,6 +398,24 @@ const f = (
 
 export const FEATS: Feat[] = [
   f('nivel', 'Despertar', 'up', 'level', [7, 22, 45], 'Llega al nivel #', 'Alma de monarca'),
+  f(
+    'torre',
+    'Vértigo',
+    'tower',
+    'tower',
+    [10, 30, 60],
+    'Vence el piso # de la Torre',
+    'Escalón del cielo',
+  ),
+  f(
+    'trono',
+    'Corona',
+    'crown',
+    'crown',
+    [1, 10, 30],
+    'Llega al nivel # de monarca',
+    'Soberano absoluto',
+  ),
   f('poder', 'Presión', 'bolt', 'power', [1000, 2500, 5000], 'Alcanza # de poder', 'Presencia S'),
   f('pasos', 'Trotamundos', 'walk', 'walk', [5e3, 5e4, 25e4], 'Camina # km', 'Pies de viento'),
   f('dias', 'Constancia', 'sun', 'days', [2, 14, 60], 'Juega # días', 'Voluntad de hierro'),

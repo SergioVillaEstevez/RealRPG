@@ -6,9 +6,11 @@ import { Controls, Cue, CUES, PadState, Playable } from '../ui/controls';
 import { bound } from '../art/bound';
 import { alarm, glow, shadow } from '../art/dungeon-world';
 import { buildHunter } from '../art/hunter';
+import { buildRegalia, Regalia } from '../art/monarch';
 import { buildMonster } from '../art/monsters';
 import { TONE } from '../art/kit';
 import { Stage } from '../art/stage';
+import { aura } from '../art/aura';
 import { patiently } from '../art/toil';
 import { edgeTrail } from '../art/tools';
 import { CLASSES, RANK_COLORS } from '../core/data';
@@ -27,6 +29,7 @@ import {
 import { GameService } from '../core/game.service';
 import { ClassId, Encounter, Loot, Shadow, Spirit } from '../core/models';
 import { Body, RUN, SPRINT, WALK } from '../core/motion';
+import { CROWN, Monarch, REIGN_POWER, REIGN_REST, reignKit, reignTime } from '../core/monarch';
 import { At, Ground } from '../core/realm';
 import { randomSeed } from '../core/rng';
 import { rewards } from '../core/rules';
@@ -85,14 +88,24 @@ export abstract class Arena implements Playable {
   readonly level = computed(() => this.game.save()?.level ?? 1);
   /** The monster one has turned into. */
   readonly shape = signal<Spirit | null>(null);
-  /** Seconds left in that shape, and of rest until the next. */
-  readonly span = signal({ left: 0, total: 1, rest: 0 });
+  /** The monarch one is being now. */
+  readonly reign = signal<Monarch | null>(null);
+  /** Seconds left in that shape, and of rest until the next, out of how many. */
+  readonly span = signal({ left: 0, total: 1, rest: 0, full: FORM_REST });
   readonly spirit = this.game.form;
   readonly formName = formName;
+  /** What the button of the shape turns one into. */
+  readonly gift = computed(() => {
+    const m = this.game.save()?.form === CROWN ? this.game.monarch() : undefined;
+    if (m) return { name: m.name, color: m.color, icon: 'crown' };
+    const s = this.spirit();
+    return s ? { name: formName(s), color: GHOST, icon: 'spirit' } : null;
+  });
   readonly kit = computed(() => {
     const kit = kitOf(this.game.save()!);
     const s = this.shape();
-    return s ? formKit(kit, s) : kit;
+    const m = this.reign();
+    return s ? formKit(kit, s) : m ? reignKit(kit, m) : kit;
   });
   readonly ultimate = computed(
     () => this.kit().ultimate ?? CLASSES[this.game.save()!.hero.cls].ultimate,
@@ -127,6 +140,8 @@ export abstract class Arena implements Playable {
   /** The body one moves: the hunter, or the monster. */
   protected hero!: Actor;
   private human!: Actor;
+  private robe: Regalia | null = null;
+  private flare = 0;
   protected fight!: Skirmish;
   protected abstract readonly ground: Ground;
   protected abstract readonly body: Body;
@@ -189,6 +204,10 @@ export abstract class Arena implements Playable {
   protected dismount() {}
   /** A group has fallen. */
   protected won(_b: Band) {}
+  /** What falling costs. */
+  protected lose(enc: Encounter) {
+    this.game.finishFight(enc, false, 0, this.game.save()!.potions);
+  }
   /** What the feet raise, and whether they raise it at each step. */
   protected abstract soil(): { dust: string; bare: boolean };
 
@@ -219,7 +238,8 @@ export abstract class Arena implements Playable {
           const b = this.bands.get(r.group);
           return b?.actors[b.foes.indexOf(r)];
         },
-        hue: () => blowColor(this.kit().element),
+        hue: () => this.reign()?.color ?? blowColor(this.kit().element),
+        reign: () => this.reign(),
         petHue: () => this.game.spec()?.color ?? '#ffffff',
         buzz: (ms) => this.controls.buzz(ms),
         say: (t, c, m) => this.say(t, c, m),
@@ -257,6 +277,7 @@ export abstract class Arena implements Playable {
     this.shed();
     // The double was made out of the one who leaves.
     this.fight.decoy = null;
+    this.robe?.loosen();
     this.brawl()!.merge();
     this.dress(ready);
     const { gait, walking, lean } = old;
@@ -269,11 +290,17 @@ export abstract class Arena implements Playable {
     const save = this.game.save()!;
     this.vital = save.hp;
     const [me, s] = [this.game.derived()!, this.shape()];
-    this.fight.renew(s ? formStats(me, s) : me, save.level, save.hp, this.kit(), save.hero.cls);
+    const now = s
+      ? formStats(me, s)
+      : this.reign()
+        ? { ...me, atk: Math.round(me.atk * REIGN_POWER) }
+        : me;
+    this.fight.renew(now, save.level, save.hp, this.kit(), save.hero.cls);
   }
   protected quit() {
     if (this.fight) this.vitals();
     this.unforge();
+    this.robe?.dispose();
     this.brawl()?.dispose();
     this.timers.forEach(clearTimeout);
     removeEventListener('keydown', this.key);
@@ -990,7 +1017,10 @@ export abstract class Arena implements Playable {
   /** Into the monster, or back. */
   shift() {
     if (this.shape()) return this.unshape();
+    if (this.reign()) return this.abdicate();
     const s = this.spirit();
+    const m = this.gift()?.icon === 'crown' ? this.game.monarch() : undefined;
+    if (m) return this.enthrone(m);
     if (!s || this.busy() || this.span().rest > 0 || this.body.gliding) return;
     this.dismount();
     const { monster, boss } = s;
@@ -1011,7 +1041,7 @@ export abstract class Arena implements Playable {
     this.fight.shield = Math.max(this.fight.shield, this.fight.me.hp * 0.12);
     this.renew();
     const total = formTime(this.game.save()!, s);
-    this.span.set({ left: total, total, rest: 0 });
+    this.span.set({ left: total, total, rest: 0, full: FORM_REST });
     this.game.shifted();
     this.puffs(f.element ? ELEMENTS[f.element].color : GHOST, 2.4);
     this.brawl()!.slow = 0.4;
@@ -1033,8 +1063,57 @@ export abstract class Arena implements Playable {
     this.shed();
     old.dispose();
     this.renew();
-    this.span.set({ left: 0, total: 1, rest: FORM_REST });
+    this.span.set({ left: 0, total: 1, rest: FORM_REST, full: FORM_REST });
     if (!quiet) this.puffs(GHOST, 1.5);
+  }
+  /** One keeps the body and the weapon, and everything else changes. */
+  private enthrone(m: Monarch) {
+    if (this.busy() || this.span().rest > 0 || this.body.gliding) return;
+    this.dismount();
+    this.vitals();
+    this.robe = buildRegalia(m.id);
+    this.reign.set(m);
+    this.fight.reign = m.pulse;
+    this.renew();
+    this.fight.ult = 100;
+    this.fight.mana = 100;
+    this.fight.shield = Math.max(this.fight.shield, this.fight.me.hp * 0.2);
+    const total = reignTime(this.game.save()!.monarch!);
+    this.span.set({ left: total, total, rest: 0, full: REIGN_REST });
+    this.game.shifted();
+    this.puffs(m.color, 3);
+    const at = this.spot3(this.at, 0.1);
+    for (let i = 1; i < 4; i++)
+      this.later(i * 140, () => this.stage.shockwave(at, m.color, 1.6 + i));
+    this.stage.punch(this.spot3(this.at, 1), m.color, { smear: 0.5, lines: 0.9 });
+    this.brawl()!.slow = 0.7;
+    this.hero.play('guard');
+    this.say(m.name, m.color, `${total} segundos`);
+    this.controls.buzz([40, 30, 110]);
+  }
+  /** Down from the throne. */
+  private abdicate(quiet = false) {
+    const m = this.reign();
+    if (!m) return;
+    this.vitals();
+    this.reign.set(null);
+    this.fight.reign = null;
+    this.robe?.dispose();
+    this.robe = null;
+    this.renew();
+    this.span.set({ left: 0, total: 1, rest: REIGN_REST, full: REIGN_REST });
+    if (!quiet) this.puffs(m.color, 1.4);
+  }
+  /** Crown, mantle and the flames of the presence, while they last. */
+  private attire(dt: number) {
+    const m = this.reign();
+    if (!m || !this.robe) return;
+    this.robe.wear(this.human);
+    this.robe.update(dt);
+    this.flare -= dt;
+    if (this.flare > 0 || !this.human.root.visible) return;
+    this.flare = 0.5;
+    aura(this.stage, this.human.root.position, m.color, 0.72, 0.75);
   }
   /** Takes off the monster whatever has to be kept. */
   protected shed() {}
@@ -1048,8 +1127,9 @@ export abstract class Arena implements Playable {
   }
   private wane(dt: number) {
     const t = this.span();
-    if (this.shape()) {
-      if (t.left - dt <= 0) this.unshape();
+    this.attire(dt);
+    if (this.shape() || this.reign()) {
+      if (t.left - dt <= 0) this.shape() ? this.unshape() : this.abdicate();
       else this.span.set({ ...t, left: t.left - dt });
     } else if (t.rest > 0) this.span.set({ ...t, rest: Math.max(0, t.rest - dt) });
   }
@@ -1098,10 +1178,11 @@ export abstract class Arena implements Playable {
       this.unshape(true);
       this.human.die();
     }
+    this.abdicate(true);
     this.release();
     // Saved right away, so closing the game does not undo it.
     const { enc } = this.bands.get(by.group)!;
-    this.game.finishFight(enc, false, 0, this.game.save()!.potions);
+    this.lose(enc);
     this.caught = true;
     this.later(1500, () => this.fallen.set(true));
   }

@@ -44,6 +44,8 @@ import { bonusOf, canLearn, cleanLearned, equippedSkills, freePoints, nodeOf } f
 import { randomSeed, Rng } from './rng';
 import { SPEC_LEVEL, specCost, specOf, SPECS, squadOf } from './specs';
 import { itemKey, killKey } from './lore';
+import { CROWN, MonarchId, monarchOf, PathId, pointsLeft, reach, swapCost } from './monarch';
+import { isLord, lawsOf, prize, towerOf } from './tower';
 import { MOUNT_OF, stableOf } from './mounts';
 import { added, BREW, canMake, RECIPES } from './craft';
 import { advance, Chat, chatWith, Deed, DIARY, Errand, errandDay } from './tales';
@@ -381,7 +383,11 @@ export class GameService {
     });
   }
   become(key: string) {
-    this.patch((s) => (s.spirits?.some((o) => o.key === key) ? { form: key } : {}));
+    this.patch((s) =>
+      s.spirits?.some((o) => o.key === key) || (key === CROWN && s.monarch?.id)
+        ? { form: key }
+        : {},
+    );
   }
   shifted() {
     this.patch((s) => ({ counts: this.tally(s, { shifts: 1 }) }));
@@ -404,12 +410,14 @@ export class GameService {
   collect(loot: Loot): number {
     let overflow = 0;
     const before = this.save()?.level ?? 1;
+    const crown = this.save()?.monarch?.level ?? 0;
     this.patch((s) => {
       const room = Math.max(0, BAG_SIZE - s.bag.length);
       const lost = loot.items.slice(room);
       overflow = lost.length;
       let level = s.level;
       let xp = s.xp + Math.round(loot.xp * (s.fedUntil > Date.now() ? 1.1 : 1));
+      const won = xp - s.xp;
       while (xp >= xpNeeded(level)) xp -= xpNeeded(level++);
       const gained = level - s.level;
       return {
@@ -422,6 +430,7 @@ export class GameService {
         potions: s.potions + loot.potions,
         bag: [...loot.items.slice(0, room), ...s.bag],
         codex: noted(s, loot.items),
+        ...(s.monarch?.id && { monarch: reach(s.monarch, won) }),
         counts: this.tally(s, {
           gold: loot.gold,
           pieces: loot.items.length,
@@ -431,6 +440,8 @@ export class GameService {
     });
     const after = this.save()?.level ?? 1;
     if (after > before) this.levelUp.set(after);
+    const m = this.save()?.monarch;
+    if (m && m.level > crown) this.notify(`Monarca de nivel ${m.level}`, this.monarch()?.color);
     return overflow;
   }
 
@@ -708,6 +719,64 @@ export class GameService {
     );
   }
 
+  /* ---------- the tower and the throne ---------- */
+  readonly tower = computed(() => towerOf(this.save() ?? {}));
+  readonly laws = computed(() => lawsOf(this.tower().week));
+  readonly monarch = computed(() => monarchOf(this.save() ?? {}));
+  /** Begins a climb, rested, or goes on to the next floor of it. */
+  climb(floor: number, fresh = false) {
+    this.patch((s) => ({ tower: { ...towerOf(s), floor }, ...(fresh && { hp: 1 }) }));
+  }
+  /** Out of the tower: beaten or tired. */
+  descend() {
+    this.patch((s) => ({ tower: { ...towerOf(s), floor: undefined }, hp: 1 }));
+  }
+  /** A floor is clean. Its lord pays once a week. */
+  conquer(floor: number): { loot: Loot; overflow: number } | null {
+    const s = this.save()!;
+    const t = towerOf(s);
+    const pays = isLord(floor) && !t.paid.includes(floor);
+    this.patch(() => ({
+      tower: {
+        ...t,
+        best: Math.max(t.best, floor),
+        top: Math.max(t.top, floor),
+        paid: pays ? [...t.paid, floor] : t.paid,
+        // Closing the game now does not ask for the same floor again.
+        floor: floor + 1,
+      },
+      hp: Math.min(1, s.hp + 0.15),
+    }));
+    if (!pays) return null;
+    const loot = prize(floor, s.hero.cls, randomSeed());
+    return { loot, overflow: this.collect(loot) };
+  }
+  /** The exam has been passed: there is a throne to choose. */
+  ascend() {
+    this.patch((s) => (s.monarch ? {} : { monarch: { level: 0, xp: 0, paths: {} }, hp: 1 }));
+  }
+  /** The first choice is free; the level goes along with any other. */
+  reign(id: MonarchId): boolean {
+    const m = this.save()?.monarch;
+    if (!m || m.id === id) return false;
+    const essence = m.id ? swapCost(m.level) : 0;
+    if (this.save()!.essence < essence) return false;
+    this.patch((s) => ({ monarch: { ...m, id }, essence: s.essence - essence, form: CROWN }));
+    return true;
+  }
+  strengthen(id: PathId) {
+    this.patch((s) =>
+      s.monarch && pointsLeft(s.monarch) > 0
+        ? {
+            monarch: {
+              ...s.monarch,
+              paths: { ...s.monarch.paths, [id]: (s.monarch.paths[id] ?? 0) + 1 },
+            },
+          }
+        : {},
+    );
+  }
+
   /* ---------- dungeons ---------- */
   /** The one left halfway, unless the game has since changed how maps are made. */
   readonly run = computed(() => {
@@ -834,7 +903,8 @@ export class GameService {
   readonly title = computed(() => {
     const s = this.save();
     const f = s?.title && FEATS.find((x) => x.id === s.title);
-    return f && (s.feats?.[f.id] ?? 0) >= 3 ? f.title : '';
+    const worn = f && (s.feats?.[f.id] ?? 0) >= 3 ? f.title : '';
+    return worn || (s && monarchOf(s)?.name) || '';
   });
 
   private pay(loot: Partial<Loot>, minRank?: number) {

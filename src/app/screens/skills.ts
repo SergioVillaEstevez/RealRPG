@@ -92,19 +92,34 @@ const curve = (u: number, a: number, v: number, b: number) =>
               </button>
             }
           </div>
-          <a
-            class="path"
-            routerLink="/especialidad"
-            [queryParams]="{ rol: role() }"
-            [style.--c]="spec()?.color ?? '#8f6bff'"
-          >
-            <app-icon [name]="spec()?.icon ?? (s.level < min ? 'lock' : 'star')" />
-            <b class="grow">{{
-              spec()?.name ??
-                (s.level < min ? 'Especialidad en nivel ' + min : 'Especialidad de ' + name())
-            }}</b>
-            <app-icon name="next" [size]="18" />
-          </a>
+          <div class="ways">
+            <a
+              class="path"
+              routerLink="/especialidad"
+              [queryParams]="{ rol: role() }"
+              [style.--c]="spec()?.color ?? '#8f6bff'"
+            >
+              <app-icon [name]="spec()?.icon ?? (s.level < min ? 'lock' : 'star')" />
+              <b class="grow">{{
+                spec()?.name ??
+                  (s.level < min ? 'Especialidad en nivel ' + min : 'Especialidad de ' + name())
+              }}</b>
+              <app-icon name="next" [size]="18" />
+            </a>
+            @if (s.level >= 40) {
+              <a
+                class="path"
+                routerLink="/monarca"
+                [style.--c]="game.monarch()?.color ?? '#c9962e'"
+              >
+                <app-icon name="crown" />
+                <b class="grow">{{
+                  game.monarch()?.name ?? (s.monarch ? 'Elige tu trono' : 'El trono vacío')
+                }}</b>
+                <app-icon name="next" [size]="18" />
+              </a>
+            }
+          </div>
         </header>
 
         <div
@@ -704,8 +719,17 @@ const curve = (u: number, a: number, v: number, b: number) =>
       .slots button {
         padding-inline: 12px;
       }
+      .ways {
+        display: flex;
+        gap: 8px;
+      }
       .path {
+        flex: 1;
+        min-width: 0;
         margin-bottom: 8px;
+        padding: 4px 14px;
+        font-size: 0.9375rem;
+        line-height: 1.15;
       }
       .info {
         margin: 0 0 calc(10px + env(safe-area-inset-bottom));
