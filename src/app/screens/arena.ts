@@ -5,7 +5,7 @@ import { Actor, strideOf, turn } from '../art/actor';
 import { Controls, Cue, CUES, PadState, Playable } from '../ui/controls';
 import { bound } from '../art/bound';
 import { alarm, glow, shadow } from '../art/dungeon-world';
-import { buildHunter } from '../art/hunter';
+import { buildHunter, Poise, poise } from '../art/hunter';
 import { buildRegalia, Regalia } from '../art/monarch';
 import { buildMonster } from '../art/monsters';
 import { Rig, TONE } from '../art/kit';
@@ -28,7 +28,7 @@ import {
 } from '../core/forms';
 import { GameService } from '../core/game.service';
 import { ClassId, Encounter, Loot, Shadow, Spirit } from '../core/models';
-import { Body, RUN, SPRINT, WALK } from '../core/motion';
+import { Body, JUMP, RUN, SPRINT, WALK } from '../core/motion';
 import { CROWN, Monarch, REIGN_POWER, REIGN_REST, reignKit, reignTime } from '../core/monarch';
 import { At, Ground } from '../core/realm';
 import { randomSeed } from '../core/rng';
@@ -244,6 +244,7 @@ export abstract class Arena implements Playable {
         reign: () => this.reign(),
         petHue: () => this.game.spec()?.color ?? '#ffffff',
         buzz: (ms) => this.controls.buzz(ms),
+        draw: () => this.unsheathe(),
         say: (t, c, m) => this.say(t, c, m),
         later: (ms, fn) => this.later(ms, fn),
         cleared: (g, r) => this.cleared(g, r),
@@ -267,6 +268,8 @@ export abstract class Arena implements Playable {
     this.settle(this.hero, 1.5);
     this.stage.scene.add(this.hero.root);
     this.unedge?.();
+    this.hero.rooted = true;
+    this.hero.floor = (x, z) => this.ground.height(x, z);
     this.unedge = edgeTrail(this.stage, this.hero, hero.cls, blowColor(this.kit().element));
   }
   /** Puts on what has just been chosen. True when it was something else. */
@@ -326,6 +329,10 @@ export abstract class Arena implements Playable {
   /** Seconds that go by in the world: great moments last a little longer. */
   protected tempo(real: number): number {
     const brawl = this.brawl()!;
+    if (brawl.stop > 0) {
+      brawl.stop -= real;
+      return (this.dt = real * 0.03);
+    }
     this.dt = brawl.slow > 0 ? real * 0.28 : real;
     brawl.slow -= real;
     return this.dt;
@@ -384,23 +391,85 @@ export abstract class Arena implements Playable {
     const b = this.body;
     const l = busy ? 0 : Math.hypot(x, y);
     const [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)];
-    // In the middle of a swing the feet hardly move.
-    const n = Math.max(1, l) * (this.brawl()!.swing > 0 ? 1.7 : 1);
+    const brawl = this.brawl()!;
+    const n = Math.max(1, l);
+    const [wx, wz] = l ? [(x * c + y * s) / n, (y * c - x * s) / n] : [0, 0];
+    const way = Math.atan2(wx, wz);
+    brawl.wish = { l, way };
+    // In the middle of a swing the feet are for the blow.
+    const free = brawl.swing > 0 ? 0 : 1;
     const keys = this.keys.size > 0;
     b.step(dt, {
-      x: l ? (x * c + y * s) / n : 0,
-      z: l ? (y * c - x * s) / n : 0,
+      x: wx * free,
+      z: wz * free,
       sprint: this.dash || on('shift') > 0 || (!keys && l > 1.3),
       mount,
       pace: this.shape() ? FORMS[this.shape()!.monster].pace : 1,
     });
     const before = this.face;
-    const eye = this.caught ? null : this.brawl()!.gaze(l < 0.15 && b.roll <= 0);
-    if (eye !== null) this.face = turn(this.face, eye, dt * 16);
-    else if (b.speed > 0.4 && l > 0.05 && !this.caught)
-      this.face = turn(this.face, Math.atan2(b.vx, b.vz), dt * (b.gliding ? 3 : 11));
+    const eye = this.caught ? null : brawl.gaze(l < 0.15 && b.roll <= 0);
+    if (eye !== null) this.face = this.veerTo(eye, dt, 24, 20);
+    else if (b.gliding || b.aloft || b.roll > 0 || mount) {
+      if (b.speed > 0.4 && l > 0.05 && !this.caught)
+        this.face = turn(this.face, Math.atan2(b.vx, b.vz), dt * (b.gliding ? 3 : mount ? 11 : 16));
+    } else if (l > 0.15 && !this.caught) this.face = this.veerTo(way, dt, 17, 15);
+    else this.veer = 0;
     this.stride(dt, before);
+    if (!this.caught) this.bear(dt, l);
     return { x: x / n, l };
+  }
+  /** How fast it is turning. */
+  private veer = 0;
+  /** Turns as a body does: it takes an instant to start, and never goes past. */
+  private veerTo(to: number, dt: number, quick: number, most: number) {
+    const d = Math.atan2(Math.sin(to - this.face), Math.cos(to - this.face));
+    const want = Math.max(-most, Math.min(most, d * quick));
+    this.veer += (want - this.veer) * (1 - Math.exp(-dt * 34));
+    const go = this.veer * dt;
+    return this.face + (Math.abs(go) > Math.abs(d) ? d : go);
+  }
+  /** Out of a fight the weapon goes to the back. */
+  protected readonly packs: boolean = false;
+  private stowing = 0;
+  private bear(dt: number, l: number) {
+    const h = this.hero;
+    if (h !== this.human || this.shape()) return;
+    const brawl = this.brawl()!;
+    const { cls } = this.game.save()!.hero;
+    // On the move the weapon goes low; the guard is for standing in front of someone.
+    const still = l < 0.15 || brawl.swing > 0;
+    const calm = !brawl.on && this.packs && brawl.rested > 5.5;
+    const how: Poise = brawl.on && still ? 'guardia' : calm ? 'libre' : 'calma';
+    if (how !== 'libre') {
+      this.stowing = 0;
+      return poise(h, cls, how);
+    }
+    if (h.away || !this.game.save()!.equip.arma) return poise(h, cls, 'libre');
+    // Standing, the hand takes it there; at a run it is only a glint.
+    if (!this.stowing) {
+      if (h.acting !== null) return;
+      if (l < 0.15 && !this.mounted() && this.lived > 2) h.play('sheathe');
+      this.stowing = h.acting === null ? 0.01 : 0.19;
+      return;
+    }
+    if ((this.stowing -= dt) > 0) return;
+    this.stowing = 0;
+    poise(h, cls, 'libre');
+    if (this.lived > 2) this.glint();
+  }
+  /** Seconds since one came in. */
+  private lived = 0;
+  private glint() {
+    const at = this.spot3(this.at, 1.25);
+    this.stage.burst(at, STYLES[this.game.save()!.hero.cls].color, 8, 0.5);
+  }
+  /** The weapon to the hand, at once. */
+  protected unsheathe() {
+    this.brawl()!.wake();
+    if (this.hero !== this.human || !this.human.away) return;
+    poise(this.human, this.game.save()!.hero.cls, 'guardia');
+    this.stage.loop(this.spot3(this.at, 1.1), this.stage.camera.position, '#ffffff', 0.5, 0.18);
+    this.glint();
   }
   /** Speed of the last frame. */
   private pushed = 0;
@@ -408,10 +477,15 @@ export abstract class Arena implements Playable {
   private stride(dt: number, before: number) {
     const b = this.body;
     // Against a wall the legs stop too.
-    const v = b.speed * (b.free < 0.3 && b.roll <= 0 ? 0.12 : 1);
+    const blow = this.brawl()!.swing > 0 && !this.shape();
+    const v = blow ? 0 : b.speed * (b.free < 0.3 && b.roll <= 0 ? 0.12 : 1);
     const h = this.hero;
     const k = Math.min(1, dt * 10);
+    this.lived += dt;
     h.walking += (Math.min(1, v / 1.4) - h.walking) * k;
+    h.loft = [b.vy / JUMP, Math.min(1, b.speed / RUN)];
+    // Stopping is not walking slower and slower: the last step is the feet's own.
+    if (!this.brawl()!.wish.l && v < 2.4 && b.roll <= 0) h.walking = 0;
     if (this.shape()) {
       // Monsters have their own way of walking.
       h.pace = Math.max(0.8, v / 3.4 / Math.sqrt(h.tall / 1.9));
@@ -477,6 +551,11 @@ export abstract class Arena implements Playable {
       } else if (f === 'frena') {
         if (own) this.hero.play('skid');
         ring(4, 0.5);
+      } else if (f === 'para') {
+        if (own) this.hero.play('halt');
+        ring(2, 0.3);
+      } else if (f === 'gira') {
+        ring(3, 0.4);
       } else if (f === 'planea') {
         this.hero.free();
         this.stage.burst(at, this.game.save()!.hero.look.aura, 18, 0.9);
@@ -768,6 +847,7 @@ export abstract class Arena implements Playable {
     this.muster();
     this.plant();
     this.hero.snap();
+    this.unsheathe();
     this.hero.play('swap');
     const { color } = STYLES[cls];
     const at = this.spot3(this.at, 1);

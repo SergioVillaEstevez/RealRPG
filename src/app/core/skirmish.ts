@@ -703,7 +703,7 @@ export class Skirmish {
     if (r.hp <= 0) return this.fell(r);
     if (!proc) {
       const last = from !== 'basic' || !!blow?.last;
-      const v = (last ? 5 : 2) * (r.foe.boss ? 0.2 : 1) * (pet ? 0.3 : 1);
+      const v = (last ? 7 : 2.8) * (r.foe.boss ? 0.2 : 1) * (pet ? 0.3 : 1);
       const a = way(this.hero, r);
       [m.vx, m.vz] = [Math.sin(a) * v, Math.cos(a) * v];
       // The light blows of monsters can be cut short; the heavy ones, only by stunning.

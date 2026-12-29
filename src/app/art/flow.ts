@@ -142,16 +142,21 @@ export class Flow {
     for (const [n, b] of Object.entries(this.rig.bones))
       this.from[n] = [b.rotation.x, b.rotation.y, b.rotation.z];
   }
-  /** A blow given or taken shakes the joints. */
-  jar(power: number) {
+  /** A blow given or taken shakes the joints, away from where it comes: `way` is where it goes, zero
+   * being ahead. */
+  jar(power: number, way = Math.PI) {
     const push = (n: string, a: number, w: number) => {
       if (this.rig.bones[n]) (this.v[n] ??= [0, 0, 0])[a] += w * power;
     };
-    const side = Math.random() < 0.5 ? -1 : 1;
-    push('torso', 0, -5);
-    push('torso', 1, 4 * side);
-    push('head', 0, -8);
+    const [ahead, side] = [Math.cos(way), Math.sin(way)];
+    push('torso', 0, 6 * ahead);
+    push('torso', 2, -6 * side);
+    push('torso', 1, (Math.random() < 0.5 ? -1 : 1) * 3 + side * 3);
+    push('head', 0, 9 * ahead);
+    push('head', 2, -7 * side);
     push('armL', 0, 6);
+    push('armL', 2, 4);
+    push('armR', 2, -3);
     push('foreR', 0, -7);
     push('foreL', 0, -6);
   }

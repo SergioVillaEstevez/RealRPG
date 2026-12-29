@@ -662,10 +662,11 @@ export class Puppet {
     }
   }
   /** Closes the fingers around what they hold, or lets them rest. */
-  private clench() {
+  private clench(loose = false) {
     const holds = (n: string) => !!this.rig.bones[n]?.children.length;
     for (const [s, n, side] of SIDES) {
-      const fist = holds('arms' + s) || (s === 'L' && (this.both || holds('shield')));
+      const fist =
+        (!loose && holds('arms' + s)) || (s === 'L' && ((this.both && !loose) || holds('shield')));
       this.full[s] = fist;
       for (const [i, f] of ['Index', 'Middle', 'Ring', 'Little'].entries())
         for (const [j, part] of ['Proximal', 'Intermediate', 'Distal'].entries()) {
@@ -679,6 +680,11 @@ export class Puppet {
       thumb('Intermediate', 0, fist ? 0.75 : 0.15, 0);
       thumb('Distal', 0, fist ? 0.7 : 0.1, 0);
     }
+  }
+
+  /** Lets go of the weapon, or takes it again. */
+  grasp(away: boolean) {
+    this.clench(away);
   }
 
   /* ---------- moving ---------- */

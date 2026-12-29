@@ -25,7 +25,7 @@ export interface Wish {
   /** Times the speed on foot, in the shape of something else. */
   pace?: number;
 }
-export type Feat = 'salta' | 'aterriza' | 'golpe' | Dash | 'planea' | 'frena';
+export type Feat = 'salta' | 'aterriza' | 'golpe' | Dash | 'planea' | 'frena' | 'para' | 'gira';
 
 /** The body of the hunter: runs, jumps, rolls and glides. Knows nothing of screens. */
 export class Body {
@@ -49,6 +49,16 @@ export class Body {
   /** Seconds since the last roll began. */
   rolled = 9;
   private shoved = 0;
+  /** A step into a blow: which way, how far, and when. */
+  private thrust: {
+    x: number;
+    z: number;
+    far: number;
+    wait: number;
+    time: number;
+    t: number;
+  } | null = null;
+  private went = false;
   private rest = 0;
   private fast = 0;
   private wish: Wish = { x: 0, z: 0, sprint: false, mount: 0 };
@@ -71,6 +81,7 @@ export class Body {
     this.at = { ...at };
     this.y = this.ground.height(at.x, at.z) + up;
     this.vx = this.vz = this.vy = this.roll = 0;
+    this.thrust = null;
     this.aloft = up > 0.1;
     this.gliding = false;
   }
@@ -82,6 +93,7 @@ export class Body {
   /** Jumps from the ground; in the air, opens or folds the wings, if there is a sky. */
   jump(): boolean {
     if (this.roll > 0) return false;
+    this.thrust = null;
     if (this.aloft) {
       if (this.wish.mount) return false;
       if (this.gliding) this.gliding = false;
@@ -114,6 +126,7 @@ export class Body {
     [this.vx, this.vz] = [dx * speed, dz * speed];
     this.roll = time;
     this.rolled = 0;
+    this.thrust = null;
     this.pay(COST.roll);
     this.feats.push(dash);
     return true;
@@ -123,6 +136,16 @@ export class Body {
     if (this.aloft || this.roll > 0) return;
     [this.vx, this.vz] = [vx, vz];
     this.shoved = 0.3;
+    this.thrust = null;
+  }
+  /** Goes into a blow: the feet wait for the arm, and then the whole body goes with it. It covers those
+   * metres exactly, and ends the roll it was in. */
+  lunge(way: number, far: number, wait: number, time: number) {
+    if (this.aloft || this.wish.mount) return;
+    this.roll = 0;
+    this.shoved = 0;
+    const [x, z] = [Math.sin(way), Math.cos(way)];
+    this.thrust = { x, z, far, wait, time, t: 0 };
   }
   step(dt: number, wish: Wish) {
     this.wish = wish;
@@ -137,6 +160,10 @@ export class Body {
     if (wish.mount) top = (this.sprinting ? 1.3 : l < 0.62 ? 0.5 : 1) * RUN * wish.mount;
     else top *= wish.pace ?? 1;
     if (this.gliding) top = GLIDE;
+    if (this.ended) {
+      this.vx = this.vz = 0;
+      this.ended = false;
+    }
     const was = this.speed;
     if (this.roll > 0) {
       this.roll -= dt;
@@ -160,7 +187,16 @@ export class Body {
         if (was > 0.1) [this.vx, this.vz] = [this.vx * n, this.vz * n];
       }
     }
-    if (this.shoved > 0) this.fast = 0;
+    if (this.thrust) this.drive(dt, this.thrust);
+    const [dash, run] = [this.roll > 0 || this.shoved > 0 || !!this.thrust, was > RUN * 0.72];
+    // A run that ends, or that turns round, asks for a foot in the ground.
+    if (run && !dash && !this.aloft && !wish.mount) {
+      if (!go && this.went && this.fast <= 0) this.feats.push('para');
+      if (go && this.vx * wish.x + this.vz * wish.z < -this.speed * l * 0.3)
+        this.feats.push('gira');
+    }
+    this.went = go;
+    if (this.shoved > 0 || this.thrust) this.fast = 0;
     else if (this.speed > RUN * 1.15) this.fast = 0.25;
     else this.fast -= dt;
     if (!go && this.fast > 0 && !this.aloft && this.roll <= 0 && was > 3) {
@@ -215,6 +251,22 @@ export class Body {
     if (this.rest <= 0 && !this.aloft) this.stamina = Math.min(100, this.stamina + 28 * dt);
     if (this.stamina > 25) this.spent = false;
   }
+  private drive(dt: number, t: NonNullable<Body['thrust']>) {
+    if (this.aloft) return void (this.thrust = null);
+    const from = Math.max(0, t.t - t.wait) / t.time;
+    t.t += dt;
+    const to = Math.min(1, Math.max(0, t.t - t.wait) / t.time);
+    if (!to) return;
+    // It leaves at once and lands softly.
+    const at = (u: number) => u * (1.5 - 0.5 * u * u);
+    const v = (t.far * (at(to) - at(from))) / Math.max(dt, 1e-4);
+    [this.vx, this.vz] = [t.x * v, t.z * v];
+    if (to < 1) return;
+    this.thrust = null;
+    // What is left of it dies in the next step.
+    this.ended = true;
+  }
+  private ended = false;
   /** Way to the nearest land. */
   private shore(): [number, number] {
     for (let d = 2; d < 60; d += 2)

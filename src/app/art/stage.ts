@@ -131,6 +131,16 @@ export class Stage {
   /** Last moment before drawing, with the camera already in place. */
   beforeDraw: (() => void) | null = null;
   shake = 0;
+  /** What a blow does to the camera: it gives to a side, and comes back. */
+  private readonly recoil = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+  /** Pushes the view: to its right, up, and forward. */
+  nudge(x: number, y: number, z = 0) {
+    if (this.calm) return;
+    const r = this.recoil;
+    r.vx += x;
+    r.vy += y;
+    r.vz += z;
+  }
   /** Height of the ground; indoors, always zero. */
   floor: (x: number, z: number) => number = () => 0;
   readonly open: boolean;
@@ -261,12 +271,28 @@ export class Stage {
       this.camera.rotation.z += Math.sin(this.time * 70) * 0.012 * this.shake;
       this.camera.rotation.x += Math.cos(this.time * 83) * 0.012 * this.shake;
     }
+    const r = this.recoil;
+    const h = dt / 4;
+    for (let i = 0; i < 4; i++)
+      for (const [a, v] of [
+        ['x', 'vx'],
+        ['y', 'vy'],
+        ['z', 'vz'],
+      ] as const) {
+        r[v] -= (r[a] * 420 + r[v] * 24) * h;
+        r[a] += r[v] * h;
+      }
+    this.camera.rotation.y -= r.x;
+    this.camera.rotation.x += r.y;
+    const ahead = this.camera.getWorldDirection(new Vector3()).multiplyScalar(r.z);
+    this.camera.position.add(ahead);
     this.settle(dt);
     this.kindle(dt);
     this.beforeDraw?.();
     this.develop();
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
+    this.camera.position.sub(ahead);
   };
 
   private develop() {

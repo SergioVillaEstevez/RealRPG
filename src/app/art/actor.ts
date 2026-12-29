@@ -1,5 +1,6 @@
 import { Group } from 'three';
 import type { Blow } from '../core/skirmish';
+import { Feet } from './feet';
 import { Flow } from './flow';
 import { Rig, V3 } from './kit';
 import type { Puppet } from './vroid';
@@ -24,6 +25,8 @@ export type Anim =
   | 'roll'
   | 'land'
   | 'skid'
+  | 'halt'
+  | 'sheathe'
   | 'leap'
   | 'shade'
   | 'blink'
@@ -97,6 +100,18 @@ export class Actor {
   brace: Pose | null = null;
   /** In the middle of a blow. */
   swinging = false;
+  /** The blade is cutting the air right now. */
+  cutting = false;
+  /** Height of the ground, where it is not flat. */
+  floor?: (x: number, z: number) => number;
+  /** Someone else carries it forward in its blows: the pose only leans into them. */
+  rooted = false;
+  /** On guard. */
+  alert = false;
+  /** With empty hands: what it fights with is on its back. */
+  away = false;
+  /** In the air, how fast it goes up (1) or down (-1), and how fast it goes ahead. */
+  loft: [number, number] = [0, 0];
   private combo = 0;
   private since = 9;
   private t = 0;
@@ -106,13 +121,16 @@ export class Actor {
   private fall = 0;
   private readonly at: V3 = [0, 0, 0];
   private readonly flow: Flow;
+  private readonly feet: Feet;
+  /** How far it trembles, stuck on the blow it has just taken. */
+  private shiver = 0;
   /** How closely the legs follow their steps: they would lag behind if eased like the rest. */
   private crisp = 7;
 
   constructor(
     readonly rig: Rig,
     readonly height: number,
-    private readonly idle: Pose,
+    private idle: Pose,
     private readonly clips: Clips,
     private readonly motion: (a: Actor, time: number, pose: Pose) => void,
     private readonly moves?: Moves,
@@ -122,6 +140,7 @@ export class Actor {
     this.root = rig.root;
     this.size = rig.root.scale.y;
     this.flow = new Flow(rig, this.at);
+    this.feet = new Feet(rig);
     this.snap();
   }
 
@@ -131,10 +150,22 @@ export class Actor {
   }
   /** Jump straight to the idle pose. */
   snap() {
+    this.feet.lose();
     for (const [n, b] of Object.entries(this.rig.bones)) {
       const p = this.idle[n] ?? this.rig.rest[n];
       b.rotation.set(p[0], p[1], p[2]);
     }
+  }
+  /** From now on it rests like this. */
+  stance(p: Pose) {
+    this.idle = p;
+  }
+  get still(): Pose {
+    return this.idle;
+  }
+  /** Seconds of the clip it is acting; none, nothing. */
+  get acting(): number | null {
+    return this.clip ? this.t : null;
   }
   /** Whether it knows how to do that in particular. */
   has(a: Anim) {
@@ -162,6 +193,7 @@ export class Actor {
   gaze: [number, number] | null = null;
   private readonly eyes: [number, number] = [0, 0];
   private begin(c: Clip) {
+    this.feet.undo();
     this.clip = c;
     this.t = 0;
     this.unwind();
@@ -205,12 +237,13 @@ export class Actor {
   private last = 0;
   /** Drops the pose it was holding. */
   free() {
+    if (this.clip) this.unwind();
     this.clip = null;
-    this.swinging = false;
+    this.swinging = this.cutting = false;
   }
   hit() {
     // Fast combos would otherwise keep the target solid white.
-    if (this.flash < 0.05) this.flash = 0.45;
+    if (this.flash < 0.05) this.flash = 0.34;
   }
   /** Back on its feet, as good as new. */
   rise() {
@@ -227,6 +260,7 @@ export class Actor {
   }
 
   update(dt: number) {
+    this.feet.undo();
     this.live(dt);
     this.puppet?.follow(dt, this.swinging || !!this.clip?.hold);
   }
@@ -236,7 +270,7 @@ export class Actor {
     const u = this.rig.skin.u;
     u.uTime.value = this.time;
     u.uWind.value += (this.walking * 0.7 - u.uWind.value) * Math.min(1, dt * 4);
-    this.flash = Math.max(0, this.flash - dt * 5);
+    this.flash = Math.max(0, this.flash - Math.max(dt, 0.008) * 5);
     u.uFlash.value = this.flash;
     // Blink now and then, and wince when hit.
     this.blink -= dt;
@@ -252,6 +286,14 @@ export class Actor {
       if (key) {
         pose = this.flow.aim(this.clip, this.t, this.idle);
         speed = Math.max(20, key[2] ?? 18);
+        // The light starts and ends with the cut, not with the arm that is drawn back.
+        const cut = this.clip.keys.findIndex(([, , n]) => (n ?? 0) >= 34);
+        const from = this.clip.keys.slice(0, cut).reduce((n, [d]) => n + d, 0);
+        const own = this.clip.keys.filter(([, , n]) => (n ?? 0) >= 34);
+        const long = own.reduce((n, [d]) => n + d, 0);
+        this.cutting =
+          this.swinging && cut >= 0 && this.t > from - 0.03 && this.t < from + long + 0.07;
+        if (this.rooted && pose['at']) pose['at'][2] *= 0.3;
         const { hold } = this.clip;
         if (hold && this.rig.bones['torso']) {
           // The strain before the blow is seen in the whole body.
@@ -262,7 +304,7 @@ export class Actor {
         this.alive?.(this, this.time, pose);
       } else {
         this.clip = null;
-        this.swinging = false;
+        this.swinging = this.cutting = false;
         this.unwind();
       }
     }
@@ -298,7 +340,14 @@ export class Actor {
     const { flow } = this;
     if (!this.dead) {
       flow.chase(pose, speed, dt, steps && !this.horse ? this.crisp : 0);
-      this.settle(flow.plant(dt, !!this.clip && !this.air));
+      this.settle(flow.plant(dt, !steps && !this.air && !this.horse));
+      if (this.air || this.horse) this.feet.lose();
+      else if (!this.flies)
+        this.feet.plant(dt, {
+          hold: !steps && this.at[1] < 0.1,
+          quick: !!this.clip,
+          floor: this.floor,
+        });
       return;
     }
     flow.calm();
@@ -315,7 +364,10 @@ export class Actor {
   }
   private settle(y: number) {
     const body = this.rig.bones['body'];
-    if (body) body.position.set(this.at[0], this.rig.rest['bodyPos'][1] + y, this.at[2]);
+    // It trembles from one frame to the next, even if time stands still.
+    this.shiver *= -0.86;
+    const x = this.at[0] + (Math.abs(this.shiver) > 0.004 ? this.shiver : 0);
+    if (body) body.position.set(x, this.rig.rest['bodyPos'][1] + y, this.at[2]);
   }
   /** A full turn ends where it began, instead of going back. */
   private unwind() {
@@ -325,8 +377,14 @@ export class Actor {
     if (hand) hand.set(hand.x, short(hand.y), short(hand.z));
   }
   /** The joints feel a blow, given or taken. */
-  jar(power = 1) {
-    if (!this.dead) this.flow.jar(power);
+  jar(power = 1, way?: number) {
+    if (this.dead) return;
+    // From where it is hit, as it sees it.
+    this.flow.jar(power, way === undefined ? undefined : way - this.root.rotation.y);
+  }
+  /** Stuck on a blow, it trembles. */
+  tremble(power: number) {
+    if (!this.dead) this.shiver = 0.05 * power;
   }
   /** The same one again, that moves by itself. */
   double(): Actor {
@@ -343,6 +401,9 @@ export class Actor {
       this.moves,
       this.alive,
     );
+    a.laden = this.laden;
+    a.away = this.away;
+    a.floor = this.floor;
     a.puppet = this.puppet?.twin(rig);
     return a;
   }

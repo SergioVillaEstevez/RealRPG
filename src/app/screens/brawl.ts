@@ -32,6 +32,8 @@ export interface Ring {
   reign(): Monarch | null;
   /** Shakes what is in the hands. */
   buzz(ms: number | number[]): void;
+  /** The weapon to the hand, if it was on the back. */
+  draw(): void;
   say(text: string, color: string, more?: string): void;
   later(ms: number, fn: () => void): void;
   /** All those that came together have fallen. */
@@ -107,6 +109,15 @@ export class Brawl {
   swing = 0;
   /** Seconds in which time runs slowly. */
   slow = 0;
+  /** Seconds in which it stands still: the blade has met something. */
+  stop = 0;
+  /** Where the hand asks to go, and how much. */
+  wish = { l: 0, way: 0 };
+  /** What was asked for a moment too early: it is done as soon as it can be. */
+  private want: { t: number; go: () => boolean } | null = null;
+  /** Seconds since the last swing began, and those until walking away can cut it short. */
+  private since = 9;
+  private due = 0;
   /** The last one that was hit, to show its life. */
   private last?: Rival;
   private calm = 9;
@@ -130,6 +141,14 @@ export class Brawl {
     return this.calm < 2.5 || !!this.fight.lock;
   }
 
+  /** Seconds since the last of it. */
+  get rested() {
+    return this.calm;
+  }
+  /** A weapon has just been drawn. */
+  wake() {
+    this.calm = Math.min(this.calm, 2.5);
+  }
   /** Blows are still in the air: nobody wants to pick flowers. */
   get hot() {
     return this.calm < 1.2;
@@ -182,30 +201,39 @@ export class Brawl {
     return true;
   }
   strike() {
+    if (!this.blow()) this.want = { t: 0.3, go: () => this.blow() };
+  }
+  private blow(): boolean {
     const { ring, fight } = this;
     const { body } = ring;
-    if (body.gliding || body.high > 2.5) return;
+    if (body.gliding || body.high > 2.5) return false;
     const hit = fight.attack();
-    if (!hit) return;
+    if (!hit) return false;
+    this.want = null;
+    ring.draw();
     const hero = ring.hero();
     const { step, last, to } = hit;
+    const chain = fight.steps[step];
+    const at = chain.at ?? 0.15;
     const beast = !!fight.shape;
     // A monster throws what it has with a roar.
     hero.play(!beast || fight.melee ? 'attack' : 'roar', beast ? undefined : step);
-    this.swing = Math.min(0.5, fight.steps[step].cd * 0.72);
-    if (to) this.face = this.way(to);
+    this.swing = chain.cd;
+    this.since = 0;
+    this.due = at + (fight.melee ? 0.12 : 0.06) + ((chain.hits ?? 1) - 1) * 0.09;
+    // Without a foe, the blow goes where the hand says.
+    this.face = to ? this.way(to) : this.wish.l > 0.15 ? this.wish.way : null;
     if (fight.melee) {
       if (!beast) this.blade(step);
       // Each blow takes a step towards the foe, but never through it.
-      const gap = to ? this.far(to) - to.r - 1 : 0.35;
-      const a = this.face ?? hero.root.rotation.y;
-      const v = Math.max(0, Math.min(to ? 2.4 : 0.5, gap)) * 9;
-      if (to && this.far(to) > 6) return;
-      body.shove(Math.sin(a) * v, Math.cos(a) * v);
+      const near = !!to && this.far(to) < 6;
+      const far = near ? Math.min(2.7, Math.max(0.08, this.far(to) - to.r - 1.05)) : 0.55;
+      const time = last ? 0.17 : 0.13;
+      const wait = Math.max(0, at - time + 0.02);
+      body.lunge(this.face ?? hero.root.rotation.y, far, wait, time);
     } else if (to) {
       if (last && !beast && fight.cls === 'arquero') {
-        const a = this.way(to);
-        body.shove(-Math.sin(a) * 9, -Math.cos(a) * 9);
+        body.lunge(this.way(to) + Math.PI, 1.7, 0.07, 0.34);
       }
       this.launch(hero, to, step, beast ? null : fight.cls);
       if (this.twin && fight.decoy) {
@@ -215,6 +243,7 @@ export class Brawl {
         this.launch(this.twin, to, step, fight.cls, 100);
       }
     }
+    return true;
   }
   /** What leaves the hands towards the foe: an orb, an arrow or a light. */
   private launch(from: Actor, to: Rival, step: number, cls: ClassId | null, late = 0) {
@@ -288,16 +317,27 @@ export class Brawl {
   }
   /** Gets out of the way as the weapon in hand does it. */
   evade(face: number) {
+    if (!this.slip(face)) this.want = { t: 0.22, go: () => this.slip(face) };
+  }
+  private slip(face: number): boolean {
     const { ring, fight } = this;
     const { body, stage: s } = ring;
     const kind = fight.dodge;
     const hero = ring.hero();
-    if (kind === 'rueda') return void body.dive(face);
+    // Whatever the arm was doing, it stops here.
+    const go = (ok: boolean) => {
+      if (!ok) return false;
+      this.swing = this.stop = 0;
+      this.face = this.want = null;
+      ring.draw();
+      return true;
+    };
+    if (kind === 'rueda') return go(body.dive(face));
     const here = hero.root.position.clone();
     if (kind === 'sombra' || kind === 'clon') {
       // With nowhere to go, the mage steps back from the foe.
       const to = fight.lock ? this.way(fight.lock) : face;
-      if (!body.dive(kind === 'clon' ? to + Math.PI : face, kind)) return;
+      if (!go(body.dive(kind === 'clon' ? to + Math.PI : face, kind))) return false;
       fight.evade();
       if (kind === 'sombra') {
         hero.play('shade');
@@ -307,20 +347,20 @@ export class Brawl {
           ring.later(i * 42, () => echo(s, hero, i % 2 ? '#3b1a78' : SHADE, 0.36));
         s.puff(here.add(new Vector3(0, 0.7, 0)), SHADE, 0.5, 0.4);
         s.gather(this.at(hero), SHADE, 14, 0.9);
-        return;
+        return true;
       }
       hero.play('blink');
       echo(s, hero, TWIN, 0.3);
       s.puff(this.at(hero), '#8f7dff', 0.55, 0.4);
       if (fight.decoy && !this.twin) this.split(hero, here);
-      return;
+      return true;
     }
-    if (fight.dodgeCd > 0 || !body.brace(kind === 'parada' ? 9 : 20)) return;
+    if (fight.dodgeCd > 0 || !go(body.brace(kind === 'parada' ? 9 : 20))) return false;
     fight.evade();
     if (kind === 'parada') {
       hero.play('parry');
       s.loop(this.front(hero, 0.6), this.front(hero, 4), '#cfe4ff', 0.75, 0.24, true);
-      return;
+      return true;
     }
     hero.play('nova');
     s.gather(this.at(hero), NOVA_HUE, 24, 1.3);
@@ -336,6 +376,7 @@ export class Brawl {
       s.shake = Math.max(s.shake, 0.4);
       ring.buzz(30);
     });
+    return true;
   }
   /** The double of the mage, while it lasts. */
   private twin: Actor | null = null;
@@ -358,6 +399,8 @@ export class Brawl {
     const got = fight.cast(slot);
     if (got === 'lejos') return ring.say('No hay nadie a tu alcance', '#8fc9ff');
     if (!got) return;
+    ring.draw();
+    this.want = null;
     const { skill: k, to } = got;
     const kind = spellOf(k);
     const hero = ring.hero();
@@ -365,6 +408,8 @@ export class Brawl {
     const pose = k.mult ? POSE[kind](k.anim, k.hits) : 'guard';
     hero.play(hero.has(pose) ? pose : near ? 'attack' : 'roar');
     this.swing = 0.45 + k.hits * 0.05;
+    this.since = 0;
+    this.due = this.swing;
     s.flash(this.at(hero), k.color, got.ultimate ? 4 : 2);
     if (got.ultimate) {
       this.slow = 0.35;
@@ -373,9 +418,7 @@ export class Brawl {
     }
     if (to) this.face = this.way(to);
     if (to && near) {
-      const v = Math.max(0, this.far(to) - to.r - 1.1) * 10;
-      const a = this.face!;
-      body.shove(Math.sin(a) * v, Math.cos(a) * v);
+      body.lunge(this.face!, Math.min(11, Math.max(0.1, this.far(to) - to.r - 1.1)), 0.14, 0.18);
     }
     const foe = to && ring.view(to);
     const flat = hero.root.position.clone();
@@ -408,8 +451,16 @@ export class Brawl {
     const { body } = ring;
     this.slow = Math.max(0, this.slow - dt);
     this.swing = Math.max(0, this.swing - dt);
+    this.since += dt;
+    const off = this.wish.l > 0.3 && !this.holding && !this.want;
+    // The blow has been given: whoever wants to walk away does not wait for the arm to come back.
+    if (this.swing && off && this.since > this.due) {
+      this.swing = 0;
+      if (!body.aloft && body.roll <= 0) ring.hero().free();
+    }
     if (!this.swing) this.face = null;
-    if (this.holding) this.strike();
+    if (this.want && ((this.want.t -= dt) <= 0 || this.want.go())) this.want = null;
+    if (this.holding) this.blow();
     const events = fight.tick(dt, {
       ...body.at,
       face: this.face ?? face,
@@ -541,27 +592,35 @@ export class Brawl {
         const at = this.at(a);
         this.last = e.to;
         if (!e.proc) a.hit();
-        if (!e.proc) a.jar(e.crit || e.last ? 1.5 : 0.8);
+        const heavy = e.crit || !!e.last;
+        if (!e.proc) a.jar(heavy ? 1.7 : 1, this.way(e.to));
         // Unless it is busy with a blow of its own, it feels this one.
         const free = e.to.state === 'acecha' || e.to.state === 'repone';
         if (free && !e.proc && !e.pet && (!e.to.foe.boss || e.crit || e.last)) a.play('hurt');
         const own = !e.pet && !e.proc;
         if (own && !e.color && fight.melee) {
-          hero.jar(e.last ? 0.7 : 0.35);
+          hero.jar(e.last ? 0.45 : 0.2);
+          // Both stay stuck for an instant, and the view goes with the blade.
+          const quick = fight.cls === 'asesino' && !fight.shape;
+          this.stop = Math.max(this.stop, (heavy ? 0.095 : 0.055) * (quick ? 0.62 : 1));
+          a.tremble(heavy ? 1.5 : 0.8);
+          const side = (e.step ?? 0) % 2 ? -1 : 1;
+          const kick = (heavy ? 1.7 : 1) * (quick ? 0.6 : 1);
+          s.nudge(e.last ? 0 : side * 0.22 * kick, e.last ? -0.4 : -0.05 * kick, 3.2 * kick);
+          ring.buzz(heavy ? 28 : 12);
           const size = Math.min(1.7, a.tall / 1.9);
           const now = fight.time;
           if (e.last && now - this.grand > 0.3) {
             this.grand = now;
             finisher(s, at, a.root.position, ring.hue(), size);
             aura(s, hero.root.position, ring.hue(), hero.tall / 1.9, 0.8);
-            this.slow = Math.max(this.slow, 0.13);
+            this.slow = Math.max(this.slow, 0.2);
           } else {
             const light = fight.cls === 'asesino' && !fight.shape ? 0.8 : 1;
             s.slash(at, ring.hue(), (e.crit ? 1.5 : 1.15) * size * light);
             if (fight.cls === 'guerrero' && !fight.shape)
               s.gash(at, ring.hue(), 2.6 * size, e.step ? 0.7 : 0.1, 0.3);
-            s.impact(at, ring.hue(), (e.crit ? 2.2 : 1.25) * size * light);
-            this.slow = Math.max(this.slow, e.crit ? 0.07 : light < 1 ? 0.015 : 0.03);
+            s.impact(at, ring.hue(), (e.crit ? 1.7 : 0.95) * size * light);
           }
         }
         s.burst(
@@ -659,7 +718,12 @@ export class Brawl {
       }
       case 'hurt': {
         if (!e.absorbed) hero.hit();
-        if (ring.body.roll <= 0 && !e.held) hero.play('hurt');
+        if (ring.body.roll <= 0 && !e.held) {
+          hero.play('hurt');
+          this.swing = 0;
+        }
+        hero.jar(e.heavy ? 2 : 1.2, this.way(e.by) + Math.PI);
+        this.stop = Math.max(this.stop, e.heavy ? 0.09 : 0.05);
         if (e.held) {
           // The shield takes it, and the arm that holds it gets tired.
           ring.body.brace(e.heavy ? 26 : 14);
@@ -686,6 +750,7 @@ export class Brawl {
       case 'parry': {
         const at = this.front(hero, 0.8);
         hero.play('deflect');
+        this.stop = 0.12;
         this.slow = 0.5;
         ring.say('¡Parry!', '#cfe4ff', this.open);
         s.flash(at, '#cfe4ff', 4);
@@ -774,7 +839,8 @@ export class Brawl {
         a.die();
         s.burst(this.at(a), '#ffe7a0', 34, 1.8);
         s.shockwave(a.root.position, '#ffd257', 1.4);
-        this.slow = Math.max(this.slow, 0.3);
+        this.stop = Math.max(this.stop, 0.08);
+        this.slow = Math.max(this.slow, 0.32);
         break;
       }
       case 'cleared':

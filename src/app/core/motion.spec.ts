@@ -83,6 +83,27 @@ describe('Movimiento', () => {
     expect(far).toBeLessThan(5);
   });
 
+  it('entra en el golpe justo lo que se le pide, y a su tiempo', () => {
+    const b = new Body(open);
+    b.lunge(0, 2, 0.1, 0.15);
+    run(b, 0.08);
+    expect(b.at.z).toBeCloseTo(open.z, 2);
+    run(b, 0.4);
+    expect(b.at.z - open.z).toBeCloseTo(2, 1);
+    expect(b.speed).toBeLessThan(0.1);
+  });
+
+  it('un golpe corta la rueda, y soltar el mando en carrera pide frenar', () => {
+    const b = new Body(open);
+    b.dive(0);
+    b.lunge(0, 0.5, 0, 0.1);
+    expect(b.roll).toBe(0);
+    run(b, 0.6, { x: 1 });
+    b.feats.length = 0;
+    run(b, 0.2);
+    expect(b.feats).toEqual(['para']);
+  });
+
   it('nunca acaba dentro del agua ni fuera del mundo', () => {
     let lake = { x: 0, z: 0 };
     for (let x = -250; x < 250; x += 5)

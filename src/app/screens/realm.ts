@@ -755,6 +755,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   private beatAt = 0;
   private spot = '';
   private clock = 0;
+  protected override readonly packs = true;
   private slow = 9;
   private saved = 0;
   private frames = 0;
