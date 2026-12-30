@@ -1488,6 +1488,7 @@ export abstract class Arena implements Playable {
     if (!tool) return;
     const t = (this.tools[tool] ??= buildTool(tool));
     b['handR'].add(t.root);
+    t.root.userData['held'] = true;
     t.root.visible = true;
   }
 }

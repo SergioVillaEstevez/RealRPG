@@ -2,6 +2,7 @@ import { Group } from 'three';
 import type { Blow } from '../core/skirmish';
 import type { Manner } from './bearing';
 import { Feet } from './feet';
+import { Arms } from './limbs';
 import { Flow } from './flow';
 import { Rig, V3 } from './kit';
 import type { Puppet } from './vroid';
@@ -146,6 +147,7 @@ export class Actor {
   private readonly at: V3 = [0, 0, 0];
   private readonly flow: Flow;
   private readonly feet: Feet;
+  private readonly arms: Arms;
   /** How far it trembles, stuck on the blow it has just taken. */
   private shiver = 0;
   /** How closely the legs follow their steps: they would lag behind if eased like the rest. */
@@ -165,6 +167,7 @@ export class Actor {
     this.size = rig.root.scale.y;
     this.flow = new Flow(rig, this.at);
     this.feet = new Feet(rig);
+    this.arms = new Arms(rig);
     this.snap();
   }
 
@@ -232,6 +235,7 @@ export class Actor {
   private knack = [0, 0, 0];
   private begin(c: Clip) {
     this.feet.undo();
+    this.arms.undo();
     this.clip = c;
     this.t = 0;
     this.unwind();
@@ -299,8 +303,15 @@ export class Actor {
 
   update(dt: number) {
     this.feet.undo();
+    this.arms.undo();
     this.live(dt);
-    this.puppet?.follow(dt, this.swinging || !!this.clip?.hold);
+    if (!this.dead)
+      this.arms.shape(dt, {
+        rest: !!this.horse || !!this.clip?.tumble || !!this.brace || this.air === 'planea',
+        both: !!this.puppet?.both && !this.away,
+      });
+    this.puppet?.spar(this.alert || this.swinging);
+    this.puppet?.follow(dt, this.swinging || !!this.clip?.hold, this.arms.wrist);
   }
   private live(dt: number) {
     this.time += dt;

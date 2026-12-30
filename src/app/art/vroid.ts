@@ -23,6 +23,7 @@ import { buildOf, FLESH_GLSL, sculpt } from './flesh';
 import { paletteOf } from './gear';
 import { mix } from './ink';
 import { GRAIN, Rig } from './kit';
+import { GRIP } from './limbs';
 import { DENT_GLSL, NATURE_GLSL } from './nature';
 import { armourFor, isFull, Mould, originOf, SEATS } from './plate';
 
@@ -468,8 +469,6 @@ const OWN = new Set(
   ),
 );
 const NONE = new Quaternion();
-/** From the wrist to what is held. */
-const GRIP = 0.078;
 
 export class Puppet {
   readonly group = new Group();
@@ -501,7 +500,7 @@ export class Puppet {
     private readonly rig: Rig,
     private readonly look: Look,
     /** Whether the weapon asks for both hands. */
-    private readonly both = false,
+    readonly both = false,
     private readonly equip: Partial<Record<Slot, Item>> = {},
   ) {
     const names = piecesOf(look.body, look.kit!);
@@ -773,7 +772,9 @@ export class Puppet {
     const holds = (n: string) => !!this.rig.bones[n]?.children.length;
     for (const [s, n, side] of SIDES) {
       const fist =
-        (!loose && holds('arms' + s)) || (s === 'L' && ((this.both && !loose) || holds('shield')));
+        this.box ||
+        (!loose && holds('arms' + s)) ||
+        (s === 'L' && ((this.both && !loose) || holds('shield')));
       this.full[s] = fist;
       for (const [i, f] of ['Index', 'Middle', 'Ring', 'Little'].entries())
         for (const [j, part] of ['Proximal', 'Intermediate', 'Distal'].entries()) {
@@ -791,7 +792,18 @@ export class Puppet {
 
   /** Lets go of the weapon, or takes it again. */
   grasp(away: boolean) {
+    this.slack = away;
     this.clench(away);
+  }
+  private slack = false;
+  private box = false;
+  /** With nothing in its hands it closes them to fight. */
+  spar(on: boolean) {
+    const { bones } = this.rig;
+    on &&= !this.slack && !['armsL', 'armsR'].some((n) => bones[n]?.children.length);
+    if (on === this.box) return;
+    this.box = on;
+    this.clench(this.slack);
   }
 
   /* ---------- moving ---------- */
@@ -807,7 +819,7 @@ export class Puppet {
     p.copy(bone.position).applyQuaternion(above).add(this.spot[up]);
   }
   /** Takes the pose of the other bones. */
-  follow(dt: number, fierce: boolean) {
+  follow(dt: number, fierce: boolean, wrist: { L?: Quaternion; R?: Quaternion } = {}) {
     const b = this.rig.bones;
     const hip = q1.copy(b['body'].quaternion);
     const chest = q2.copy(hip).multiply(b['torso'].quaternion);
@@ -865,7 +877,8 @@ export class Puppet {
       arm.multiply(b['fore' + s].quaternion);
       this.set(n + 'LowerArm', n + 'UpperArm', q5.copy(arm).multiply(DROP[s]));
       // A hand with nothing in it hardly bends.
-      q5.copy(b['hand' + s].quaternion).multiply(PALM);
+      if (wrist[s]) q5.copy(wrist[s]);
+      else q5.copy(b['hand' + s].quaternion).multiply(PALM);
       if (!this.full[s]) q5.slerp(NONE, 0.7);
       arm.multiply(q5);
       this.set(n + 'Hand', n + 'LowerArm', q5.copy(arm).multiply(DROP[s]));
