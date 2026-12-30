@@ -122,6 +122,15 @@
     sans-serif;
   text-shadow: 0 1px 3px #000;
 }
+.banner.brief {
+  inset: 22% 74px auto;
+  padding: 4px 10px;
+  font-size: 1.25rem;
+}
+.banner.brief .more {
+  margin-top: 1px;
+  font-size: 0.875rem;
+}
 /* The phone on its side: the view takes it all, and each thumb has its own corner. */
 @media (max-height: 520px) and (orientation: landscape),
   (min-width: 900px) and (orientation: landscape) {
@@ -154,6 +163,9 @@
   }
   .banner {
     inset: 32% 25% auto;
+  }
+  .banner.brief {
+    inset: 68px 200px auto calc(350px + env(safe-area-inset-left));
   }
   .stick {
     left: calc(26px + env(safe-area-inset-left));

@@ -343,7 +343,7 @@ const CHART = 1024;
         </div>
       }
       @if (banner(); as b) {
-        <div class="banner" [style.--c]="b.color">
+        <div class="banner" [class.brief]="b.brief" [style.--c]="b.color">
           <p class="impact">{{ b.text }}</p>
           @if (b.more) {
             <p class="more">{{ b.more }}</p>
@@ -809,7 +809,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   /** Seconds since the view was last moved by hand. */
   private idle = 9;
   /** Smoothed distance and width of the view. */
-  private lens = { far: 6, fov: 48 };
+  /** `ring` is how much of a duel it shows: one, both fighters from the side. */
+  private lens = { far: 6, fov: 48, ring: 0 };
   /** Monsters and people being made: they go before houses and camps. */
   private readonly brood = new Toil();
   private readonly pulse = new Pulse();
@@ -1288,7 +1289,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         (flying ? 0.7 : 0) +
         (this.shape() ? this.hero.tall * 0.5 : 0) +
         (foe
-          ? 0.9 + (foe.foe.boss ? 1.9 + Math.max(0, high - 3.2) * 1.15 : 0) + (locked ? 0.5 : 0)
+          ? 0.9 +
+            (foe.foe.boss ? 1.9 + Math.max(0, high - 3.2) * 1.15 : 0) +
+            (locked ? 0.5 - this.lens.ring * 2 : 0)
           : 0)) *
         zoom +
       Math.max(0, 0.62 - s.camera.aspect) * 6 * Math.min(1, zoom);
@@ -1414,13 +1417,17 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     }
     const foe = !busy && !mount && !b.flying ? this.rival() : undefined;
     const fixed = !!foe && foe === this.fight.lock;
+    // Hand to hand it opens to a side, or a back would hide every blow. It does so little by
+    // little, and does not come and go with each step.
+    const near = fixed && !!foe!.school && this.gap(foe!) < (this.lens.ring > 0.3 ? 4.6 : 3.2);
+    this.lens.ring += ((near ? 1 : 0) - this.lens.ring) * (1 - Math.exp(-dt * 1.8));
     if (foe && this.idle > (fixed ? 0.35 : 1.5)) {
       // Over the shoulder, or the hunter would hide the foe.
-      const side = fixed ? 0.36 : 0;
+      const side = fixed ? 0.36 + this.lens.ring * 0.6 : 0;
       const to = Math.atan2(this.at.x - foe.x, this.at.z - foe.z) + side;
       // Fixed, the view stays behind the hunter; otherwise it only helps a little.
       if (this.gap(foe) > 0.8) this.yaw = turn(this.yaw, to, dt * (fixed ? 5 : 0.6));
-      if (fixed) this.pitch += (0.3 - this.pitch) * Math.min(1, dt * 1.5);
+      if (fixed) this.pitch += (0.3 - this.lens.ring * 0.1 - this.pitch) * Math.min(1, dt * 1.5);
     }
 
     if (!mount) return;

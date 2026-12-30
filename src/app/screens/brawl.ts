@@ -1681,9 +1681,11 @@ export class Brawl {
         );
         if (e.absorbed) break;
         s.shake = Math.max(s.shake, e.heavy ? 0.9 : 0.4);
+        this.ring.buzz(e.heavy ? 70 : 40);
+        // The arms took it: that is felt, but it does not redden the view.
+        if (e.held && !e.crushed) break;
         this.pain.set(true);
         ring.later(90, () => this.pain.set(false));
-        this.ring.buzz(e.heavy ? 70 : 40);
         break;
       }
       case 'parry': {
@@ -1693,11 +1695,11 @@ export class Brawl {
         this.stop = 0.12;
         this.slow = 0.5;
         ring.say('¡Parry!', '#cfe4ff', this.open);
-        s.flash(at, '#cfe4ff', 4);
-        s.impact(at, '#cfe4ff', 2.8, 0.45);
-        s.loop(at, this.front(hero, 4), '#ffffff', 1.5, 0.4);
-        s.burst(at, '#ffe7a0', 34, 2);
-        s.punch(at, '#cfe4ff', { smear: 0.6, lines: 0.8 });
+        // Sharp and gone: what comes next is the opening, and it has to be seen.
+        s.flash(at, '#cfe4ff', 2.6);
+        s.impact(at, '#cfe4ff', 1.5, 0.22);
+        s.burst(at, '#ffe7a0', 14, 1.5);
+        s.punch(at, '#cfe4ff', { smear: 0.4, lines: 0.5 });
         s.shake = Math.max(s.shake, 0.6);
         this.ring.buzz([20, 20, 45]);
         break;

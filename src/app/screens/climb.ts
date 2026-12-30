@@ -106,7 +106,7 @@ const MOOD = { piece: 'torre' as const, air: { viento: 0.8, crujidos: 0.4 } };
       </div>
 
       @if (banner(); as b) {
-        <div class="banner" [style.--c]="b.color">
+        <div class="banner" [class.brief]="b.brief" [style.--c]="b.color">
           <p class="impact">{{ b.text }}</p>
           @if (b.more) {
             <p class="more">{{ b.more }}</p>

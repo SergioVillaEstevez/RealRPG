@@ -161,7 +161,11 @@ export abstract class Arena implements Playable {
   readonly evasion = computed(
     () => EVASIONS[this.shape() ? 'rueda' : (this.kit().dodge ?? STYLES[this.grip()].dodge)],
   );
-  readonly banner = signal<{ text: string; color: string; more?: string } | null>(null);
+  readonly banner = signal<{ text: string; color: string; more?: string; brief: boolean } | null>(
+    null,
+  );
+  /** How many times each advice has been read: in a fight nobody needs it for ever. */
+  private readonly told = new Map<string, number>();
   readonly knob = signal({ x: 0, y: 0 });
   readonly prey = signal(false);
   readonly brawl = signal<Brawl | null>(null);
@@ -1755,9 +1759,16 @@ export abstract class Arena implements Playable {
     return new Vector3(p.x, this.ground.height(p.x, p.z) + up, p.z);
   }
   protected say(text: string, color: string, more?: string) {
-    const b = { text, color, more };
+    // In a fight what matters is behind the words: few, small and soon gone.
+    const brief = !!this.brawl()?.on;
+    const n = this.told.get(text) ?? 0;
+    if (brief && more) this.told.set(text, n + 1);
+    const b = { text, color, more: brief && n > 1 ? undefined : more, brief };
     this.banner.set(b);
-    this.later(2100, () => this.banner() === b && this.banner.set(null));
+    this.later(
+      !brief ? 2100 : b.more ? 1500 : 850,
+      () => this.banner() === b && this.banner.set(null),
+    );
   }
   /** Builds the shaders that all monsters share before the first one is met. */
   protected rehearse() {

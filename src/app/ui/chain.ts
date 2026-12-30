@@ -145,6 +145,10 @@ export class LimbKey {
       }
     }
     @media (max-height: 520px) and (orientation: landscape) {
+      .hits {
+        top: 84px;
+        right: calc(112px + env(safe-area-inset-right));
+      }
       .chain {
         top: 40%;
         left: calc(26px + env(safe-area-inset-left));
