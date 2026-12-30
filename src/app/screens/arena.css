@@ -51,6 +51,64 @@
     center / contain;
   animation: lock-in 0.25s ease-out;
 }
+/* Aiming with the bow: the ring closes as it is drawn. */
+:host ::ng-deep .layer .sight {
+  --d: 0;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  color: #f4f8ff;
+  transition: opacity 0.12s;
+  filter: drop-shadow(0 0 1.5px #05060f) drop-shadow(0 0 1.5px #05060f);
+}
+:host ::ng-deep .layer .sight.on {
+  opacity: 1;
+}
+:host ::ng-deep .layer .sight.foe {
+  color: #ff6b5c;
+}
+:host ::ng-deep .layer .sight.weak {
+  color: #ffd257;
+}
+:host ::ng-deep .layer .sight i {
+  position: absolute;
+  inset: -40px;
+  border-radius: 50%;
+  transform: scale(calc(1.5 - var(--d) * 0.85));
+  background: conic-gradient(currentColor calc(var(--d) * 1turn), rgb(255 255 255 / 0.28) 0);
+  mask: radial-gradient(circle, #0000 34px, #000 35.5px 38.5px, #0000 40px);
+}
+:host ::ng-deep .layer .sight.full i {
+  animation: drawn 0.28s ease-out;
+}
+:host ::ng-deep .layer .sight b {
+  position: absolute;
+  inset: -16px;
+  background:
+    radial-gradient(circle, currentColor 2px, #0000 3px),
+    linear-gradient(currentColor, currentColor) 50% 0 / 2px 7px no-repeat,
+    linear-gradient(currentColor, currentColor) 50% 100% / 2px 7px no-repeat,
+    linear-gradient(currentColor, currentColor) 0 50% / 7px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) 100% 50% / 7px 2px no-repeat;
+}
+:host ::ng-deep .layer .sight.hit b {
+  animation: struck 0.3s ease-out;
+}
+@keyframes drawn {
+  from {
+    transform: scale(1.05);
+    filter: brightness(2.2);
+  }
+}
+@keyframes struck {
+  from {
+    transform: rotate(45deg) scale(1.7);
+    filter: brightness(2);
+  }
+}
 @keyframes lock-in {
   from {
     transform: scale(2.4) rotate(90deg);

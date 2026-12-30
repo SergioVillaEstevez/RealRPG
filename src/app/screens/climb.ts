@@ -136,6 +136,7 @@ const MOOD = { piece: 'torre' as const, air: { viento: 0.8, crujidos: 0.4 } };
           class="act"
           [class.near]="prey()"
           (pointerdown)="hold($event)"
+          (pointermove)="sweep($event)"
           (pointerup)="unhold()"
           (pointercancel)="unhold()"
           (lostpointercapture)="unhold()"

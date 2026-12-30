@@ -48,6 +48,7 @@ import {
 } from '../core/build';
 import { Estate } from '../art/build';
 import { Body, RUN, SPRINT, WALK } from '../core/motion';
+import type { Rival } from '../core/skirmish';
 import { canEnter, CAVES, DUNGEONS } from '../core/dungeon';
 import { canMake, felled, gathered, MAT_IDS, MATS } from '../core/craft';
 import { away, FROM, LAST, legendFight, LEGENDS, markOf, ready, whoComes } from '../core/legends';
@@ -419,6 +420,7 @@ const CHART = 1024;
           class="act"
           [class.near]="prey()"
           (pointerdown)="hold($event)"
+          (pointermove)="sweep($event)"
           (pointerup)="unhold()"
           (pointercancel)="unhold()"
           (lostpointercapture)="unhold()"
@@ -904,10 +906,70 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (c === 'camera') this.portrait();
   }
   protected override turnView(x: number, y: number) {
-    this.yaw += x;
-    this.pitch = Math.max(-0.05, Math.min(1.1, this.pitch + y));
+    const { keen, mark } = this.brawl()!;
+    // Finer with the bow drawn, and finer still over somebody without a mouse.
+    const k = !keen ? 1 : mark?.to && this.controls.device() !== 'keys' ? 0.36 : 0.6;
+    this.yaw += x * k;
+    const [low, top] = keen ? [-0.65, 0.8] : [-0.05, 1.1];
+    this.pitch = Math.max(low, Math.min(top, this.pitch + y * k));
     this.idle = 0;
     this.orbit = null;
+  }
+  /** How the view was before aiming. */
+  private level0: number | null = null;
+  private readonly shoulder = new Vector3();
+  /** Over the right shoulder, and which way it looks. */
+  private gauge(yaw = this.yaw, pitch = this.pitch) {
+    const { x, z } = this.at;
+    const way = new Vector3(
+      -Math.sin(yaw) * Math.cos(pitch),
+      -Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch),
+    );
+    const out = this.stage.camera.aspect < 0.8 ? 0.32 : 0.8;
+    this.shoulder.set(
+      x + Math.cos(yaw) * out,
+      this.body.y + this.hero.tall * 0.86,
+      z - Math.sin(yaw) * out,
+    );
+    return way;
+  }
+  protected override sight() {
+    const c = this.stage.camera;
+    return { from: c.position.clone(), way: c.getWorldDirection(new Vector3()) };
+  }
+  protected override bend(to?: Rival) {
+    this.level0 ??= this.pitch;
+    this.orbit = null;
+    this.gauge();
+    const a = to && this.brawl()!.view(to);
+    const at = a && this.spot3(to, a.tall * 0.6).sub(this.shoulder);
+    const yaw = at && Math.atan2(-at.x, -at.z);
+    const off =
+      yaw === undefined ? 9 : Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw));
+    // It only helps with whoever was already in front, or fixed.
+    if (at && (to === this.fight.lock || Math.abs(off) < 0.5)) {
+      this.yaw += off;
+      this.pitch = Math.max(-0.65, Math.min(0.8, -Math.atan2(at.y, Math.hypot(at.x, at.z))));
+    } else this.pitch = 0.04;
+  }
+  /** The view while aiming: close, over the shoulder, and closing in as the bow is drawn. */
+  private over() {
+    const s = this.stage;
+    const draw = this.brawl()!.bow ?? 1;
+    const way = this.gauge();
+    const back = (s.camera.aspect < 0.8 ? 3.2 : 2.3) - draw * 0.35;
+    let d = 0.3;
+    const spot = (k: number) => this.shoulder.clone().addScaledVector(way, -k);
+    while (d < back && !this.solid(spot(d + 0.25))) d += 0.15;
+    const c = spot(Math.min(d, back));
+    c.y = Math.max(c.y, heightAt(c.x, c.z) + 0.25);
+    const q = 1 - Math.exp(-this.dt * 20);
+    s.camera.position.lerp(c, q);
+    s.look.lerp(c.clone().addScaledVector(way, 14), 1 - Math.exp(-this.dt * 26));
+    this.lens.fov += (50 - draw * 11 - this.lens.fov) * (1 - Math.exp(-this.dt * 9));
+    s.camera.fov = this.lens.fov;
+    s.camera.updateProjectionMatrix();
   }
   protected forget() {
     this.act.set(null);
@@ -1176,6 +1238,14 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     }
     if (this.flight) return this.fly(k);
     if (this.talk()) return this.close(k);
+    if (this.brawl()!.keen) {
+      this.over();
+      return;
+    }
+    if (this.level0 !== null) {
+      this.pitch = this.level0;
+      this.level0 = null;
+    }
     const { sprinting, gliding } = this.body;
     const riding = this.mounted();
     // Close and low when walking; it opens up with speed and in the air.
@@ -1300,7 +1370,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (w.root.parent !== this.hero.rig.bones['torso']) this.hero.rig.bones['torso'].add(w.root);
     w.update(dt, b.gliding);
     // The camera drifts behind when walking to a side, so one thumb is enough.
-    this.idle += this.gaze ? -this.idle : dt;
+    this.idle += this.gaze || this.brawl()!.keen ? -this.idle : dt;
     // Walking or fighting ends the portrait.
     if (this.posing() && (l > 0.15 || this.fight.active)) this.portrait();
     if (this.gaze) this.orbit = null;
@@ -2812,8 +2882,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (!g || g.id !== e.pointerId) return;
     // A finger that only touches does not move the view.
     if (this.pressing(e)) return;
-    this.yaw -= (e.clientX - g.x) * 0.0075;
-    this.pitch = Math.max(-0.05, Math.min(1.1, this.pitch + (e.clientY - g.y) * 0.004));
+    this.turnView((g.x - e.clientX) * 0.0075, (e.clientY - g.y) * 0.004);
     [g.x, g.y] = [e.clientX, e.clientY];
   }
   protected drop(e: PointerEvent) {

@@ -147,6 +147,7 @@ const MOOD = { piece: 'mazmorra' as const, air: { cueva: 1, gotas: 0.8, crujidos
           class="act"
           [class.near]="prey()"
           (pointerdown)="hold($event)"
+          (pointermove)="sweep($event)"
           (pointerup)="unhold()"
           (pointercancel)="unhold()"
           (lostpointercapture)="unhold()"

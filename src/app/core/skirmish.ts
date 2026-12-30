@@ -311,6 +311,8 @@ export class Skirmish {
     alone?: boolean;
     /** Times it shakes the footing. */
     weight?: number;
+    /** Right where it hurts. */
+    weak?: boolean;
   }[] = [];
   private step = 0;
   private last = -9;
@@ -534,6 +536,27 @@ export class Skirmish {
     }
     return { to, last, step: this.step, at: wait };
   }
+  /** An arrow that was aimed by hand: it goes where it was sent, if there is anybody there. */
+  shoot(mult: number, great: boolean, to?: Rival, weak = false): boolean {
+    if (this.down || this.attackCd > 0) return false;
+    this.step = this.steps.length - 1;
+    this.last = this.time;
+    this.attackCd = 0.42 / this.me.haste;
+    this.mana = Math.min(100, this.mana + 5);
+    if (to)
+      this.queue.push({
+        at: this.time + 0.03 + gap(this.hero, to) * 0.012,
+        mult,
+        from: 'basic',
+        to,
+        color: '',
+        step: 0,
+        last: great,
+        weight: great ? 1.3 : 1,
+        weak,
+      });
+    return true;
+  }
   /** Takes back a blow that has not landed yet. False when there is none. */
   recall(): boolean {
     const n = this.queue.length;
@@ -745,7 +768,7 @@ export class Skirmish {
     from: Source,
     sure = false,
     pet = false,
-    blow?: { step?: number; last?: boolean; weight?: number },
+    blow?: { step?: number; last?: boolean; weight?: number; weak?: boolean },
   ) {
     if (r.hp <= 0) return;
     const m = this.minds.get(r)!;
@@ -756,7 +779,9 @@ export class Skirmish {
     const counter = !pet && !proc && this.counter;
     if (counter) this.counter = false;
     const surprise = sleeping && !pet && r.hp > r.foe.hp * 0.99;
-    const crit = !proc && (counter || surprise || this.rng.next() < (pet ? 0.1 : this.me.crit));
+    const crit =
+      !proc &&
+      (counter || surprise || !!blow?.weak || this.rng.next() < (pet ? 0.1 : this.me.crit));
     const match = pet ? 0 : this.matches(r);
     let k = mult * this.rng.range(0.92, 1.08);
     // Whoever is off its feet pays for it, once.

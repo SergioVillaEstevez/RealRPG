@@ -1,4 +1,4 @@
-import { strung } from './archery';
+import { STRING, strung } from './archery';
 import { ELEMENTS, ElementId, elementOf } from '../core/elements';
 import { BoxGeometry, OctahedronGeometry, SphereGeometry, TorusGeometry } from 'three';
 import { ClassId, Item, Slot } from '../core/models';
@@ -474,10 +474,10 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
           left,
           lock(
             [
-              [0, 0, 0.03],
-              [0, s * L * 0.45, out],
-              [0, s * L * 0.85, v === 1 ? -0.02 : 0.02],
-              [0, s * L, -0.1],
+              [0, s * 0.02, 0],
+              [0, s * L * 0.45, out - 0.035],
+              [0, s * L * 0.85, v === 1 ? -0.09 : -0.055],
+              [0, s * L, STRING],
             ],
             0.024,
             0.017,
@@ -492,9 +492,9 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
             left,
             lock(
               [
-                [0.018, s * 0.08, 0.05],
-                [0.018, s * L * 0.45, out + 0.015],
-                [0.01, s * L * 0.85, 0.035],
+                [0.018, s * 0.08, 0.018],
+                [0.018, s * L * 0.45, out - 0.02],
+                [0.01, s * L * 0.85, -0.04],
               ],
               0.007,
               0.007,
@@ -504,7 +504,7 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         if (r >= 3)
           for (let i = 0; i < 2; i++)
             rig.add(left, spike(0.13, 0.022, 0.03), M(c.trim), {
-              p: [0, s * L * (0.4 + i * 0.25), out - 0.01 - i * 0.03],
+              p: [0, s * L * (0.4 + i * 0.25), out - 0.045 - i * 0.04],
               r: [s > 0 ? 0.7 : Math.PI - 0.7, 0, 0],
             });
       }
@@ -512,24 +512,25 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         left,
         loft(
           [
-            [-0.07, 0.02, 0.024],
-            [0.07, 0.02, 0.024],
+            [-0.075, 0.018, 0.021],
+            [-0.03, 0.0165, 0.0185],
+            [0.03, 0.0165, 0.0185],
+            [0.075, 0.018, 0.021],
           ],
           6,
           1,
         ),
-        { color: c.dark },
-        { p: [0, 0, 0.03] },
+        { color: mix(c.dark, '#1b1822', 0.4) },
       );
       if (e) {
-        wrap(rig, left, e, 0.14, L * 0.85, 0.022, 0.08);
-        wrap(rig, left, e, -L * 0.85, -0.14, 0.022, 0.08);
+        wrap(rig, left, e, 0.14, L * 0.85, 0.022, 0.045);
+        wrap(rig, left, e, -L * 0.85, -0.14, 0.022, 0.045);
       }
       // In the hands of a hunter it can be drawn.
       if (rig.bones['string']) strung(rig, L, r >= 2 ? c.glow : '#d8d8e0');
       else
         rig.add(left, new BoxGeometry(0.004, L * 2, 0.004), G(r >= 2 ? c.glow : '#d8d8e0'), {
-          p: [0, 0, -0.1],
+          p: [0, 0, STRING],
         });
       break;
     }

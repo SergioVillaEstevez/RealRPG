@@ -63,10 +63,10 @@ const shot = (o: Shot): Clip => {
   const body = (k: number, lean = 0): Brief =>
     turn || lean ? { body: [lean, LAP * turn * k] } : {};
   return flow(
-    hop || turn ? 0.34 : 0.3,
+    hop || turn ? 0.46 : 0.42,
     // Over the shoulder is a longer way.
     [
-      far ? 0.06 : 0.045,
+      far ? 0.1 : 0.085,
       {
         ...FETCH[from],
         ...body(0.28),
@@ -77,7 +77,7 @@ const shot = (o: Shot): Clip => {
       32,
     ],
     [
-      far ? 0.035 : 0.04,
+      0.07,
       {
         ...body(0.7),
         t: [tilt + 0.06, -0.85, cant * 0.8],
@@ -88,13 +88,13 @@ const shot = (o: Shot): Clip => {
         ar: [-0.75, 0, -1.15],
         fr: -1.7,
         at: [x, hop ? hop * 0.55 : y * 0.9, z],
-        pull: 0.35,
+        pull: 0.16,
       },
       b,
       33,
     ],
     [
-      far ? 0.045 : 0.055,
+      far ? 0.1 : 0.105,
       {
         ...DRAW,
         ...body(1),
@@ -155,6 +155,22 @@ const shot = (o: Shot): Clip => {
     ],
   );
 };
+/** With the bow drawn towards where it looks; how much, says the string. */
+const SIGHTED = legs([-0.25, 0.1, 0.25], 0.15, [0.15, -0.1, -0.28], 0.1);
+const SIGHT = pose({ ...DRAW, t: [0, -1.52], h: [0, 1.36], at: [0, -0.02, 0] }, SIGHTED);
+export const sighting = (pull: number): Pose => ({ ...SIGHT, string: [pull, 0, 0] });
+/** What the arms do when an arrow that was aimed leaves. */
+export const LETGO: Clip = flow(
+  0.12,
+  [0.045, { ...LOOSE, t: [-0.08, -1.76], h: [0, 1.58], ar: [0.8, 0, -1.6], fr: -0.6 }, SIGHTED, 33],
+  [
+    0.11,
+    { ...LOOSE, t: [0, -1.6], hl: [2.0, 0, -1.5], ar: [0.6, 0, -1.25], fr: -0.9 },
+    SIGHTED,
+    26,
+  ],
+  [0.16, { t: [0.05, -1.15], h: [0, 1.02], al: [-0.25, 0, 1.05], fl: -0.35, hl: [1.4, 0, -1.1], ar: [-0.1, 0, -0.9], fr: -1.3 }, SIGHTED, 18], // prettier-ignore
+);
 const TALL = legs([-0.25, 0.1, 0.25], 0.15, [0.15, -0.1, -0.28], 0.1);
 /** The shot that never aims: three arrows between the fingers. */
 const FAN: Brief = { ...DRAW, ar: [-0.3, 0, -1.45], fr: -2.3 };
@@ -338,6 +354,10 @@ interface Cord {
   last: number;
 }
 const Y = new Vector3(0, 1, 0);
+/** From the grip back to the string, when nobody draws it. */
+export const STRING = -0.165;
+/** Where the arrow is put on it: over the fist. */
+export const REST = new Vector3(0, 0.052, STRING);
 const [nock, tip, way] = [new Vector3(), new Vector3(), new Vector3()];
 const q = new Quaternion();
 /** A string that is drawn with the hand, and the arrow on it. `half` is from the grip to each tip. */
@@ -357,11 +377,11 @@ export function strung(rig: Rig, half: number, color: string) {
   const line = () => put(new CylinderGeometry(0.0028, 0.0028, 1, 5).translate(0, 0.5, 0), light);
   const arrow = new Group();
   arrow.name = 'flecha';
-  put(new CylinderGeometry(0.0045, 0.0045, 0.74, 6).translate(0, 0.37, 0), wood, 0, arrow);
-  put(new ConeGeometry(0.017, 0.085, 4), light, 0.78, arrow);
+  put(new CylinderGeometry(0.0045, 0.0045, 0.8, 6).translate(0, 0.4, 0), wood, 0, arrow);
+  put(new ConeGeometry(0.017, 0.085, 4), light, 0.84, arrow);
   for (let i = 0; i < 3; i++)
     put(
-      new ConeGeometry(0.02, 0.12, 3, 1).scale(0.16, 1, 1).translate(0, 0, 0.011).rotateY((i * LAP) / 3), // prettier-ignore
+      new ConeGeometry(0.013, 0.1, 3, 1).scale(0.16, 1, 1).translate(0, 0, 0.008).rotateY((i * LAP) / 3), // prettier-ignore
       pale,
       0.09,
       arrow,
@@ -392,19 +412,22 @@ export function tense(rig: Rig) {
   }
   if (!c) return;
   const asked = Math.max(-0.2, Math.min(1, rig.bones['string'].rotation.x));
-  c.arrow.visible = asked > 0.22 && asked > c.last - 0.05;
+  const held = rig.bones['string'].userData['nock'] as Vector3 | null | undefined;
+  c.arrow.visible = held === undefined ? asked > 0.22 && asked > c.last - 0.05 : !!held;
   c.last = asked;
   // Let go, it is back before the hand opens.
   const pull = c.arrow.visible || asked < 0 ? asked : asked ** 3 * 0.6;
   const bow = rig.bones['armsL'];
   const hand = rig.bones['armsR'];
-  nock.set(0, 0, -0.1);
-  if (pull > 0.02 && hand) {
+  nock.set(0, REST.y, STRING);
+  // Between the fingers, if they have it.
+  if (held) nock.copy(held);
+  else if (held === undefined && pull > 0.02 && hand) {
     bow.updateWorldMatrix(true, false);
     hand.updateWorldMatrix(true, false);
     bow.worldToLocal(hand.getWorldPosition(tip));
     // Only backwards, and no further than an arm draws it.
-    tip.z = Math.min(tip.z, -0.1);
+    tip.z = Math.min(tip.z, STRING);
     tip.y = Math.max(-c.half * 0.4, Math.min(c.half * 0.4, tip.y));
     tip.x = Math.max(-0.2, Math.min(0.2, tip.x));
     way.copy(tip).sub(nock);
@@ -415,7 +438,7 @@ export function tense(rig: Rig) {
     [c.up, 1],
     [c.down, -1],
   ] as const) {
-    m.position.set(0, s * c.half, -0.1);
+    m.position.set(0, s * c.half, STRING);
     way.copy(nock).sub(m.position);
     m.scale.y = way.length();
     m.quaternion.setFromUnitVectors(Y, way.normalize());
@@ -423,6 +446,6 @@ export function tense(rig: Rig) {
   if (!c.arrow.visible) return;
   c.arrow.position.copy(nock);
   c.arrow.quaternion.copy(
-    q.setFromUnitVectors(Y, way.set(0.012, 0.03, 0.03).sub(nock).normalize()),
+    q.setFromUnitVectors(Y, way.set(0.02, REST.y, 0.02).sub(nock).normalize()),
   );
 }

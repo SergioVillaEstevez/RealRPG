@@ -428,3 +428,23 @@ describe('Combate en el mundo', () => {
     expect(f.hp / f.me.hp).toBeCloseTo(0.5, 1);
   });
 });
+
+describe('an arrow aimed by hand', () => {
+  const sent = (weak: boolean, to = true) => {
+    const { f, foes } = begin('arquero', 5);
+    const events = () => f.tick(1 / 30, still);
+    events();
+    expect(f.shoot(1, true, to ? foes[0] : undefined, weak)).toBe(true);
+    // One at a time.
+    expect(f.shoot(1, true, foes[0])).toBe(false);
+    return [...Array(12)].flatMap(events).filter((e) => e.t === 'damage' && !e.proc && !e.pet);
+  };
+  it('lands once on whoever was in the sight, and always hurts where it is weak', () => {
+    const hits = sent(true);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ crit: true, last: true });
+  });
+  it('touches nobody when nobody was there', () => {
+    expect(sent(false, false)).toHaveLength(0);
+  });
+});

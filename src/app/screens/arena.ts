@@ -268,6 +268,9 @@ export abstract class Arena implements Playable {
           this.body.place(this.ground.move({ x, z }, to.x - x, to.z - z, 0.35));
           this.plant();
         },
+        sight: () => this.sight(),
+        raise: (to) => this.bend(to),
+        help: () => (this.controls.device() === 'keys' ? 0 : 0.28),
       }),
     );
     addEventListener('keydown', this.key);
@@ -440,6 +443,33 @@ export abstract class Arena implements Playable {
     this.brawl()!.wish = { l, way };
     return { x, l, n, wx, wz, way };
   }
+  /** Which way the bow points when the view is from above. */
+  protected point = 0;
+  /** The finger that holds the button of attacking, and where it began. */
+  private drawn: { x: number; y: number; x0: number; y0: number } | null = null;
+  protected sight(): { from: Vector3; way: Vector3 } | number {
+    return this.point;
+  }
+  protected bend(to?: Rival) {
+    this.point = to ? Math.atan2(to.x - this.at.x, to.z - this.at.z) : this.face;
+  }
+  /** From above it points where the finger, the mouse or either stick says. */
+  private direct(x: number, y: number) {
+    if (this.turnView || this.brawl()!.bow === null) return;
+    const [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)];
+    this.point = Math.atan2(x * c + y * s, y * c - x * s);
+  }
+  /** The finger on the button of attacking moves: it aims. */
+  protected sweep(e: PointerEvent) {
+    const d = this.drawn;
+    if (!d) return;
+    const [dx, dy] = [e.clientX - d.x, e.clientY - d.y];
+    [d.x, d.y] = [e.clientX, e.clientY];
+    if (this.brawl()!.bow === null) return;
+    this.turnView?.(-dx * 0.0085, dy * 0.0062);
+    const [x, y] = [d.x - d.x0, d.y - d.y0];
+    if (Math.hypot(x, y) > 14) this.direct(x, y);
+  }
   /** Moves the body as the hand asks. Returns that wish, as seen on the screen. */
   protected steer(dt: number, busy: boolean, mount = 0): { x: number; l: number } {
     const { x, l, n, wx, wz, way } = this.heed(busy);
@@ -454,6 +484,7 @@ export abstract class Arena implements Playable {
       sprint:
         !brawl.covering &&
         !brawl.sip &&
+        brawl.bow === null &&
         (this.dash || this.keys.has('shift') || (!keys && l > 1.3)),
       mount,
       pace: this.shape() ? FORMS[this.shape()!.monster].pace : b.sprinting ? 1 : brawl.pace,
@@ -855,6 +886,8 @@ export abstract class Arena implements Playable {
   /** Held down, the blows follow one another. */
   protected hold(e: PointerEvent) {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const [x, y] = [e.clientX, e.clientY];
+    this.drawn = { x, y, x0: x, y0: y };
     this.lay();
   }
   /** The button of attacking goes down. */
@@ -869,6 +902,7 @@ export abstract class Arena implements Playable {
     return true;
   }
   protected unhold() {
+    this.drawn = null;
     this.brawl()!.holding = false;
   }
   cast(slot: 0 | 1 | 'ult') {
@@ -990,7 +1024,8 @@ export abstract class Arena implements Playable {
     this.stage.loop(at, this.stage.camera.position, color, 1.2, 0.3);
     this.stage.burst(at, color, 18, 1.1);
     this.controls.buzz(12);
-    this.game.notify(name + ' · ' + EVASIONS[dodge].label, color);
+    const how = hold === 'arquero' ? 'Mantén atacar para apuntar' : EVASIONS[dodge].label;
+    this.game.notify(name + ' · ' + how, color);
   }
   /** The one after the one in hand. */
   private next() {
@@ -1056,9 +1091,11 @@ export abstract class Arena implements Playable {
     this.lean = p.move;
     // With someone fixed, a flick of the stick passes to the next one.
     const flick = Math.abs(p.view.x);
-    if (flick > 0.75 && this.flicked) this.brawl()!.turnTo(Math.sign(p.view.x));
+    const keen = this.brawl()!.bow !== null;
+    if (flick > 0.75 && this.flicked && !keen) this.brawl()!.turnTo(Math.sign(p.view.x));
     this.flicked = flick < (this.flicked ? 0.75 : 0.3);
     if (p.view.x || p.view.y) this.turnView?.(-p.view.x * dt * 3, p.view.y * dt * 1.7);
+    if (keen && Math.hypot(p.view.x, p.view.y) > 0.4) this.direct(p.view.x, p.view.y);
     if (p.hit(CUES.hit.pad)) this.lay();
     else if (p.hit(CUES.heavy.pad)) this.lay(true);
     else if (p.freed(CUES.hit.pad) || p.freed(CUES.heavy.pad)) this.unhold();
@@ -1111,9 +1148,15 @@ export abstract class Arena implements Playable {
     if (e.type === 'contextmenu') return e.preventDefault();
     if (this.controls.device() !== 'keys') return;
     if (e.type === 'mouseup') {
-      if (e.button !== 1) this.unhold();
+      // One of the two may still be down.
+      if (!(e.buttons & 3)) this.unhold();
     } else if (e.type === 'mousemove') {
       if (this.held && !this.busy()) this.turnView?.(-e.movementX * 0.003, e.movementY * 0.0022);
+      if (this.brawl()!.bow !== null && !this.turnView) {
+        const r = this.canvas().nativeElement.getBoundingClientRect();
+        const p = this.stage.project(this.spot3(this.at, 1));
+        this.direct(e.clientX - r.left - p.x, e.clientY - r.top - p.y);
+      }
     } else if (this.busy()) return;
     else if (this.turnView && !this.held) this.grab();
     else if (e.button === 1) {

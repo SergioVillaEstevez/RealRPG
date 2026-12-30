@@ -1911,6 +1911,8 @@ function arm(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>) {
   rig.bone('armsL', 'handL', [0, 0, 0]);
   if (equip.arma && hero.cls === 'arquero') rig.bone('string', 'armsL', [0, 0, 0]);
   if (equip.arma) addWeapon(rig, hero.cls, equip.arma, 'armsR', 'armsL');
+  const rise = { guerrero: 0.045, asesino: 0.048, tanque: 0.045 }[hero.cls as string] ?? 0;
+  for (const s of ['R', 'L']) rig.bones['arms' + s].userData['rise'] = rise;
 }
 function finish(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>, stature?: number): Actor {
   if (!stature) arm(rig, hero, equip);

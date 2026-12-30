@@ -1,8 +1,8 @@
-import { Group } from 'three';
+import { Group, Vector3 } from 'three';
 import type { Blow } from '../core/skirmish';
 import type { Manner } from './bearing';
 import { Feet } from './feet';
-import { tense } from './archery';
+import { REST, tense } from './archery';
 import { Arms } from './limbs';
 import { Flow } from './flow';
 import { Rig, V3 } from './kit';
@@ -67,6 +67,7 @@ export interface Moves {
   hit(blow: Blow): Clip;
 }
 
+const AHEAD = new Vector3();
 /** Metres of two steps, from walking (0) through running (1) to sprinting (2). */
 export const strideOf = (run: number) => 1.3 + Math.min(1, run) * 2.3 + Math.max(0, run - 1) * 1.05;
 
@@ -373,6 +374,9 @@ export class Actor {
       full: this.puppet?.full ?? { L: true, R: true },
     });
     if (this.shiver) this.rig.bones['body'].position.x += this.shiver;
+    this.bend += (this.slant - this.bend) * (1 - Math.exp(-dt * 16));
+    if (Math.abs(this.bend) > 0.002) m.wear.tilt(this.bend);
+    this.nock(m, dt);
     if (m.cutting !== null) this.cutting = this.swinging && m.cutting;
     if (this.air || this.horse) this.feet.lose();
     else
@@ -382,6 +386,35 @@ export class Actor {
         quick: !!this.clip && this.clip.loose !== 0,
         floor: this.floor,
       });
+  }
+  /** How far up it aims, in radians, and how much its back has bent for it. */
+  slant = 0;
+  private bend = 0;
+  /** The hand on the string: how much it holds it, and how far it had taken it. */
+  private hooked = 0;
+  private taut = 0;
+  /** It has just let go: the string comes to rest before it is taken again. */
+  private shot = false;
+  private nock(m: Mover, dt: number) {
+    const string = this.rig.bones['string'];
+    const { puppet } = this;
+    if (!string || !puppet) return;
+    const pull = Math.max(0, Math.min(1, string.rotation.x));
+    // It lets go at once, and the fingers open.
+    const on = !this.away && !this.shot && pull > 0.06 && this.taut - pull < Math.max(dt, 1e-3) * 5;
+    if (this.hooked > 0.5 && !on) this.shot = true;
+    else if (pull < 0.03) this.shot = false;
+    this.taut = pull;
+    this.hooked = on ? this.hooked + (1 - this.hooked) * (1 - Math.exp(-dt * 40)) : 0;
+    const at = m.wear.shoot(
+      this.hooked,
+      pull,
+      puppet.fingers.hook.R,
+      REST,
+      this.brace?.['string'] && AHEAD.set(0, Math.sin(this.bend), Math.cos(this.bend)),
+    );
+    string.userData['nock'] = at && this.hooked > 0.5 ? at : null;
+    if (!this.away) puppet.fingers.take('R', on ? 'gancho' : this.clip ? 'abre' : 'suelta');
   }
   private live(dt: number) {
     this.time += dt;

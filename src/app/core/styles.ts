@@ -139,9 +139,9 @@ export const STYLES: Record<Hold, Style> = {
     text: 'Tres flechas seguidas y un salto atrás con una salva.',
     color: '#4fd08a',
     steps: [
-      { cd: 0.42, mult: 0.74, at: 0.14 },
-      { cd: 0.42, mult: 0.74, at: 0.14 },
-      { cd: 0.46, mult: 0.8, at: 0.16 },
+      { cd: 0.56, mult: 0.98, at: 0.27 },
+      { cd: 0.56, mult: 0.98, at: 0.26 },
+      { cd: 0.6, mult: 1.04, at: 0.26 },
       { cd: 0.82, mult: 0.58, hits: 3, at: 0.26 },
     ],
     dodge: 'rueda',

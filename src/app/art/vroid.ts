@@ -23,7 +23,8 @@ import { buildOf, FLESH_GLSL, sculpt } from './flesh';
 import { paletteOf } from './gear';
 import { mix } from './ink';
 import { GRAIN, Rig } from './kit';
-import { GRIP } from './limbs';
+import { Fingers } from './fingers';
+import { riseOf } from './limbs';
 import type { Fine } from './wear';
 import { piecesFor } from '../core/figure';
 import { bringMoves } from './moves';
@@ -532,6 +533,7 @@ export class Puppet {
   /** How tired it is, and where it goes in its breath. */
   private toil = 0;
   private lung = 0;
+  fingers!: Fingers;
   /** Which hands hold something. */
   readonly full = { L: false, R: false };
   /** Where each joint is once it has grown; `rest` is where the model was drawn. */
@@ -819,6 +821,7 @@ export class Puppet {
   }
   /** Gives its measures to the bones that move it, so that feet and weapons are where they are seen. */
   private lend() {
+    this.fingers = new Fingers(this.bones, this.rest, this.size);
     const { grown, size, rig } = this;
     const b = rig.bones;
     const at = (n: string) => grown[n].clone().multiplyScalar(size);
@@ -838,29 +841,23 @@ export class Puppet {
       b['arm' + s].position.set(arm.x, arm.y - y - b['torso'].position.y, arm.z);
       b['fore' + s].position.set(0, -arm.distanceTo(fore), 0);
       b['hand' + s].position.set(0, -fore.distanceTo(hand), 0);
-      b['arms' + s]?.position.set(0, 0, GRIP);
+      const held = b['arms' + s];
+      if (!held) continue;
+      const palm = (held.userData['palm'] = this.fingers.palm[s]);
+      held.position.set(palm.x, palm.z + riseOf(held), -palm.y);
     }
   }
   /** Closes the fingers around what they hold, or lets them rest. */
   private clench(loose = false) {
     const holds = (n: string) => !!this.rig.bones[n]?.children.length;
-    for (const [s, n, side] of SIDES) {
-      const fist =
-        this.box ||
-        (!loose && holds('arms' + s)) ||
+    const bow = !!this.rig.bones['string'];
+    for (const [s] of SIDES) {
+      const has =
+        (!loose && holds('arms' + s) && !(bow && s === 'R')) ||
         (s === 'L' && ((this.both && !loose) || holds('shield')));
-      this.full[s] = fist;
-      for (const [i, f] of ['Index', 'Middle', 'Ring', 'Little'].entries())
-        for (const [j, part] of ['Proximal', 'Intermediate', 'Distal'].entries()) {
-          const bone = this.bones[n + f + part];
-          const a = fist ? [1.15, 1.5, 0.9][j] : [0.36, 0.62, 0.4][j] * (1 + i * 0.13);
-          bone?.quaternion.setFromAxisAngle(Z, -side * a);
-        }
-      const thumb = (part: string, x: number, y: number, z: number) =>
-        this.bones[n + 'Thumb' + part]?.rotation.set(x, side * y, -side * z);
-      thumb('Proximal', fist ? 0.5 : 0.1, fist ? 0.35 : 0.1, fist ? 0.35 : 0.15);
-      thumb('Intermediate', 0, fist ? 0.75 : 0.15, 0);
-      thumb('Distal', 0, fist ? 0.7 : 0.1, 0);
+      this.full[s] = has || this.box;
+      const how = has ? 'agarra' : this.box ? 'puno' : 'suelta';
+      this.fingers.take(s, how, bow ? 0.02 : undefined);
     }
   }
 
@@ -963,6 +960,7 @@ export class Puppet {
       this.bones[n + 'Toes']?.quaternion.copy(fine?.[`toes${s}`] ?? NONE);
     }
     for (const [seat, bone, k] of this.loose) seat.quaternion.copy(NONE).slerp(bone.quaternion, k);
+    this.fingers.update(dt);
     this.sway(Math.min(dt, 0.034));
   }
   /** Hair and cloth: each tip wants to go on where it was going. */

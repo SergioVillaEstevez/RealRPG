@@ -1,6 +1,6 @@
 import { Euler, Group, Matrix4, Quaternion, Vector3 } from 'three';
 import type { Rig } from './kit';
-import { GRIP } from './limbs';
+import { GRIP, palmOf, riseOf } from './limbs';
 import { B, Body, BoneName, BONES, HELD, UP } from './moves';
 
 /** What the figure that is seen has and the bones that move it do not. */
@@ -33,8 +33,6 @@ export class Wear {
   readonly wrist = { L: Q(), R: Q() };
   private readonly kept: [Group, Euler][] = [];
   private readonly spots: [Group, Vector3][] = [];
-  private elbow: Vector3 | null = null;
-  private twist = 0;
 
   constructor(private readonly rig: Rig) {
     const at = (n: BoneName) => this.world[B[n]];
@@ -145,7 +143,8 @@ export class Wear {
     if (own.z < GRIP / 2) return;
     this.keep(held);
     a.copy(lies).multiply(TURNED).invert();
-    held.position.set(0, -GRIP, 0).applyQuaternion(a);
+    held.position.copy(palmOf(held)).applyQuaternion(a);
+    held.position.y += riseOf(held);
     for (const o of hand.children)
       if (o.userData['held']) {
         this.keep(o as Group);
@@ -153,37 +152,49 @@ export class Wear {
       }
   }
   /** The left hand closes around the hilt that the right one holds. */
-  clasp(k: number, down = 0.13) {
+  clasp(k: number, down = 0.115) {
     const { bones } = this.rig;
-    const [arm, low, hand] = ['armL', 'foreL', 'handL'].map((n) => bones[n]);
-    const [ra, rl, rh, held] = ['armR', 'foreR', 'handR', 'armsR'].map((n) => bones[n]);
-    if (k < 0.01 || held?.parent !== rh) {
-      this.elbow = null;
-      this.twist = 0;
-      return;
-    }
-    // Everything is seen from the chest.
-    const q = ra.quaternion.clone();
-    const at = rl.position.clone().applyQuaternion(q).add(ra.position);
-    at.add(rh.position.clone().applyQuaternion(q.multiply(rl.quaternion)));
-    at.add(held.position.clone().applyQuaternion(q.multiply(rh.quaternion)));
+    const [rh, held] = [bones['handR'], bones['armsR']];
+    if (k < 0.01 || held?.parent !== rh) return this.forget('L');
+    const { at, q } = this.place('R');
     const blade = V().set(0, 1, 0).applyQuaternion(q);
-    at.addScaledVector(blade, -down);
-    const [l1, l2] = [low.position.length(), hand.position.length()];
-    const from = arm.position;
-    const way = at.clone().sub(from).add(V().set(-0.1, 0.12, 0.1)); // prettier-ignore
+    at.addScaledVector(blade, -down - riseOf(held));
+    const way = at.clone().sub(bones['armL'].position).add(V().set(-0.1, 0.12, 0.1)); // prettier-ignore
     way.addScaledVector(blade, -way.dot(blade)).normalize();
-    at.addScaledVector(way, -GRIP);
     // The fingers cross the hilt, coming from where the arm does.
     const grip = Q().setFromRotationMatrix(m.makeBasis(V().crossVectors(blade, way), blade, way));
+    const seen = grip.clone().multiply(PALM);
+    at.sub(palmOf(bones['armsL']).clone().applyQuaternion(seen));
+    // The elbow falls down and out.
+    this.reach('L', at, grip, V().set(0.55, -1, -0.25), k);
+  }
+  /** Where what a hand holds is, and how it lies, seen from the chest. */
+  private place(s: Side) {
+    const { bones } = this.rig;
+    const [arm, low, hand, held] = ['arm', 'fore', 'hand', 'arms'].map((n) => bones[n + s]);
+    const q = arm.quaternion.clone();
+    const at = low.position.clone().applyQuaternion(q).add(arm.position);
+    at.add(hand.position.clone().applyQuaternion(q.multiply(low.quaternion)));
+    at.add(held.position.clone().applyQuaternion(q.multiply(hand.quaternion)));
+    return { at, q };
+  }
+  private readonly bent: Partial<Record<Side, { elbow: Vector3; twist: number }>> = {};
+  private forget(s: Side) {
+    delete this.bent[s];
+  }
+  /** Takes a wrist to a place of the chest, with the hand as `grip` says. */
+  private reach(s: Side, at: Vector3, grip: Quaternion, elbow: Vector3, k: number) {
+    const { bones } = this.rig;
+    const [arm, low, hand] = ['arm', 'fore', 'hand'].map((n) => bones[n + s]);
+    const [l1, l2] = [low.position.length(), hand.position.length()];
+    const from = arm.position;
     const n = at.clone().sub(from);
-    const far = Math.max((l1 + l2) * 0.35, Math.min((l1 + l2) * 0.985, n.length()));
+    const far = Math.max((l1 + l2) * 0.3, Math.min((l1 + l2) * 0.985, n.length()));
     n.normalize();
-    // The elbow falls down and out, and never jumps to the other side.
-    const elbow = V().set(0.55, -1, -0.25);
-    if (this.elbow) elbow.addScaledVector(this.elbow, 1.2);
+    // It never jumps to the other side.
+    const old = this.bent[s];
+    if (old) elbow.normalize().multiplyScalar(1.15).add(old.elbow);
     elbow.addScaledVector(n, -elbow.dot(n)).normalize();
-    this.elbow = elbow.clone();
     const along = (l1 * l1 - l2 * l2 + far * far) / (2 * far);
     const e = n.clone().multiplyScalar(along);
     e.addScaledVector(elbow, Math.sqrt(Math.max(0, l1 * l1 - along * along)));
@@ -199,15 +210,93 @@ export class Wear {
     // Half of what the hand turns is turned by the forearm.
     const seen = grip.clone().multiply(PALM);
     const left = fore.clone().invert().multiply(seen);
+    const last = old?.twist ?? 0;
     let twist = 2 * Math.atan2(left.y, left.w);
     // It goes on turning the way it was, instead of leaping to the other end.
-    twist -= Math.round((twist - this.twist) / (Math.PI * 2)) * Math.PI * 2;
+    twist -= Math.round((twist - last) / (Math.PI * 2)) * Math.PI * 2;
     if (Math.abs(twist) > 3.6) twist -= Math.sign(twist) * Math.PI * 2;
-    twist = this.twist += Math.max(-0.3, Math.min(0.3, twist - this.twist));
+    twist = last + Math.max(-0.3, Math.min(0.3, twist - last));
+    this.bent[s] = { elbow: elbow.clone(), twist };
     fore.multiply(a.setFromAxisAngle(Y, Math.max(-1.5, Math.min(1.5, twist * 0.6))));
     arm.quaternion.slerp(up, k);
     low.quaternion.slerp(up.clone().invert().multiply(fore), k);
     hand.quaternion.slerp(fore.clone().invert().multiply(grip), k);
-    this.wrist.L.slerp(fore.clone().invert().multiply(seen), k);
+    this.wrist[s].slerp(fore.clone().invert().multiply(seen), k);
+  }
+  /** Leans the back to look up or down, all of it at once. */
+  tilt(up: number) {
+    const { bones } = this.rig;
+    const hip = bones['body'].quaternion;
+    const own = (k: number) => a.setFromAxisAngle(X, -up * k);
+    const { world: w } = this;
+    for (const [n, k] of [
+      ['spine', 0.34],
+      ['chest', 0.7],
+      ['neck', 1],
+      ['collarL', 1],
+      ['collarR', 1],
+    ] as const)
+      // prettier-ignore
+      w[B[n]].premultiply(own(k));
+    b.copy(hip).invert().multiply(own(1)).multiply(hip);
+    bones['torso'].quaternion.premultiply(b);
+  }
+  /**
+   * A bow in both hands: the left one points it along the arrow, and the right one takes the string
+   * from where it rests to the cheek. With `to`, seen from the feet, it is
+   * aimed that way. Says where the string is held, as the bow sees it.
+   */
+  shoot(k: number, pull: number, hook: Vector3, rest: Vector3, to?: Vector3): Vector3 | null {
+    const { bones } = this.rig;
+    const [bow, other, head] = [bones['armsL'], bones['armsR'], bones['head']];
+    if (k < 0.01 || bow?.parent !== bones['handL'] || !other) {
+      this.forget('L');
+      this.forget('R');
+      return null;
+    }
+    const { at, q } = this.place('L');
+    const cheek = V().copy(CHEEK).applyQuaternion(head.quaternion).add(head.position);
+    const y = V().set(0, 1, 0).applyQuaternion(q);
+    const ahead = at.clone().addScaledVector(y, rest.y).sub(cheek).normalize();
+    if (to) {
+      // Aimed by hand: along that line exactly, with the arm all but straight.
+      const chest = bones['torso'].quaternion.clone();
+      chest.premultiply(b.copy(bones['body'].quaternion)).invert();
+      ahead.copy(to).applyQuaternion(chest);
+      y.set(0, 1, 0).applyQuaternion(chest);
+      const arm = bones['foreL'].position.length() + bones['handL'].position.length();
+      const from = cheek.clone().sub(bones['armL'].position);
+      const c = from.dot(ahead);
+      const far = Math.sqrt(Math.max(0, c * c - from.lengthSq() + (arm * 1.06) ** 2)) - c;
+      at.copy(cheek).addScaledVector(ahead, far).addScaledVector(y, -rest.y);
+    }
+    y.addScaledVector(ahead, -y.dot(ahead)).normalize();
+    // The bow leans over, as whoever knows holds it.
+    y.applyAxisAngle(ahead, CANT);
+    const line = Q().setFromRotationMatrix(m.makeBasis(V().crossVectors(y, ahead), y, ahead));
+    const seen = line.clone().multiply(PALM);
+    this.reach(
+      'L',
+      at.clone().sub(palmOf(bow).clone().applyQuaternion(seen)),
+      line,
+      V().set(0.7, -0.8, -0.2),
+      k,
+    );
+    const nock = rest.clone().applyQuaternion(line).add(at).lerp(cheek, pull);
+    const wrist = nock.clone().sub(hook.clone().applyQuaternion(seen));
+    this.reach(
+      'R',
+      wrist,
+      line,
+      ahead
+        .clone()
+        .negate()
+        .add(V().set(0, 0.12, 0)),
+      k,
+    );
+    return nock.sub(at).applyQuaternion(line.invert());
   }
 }
+const CANT = 0.24;
+/** Where the hand that draws stops: the corner of the mouth, from the joint of the neck. */
+const CHEEK = new Vector3(-0.062, 0.014, 0.088);

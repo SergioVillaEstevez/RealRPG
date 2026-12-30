@@ -57,8 +57,8 @@ const SONY: Record<PadKey, string> = {
 /** What one does, with its key and its button, and the one to be held meanwhile. */
 type Way = { key: string; pad: PadKey; hold?: PadKey; text: string };
 const WAYS = {
-  hit: { key: 'Clic', pad: 'rb', text: 'Atacar; mantenido, golpe cargado' },
-  heavy: { key: 'Clic der.', pad: 'rt', text: 'Golpe fuerte; mantenido, se carga' },
+  hit: { key: 'Clic', pad: 'rb', text: 'Atacar; mantenido, golpe cargado o apuntar con el arco' },
+  heavy: { key: 'Clic der.', pad: 'rt', text: 'Golpe fuerte; con el arco, apuntar' },
   dodge: { key: 'Mayús', pad: 'b', text: 'Esquivar; mantenido, correr' },
   jump: { key: 'Espacio', pad: 'a', text: 'Saltar y planear' },
   use: { key: 'E', pad: 'y', text: 'Hablar, abrir, recoger' },

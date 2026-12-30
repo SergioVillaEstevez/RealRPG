@@ -1,10 +1,20 @@
 import { signal } from '@angular/core';
-import { BufferAttribute, BufferGeometry, CircleGeometry, Group, Mesh, Vector3 } from 'three';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CircleGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  Vector3,
+} from 'three';
 import { Actor } from '../art/actor';
 import type { Fx } from '../audio/effects';
 import { landing, POWER, spellSound, SWING } from '../audio/match';
 import { Hear, sound } from '../audio/sound';
 import { COVERS, side } from '../art/bearing';
+import { LETGO, sighting } from '../art/archery';
 import { charged } from '../art/combos';
 import { arrow, double, echo, vanish } from '../art/doubles';
 import { splash, swirl } from '../art/aura';
@@ -13,6 +23,7 @@ import { Stage } from '../art/stage';
 import { claws, elemental, ember, flames, lightning } from '../art/strike';
 import { edges } from '../art/tools';
 import { Telegraph } from '../art/telegraph';
+import { DRAWN, FLIGHT, force, meets, passes } from '../core/aim';
 import { Skill } from '../core/data';
 import { AFFINITY, ElementId, ELEMENTS } from '../core/elements';
 import { Body } from '../core/motion';
@@ -50,6 +61,12 @@ export interface Ring {
   fallen(by: Rival): void;
   /** To another place at once, as near to it as one fits. */
   leap(to: { x: number; z: number }): void;
+  /** Where the hand aims: along the view, or only which way when it is seen from above. */
+  sight(): { from: Vector3; way: Vector3 } | number;
+  /** Begins to aim, towards somebody if there is one. */
+  raise(to?: Rival): void;
+  /** Metres that it forgives, which depend on what one plays with. */
+  help(): number;
 }
 export interface Hud {
   foe: {
@@ -117,6 +134,14 @@ export class Brawl {
   /** Seconds that the button has been down, and those holding a great blow back. */
   private pressed = 0;
   charge: number | null = null;
+  /** How far the bow is drawn, from 0 to 1, while one aims by hand. */
+  bow: number | null = null;
+  /** Seconds since the last arrow that was aimed. */
+  private flown = 9;
+  /** What is in the sight right now. */
+  mark: { at: Vector3; to?: Rival; weak: boolean } | null = null;
+  private readonly cross: HTMLElement;
+  private line: Mesh<PlaneGeometry, MeshBasicMaterial> | null = null;
   /** Seconds out of balance, and drinking. */
   daze = 0;
   sip = 0;
@@ -137,6 +162,10 @@ export class Brawl {
     this.aim = document.createElement('i');
     this.aim.className = 'aim';
     ring.layer.append(this.aim);
+    this.cross = document.createElement('div');
+    this.cross.className = 'sight';
+    this.cross.append(document.createElement('i'), document.createElement('b'));
+    ring.layer.append(this.cross);
   }
   /** Fighting, or with someone in the eye. */
   get on() {
@@ -158,7 +187,7 @@ export class Brawl {
   rest() {
     this.calm = 9;
     this.holding = false;
-    this.charge = null;
+    this.charge = this.bow = null;
     this.daze = this.sip = 0;
     this.last = undefined;
   }
@@ -243,6 +272,8 @@ export class Brawl {
   /** The button goes down: a blow now, and a great one if it stays there. */
   press(great = false) {
     this.holding = true;
+    // The other button of the mouse shoots what this one was aiming.
+    if (this.bow !== null) return this.loosen();
     this.pressed = great ? HOLD : 0;
     if (!great) this.strike();
   }
@@ -254,11 +285,188 @@ export class Brawl {
     if (this.swing > 0 && this.since < this.cut - 0.02) fight.recall();
     if (fight.attackCd > 0.02 || fight.down) return;
     this.nth++;
+    if (fight.hold === 'arquero') return this.raise();
     this.charge = 0;
     this.want = null;
     ring.draw();
     ring.hero().act(charged(fight.hold));
     sound.fx('carga', { k: 0.8 });
+  }
+  /* ---------- the bow, aimed by hand ---------- */
+  /** Aiming, or with the arrow still on its way. */
+  get keen() {
+    return this.bow !== null || this.flown < 0.35;
+  }
+  private raise() {
+    const { ring, fight } = this;
+    this.bow = 0;
+    this.want = null;
+    this.swing = 0;
+    ring.draw();
+    ring.hero().free();
+    sound.fx('carga', { k: 0.5, rate: 1.4 });
+    const lock = fight.lock ?? undefined;
+    ring.raise(lock ?? (ring.help() ? this.close()[0] : undefined));
+    this.seek();
+  }
+  /** Lowers it without shooting. */
+  private lower() {
+    if (this.bow === null) return;
+    this.bow = null;
+    this.pressed = -9;
+  }
+  /** What the line of the sight meets first. */
+  private seek() {
+    const { ring, fight } = this;
+    const { at } = ring.body;
+    const s = ring.stage;
+    const look = ring.sight();
+    const help = ring.help();
+    const alive = fight.rivals.filter((r) => r.hp > 0 && ring.view(r)?.root.visible);
+    if (typeof look === 'number') {
+      const all = alive
+        .map((r) => ({ r, ...passes(at, look, r) }))
+        .filter((o) => o.t > 0 && o.t < 18 && o.off < o.r.r + 0.3 + help && fight.sees(o.r))
+        .sort((a, b) => a.t - b.t);
+      const [first] = all;
+      const spot = (d: number) => ({ x: at.x + Math.sin(look) * d, z: at.z + Math.cos(look) * d });
+      // As far as the first wall.
+      let d = first?.t ?? 1;
+      while (!first && d < 15 && fight.sees(spot(d + 0.5))) d += 0.5;
+      this.mark = {
+        at: first
+          ? this.at(ring.view(first.r)!)
+          : new Vector3(spot(d).x, ring.body.y + 1.1, spot(d).z),
+        to: first?.r,
+        // From above there is no head to aim at: the middle of the body, and all the strength.
+        weak: !!first && first.off < first.r.r * 0.5 && (this.bow ?? 0) >= 1,
+      };
+      return;
+    }
+    const { from, way } = look;
+    const ahead = Math.hypot(from.x - at.x, from.z - at.z);
+    let t = FLIGHT + ahead;
+    let to: Rival | undefined;
+    let weak = false;
+    for (const r of alive) {
+      const a = ring.view(r)!;
+      if (this.far(r) > FLIGHT) continue;
+      const head = a.rig.bones['head']?.getWorldPosition(new Vector3());
+      const { tall } = a;
+      // From the joint of the neck to the middle of the face.
+      if (head) head.y += tall * (a.puppet ? 0.06 : 0.03);
+      const met = meets(from, way, { at: a.root.position, tall, r: r.r * 0.85, head }, help);
+      if (!met || met.t > t || met.t < ahead || !fight.sees(r)) continue;
+      [t, to, weak] = [met.t, r, met.weak];
+    }
+    // The ground comes first where it does.
+    const p = new Vector3();
+    for (let d = ahead + 0.6; d < t - 0.8; d += 0.7) {
+      p.copy(from).addScaledVector(way, d);
+      if (s.floor(p.x, p.z) < p.y) continue;
+      [t, to, weak] = [d, undefined, false];
+    }
+    this.mark = { at: from.clone().addScaledVector(way, t), to, weak };
+  }
+  private aiming(dt: number) {
+    this.flown += dt;
+    const hero = this.ring.hero();
+    const { body } = this.ring;
+    if (this.bow !== null && (this.daze > 0 || this.sip > 0 || body.roll > 0 || this.fight.shape))
+      this.lower();
+    if (this.bow !== null && body.aloft && body.high > 0.7) this.lower();
+    if (this.bow !== null) {
+      const was = this.bow;
+      this.bow = Math.min(1, was + (dt / DRAWN) * this.fight.me.haste);
+      this.calm = 0;
+      if (was < 1 && this.bow >= 1) {
+        sound.fx('listo');
+        this.ring.buzz(20);
+      }
+      if (this.bow >= 1) hero.tremble(0.05);
+    }
+    if (this.keen) this.seek();
+    const m = this.mark;
+    if (this.keen && m) {
+      const { x, z } = body.at;
+      const [dx, dz] = [m.at.x - x, m.at.z - z];
+      this.face = Math.atan2(dx, dz);
+      const up = m.at.y - body.y - hero.tall * 0.78;
+      hero.slant = Math.max(-0.75, Math.min(0.85, Math.atan2(up, Math.max(1, Math.hypot(dx, dz)))));
+    } else hero.slant = 0;
+    if (this.bow !== null && !this.holding) this.loosen();
+  }
+  /** The fingers open. */
+  private loosen() {
+    const { ring, fight } = this;
+    const draw = this.bow ?? 0;
+    this.seek();
+    const { at, to, weak } = this.mark!;
+    this.bow = null;
+    this.pressed = 0;
+    if (!fight.shoot(force(draw), draw >= 1, to, weak)) return;
+    this.nth++;
+    this.flown = 0;
+    const s = ring.stage;
+    const { body } = ring;
+    body.pay(Math.min(body.stamina - 6, effortOf('arquero', draw >= 1)));
+    const hero = ring.hero();
+    hero.act(LETGO);
+    this.swing = 0.24;
+    this.since = 0;
+    this.cut = this.due = 0;
+    const color = ring.hue();
+    const from = hero.rig.bones['armsL']?.getWorldPosition(new Vector3()) ?? this.at(hero, 0.75);
+    const time = 0.03 + from.distanceTo(at) * 0.012;
+    sound.fx(SWING['arquero'], { k: 0.8 + draw * 0.45, rate: 1.12 - draw * 0.2 });
+    arrow(s, from, at, color, 0.8 + draw * 0.35, time);
+    if (draw >= 1) s.loop(from, at, color, 0.55, 0.22);
+    s.nudge(0, 0.12 + draw * 0.2, 1 + draw * 1.6);
+    ring.buzz(10 + Math.round(draw * 16));
+    ring.later(time * 1000, () => {
+      if (!to) return s.puff(at, '#d8c8a4', 0.35, 0.35, 1);
+      this.cross.classList.remove('hit');
+      void this.cross.offsetWidth;
+      this.cross.classList.add('hit');
+      if (weak)
+        this.number(at.clone().add(new Vector3(0, 0.5, 0)), '¡Punto débil!', '#ffd257', false);
+    });
+  }
+  /** The sight in the middle of the picture, or the way of the arrow on the floor. */
+  private point() {
+    const { ring, bow, mark } = this;
+    const on = bow !== null && !!mark;
+    const flat = on && typeof ring.sight() === 'number';
+    const shown = on && !flat;
+    this.cross.classList.toggle('on', shown);
+    if (shown) {
+      this.cross.style.setProperty('--d', bow!.toFixed(3));
+      this.cross.classList.toggle('full', bow! >= 1);
+      this.cross.classList.toggle('foe', !!mark!.to);
+      this.cross.classList.toggle('weak', mark!.weak);
+    }
+    if (!flat && !this.line) return;
+    if (!this.line) {
+      const g = new PlaneGeometry(1, 1, 1, 6).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
+      const p = g.getAttribute('position');
+      const c = new Float32Array(p.count * 4).fill(1);
+      for (let i = 0; i < p.count; i++) c[i * 4 + 3] = Math.max(0, 1 - p.getZ(i)) ** 1.2;
+      g.setAttribute('color', new BufferAttribute(c, 4));
+      const m = new MeshBasicMaterial({ transparent: true, vertexColors: true, depthWrite: false });
+      this.line = new Mesh(g, m);
+      this.line.renderOrder = 3;
+      ring.stage.scene.add(this.line);
+    }
+    const { line } = this;
+    line.visible = flat;
+    if (!flat) return;
+    const { x, z } = ring.body.at;
+    const d = Math.hypot(mark!.at.x - x, mark!.at.z - z);
+    line.position.set(x, ring.body.y + 0.07, z);
+    line.rotation.y = this.face!;
+    line.scale.set(0.5 - bow! * 0.3, 1, d * 1.25);
+    line.material.color.set(mark!.weak ? '#ffd257' : mark!.to ? '#ff6b5c' : '#e8f4ff');
+    line.material.opacity = 0.45 + bow! * 0.4;
   }
   private strain(dt: number, t: number) {
     const { ring } = this;
@@ -441,7 +649,8 @@ export class Brawl {
       if (!ok) return false;
       fight.recall();
       this.swing = this.stop = this.sip = 0;
-      this.face = this.want = this.charge = null;
+      this.face = this.want = this.charge = this.bow = null;
+      this.flown = 9;
       this.nth++;
       this.pressed = -9;
       ring.draw();
@@ -517,7 +726,7 @@ export class Brawl {
     if (got === 'lejos') return ring.say('No hay nadie a tu alcance', '#8fc9ff');
     if (!got) return;
     ring.draw();
-    this.want = this.charge = null;
+    this.want = this.charge = this.bow = null;
     this.sip = 0;
     this.nth++;
     const { skill: k, to } = got;
@@ -652,7 +861,7 @@ export class Brawl {
     this.shed(dt);
     if (this.holding) this.pressed += dt;
     if (this.charge !== null) this.strain(dt, this.charge);
-    else if (this.holding && !fight.shape && this.pressed > HOLD) this.hoard();
+    else if (this.bow === null && this.holding && !fight.shape && this.pressed > HOLD) this.hoard();
     // Until the blade comes down it follows whoever is fixed.
     if (this.swing && fight.lock && this.since < this.cut - 0.06) this.face = this.way(fight.lock);
     const off = this.wish.l > 0.3 && !this.want;
@@ -662,6 +871,7 @@ export class Brawl {
       if (!body.aloft && body.roll <= 0) ring.hero().free();
     }
     if (!this.swing) this.face = null;
+    this.aiming(dt);
     if (this.want && ((this.want.t -= dt) <= 0 || this.want.go())) this.want = null;
     // A monster knows nothing of holding back.
     if (this.holding && fight.shape) this.blow();
@@ -672,7 +882,11 @@ export class Brawl {
       rolled: body.rolled,
       guard: this.covering,
     });
-    ring.hero().brace = (this.covering && COVERS[fight.hold]) || null;
+    ring.hero().brace =
+      this.bow !== null
+        ? // It comes up first, and then the string goes back.
+          sighting(Math.max(0, Math.min(1, this.bow * 1.25 - 0.08)))
+        : (this.covering && COVERS[fight.hold]) || null;
     if (this.twin) {
       if (!fight.decoy) this.merge();
       this.twin?.update(dt);
@@ -690,11 +904,12 @@ export class Brawl {
   }
   /** Where the hunter should look now, if the fight has a say in it. */
   gaze(watch: boolean): number | null {
-    if (this.swing && this.face !== null) return this.face;
+    if ((this.swing || this.keen) && this.face !== null) return this.face;
     return watch && this.fight.lock ? this.way(this.fight.lock) : null;
   }
   /** Whether it walks around the one fixed without looking away. */
   get watching() {
+    if (this.bow !== null) return true;
     const { lock } = this.fight;
     return !!lock && this.far(lock) < 18 && !this.fight.shape;
   }
@@ -702,6 +917,7 @@ export class Brawl {
   get pace(): number {
     if (this.sip > 0) return 0.36;
     if (this.covering) return 0.4;
+    if (this.bow !== null) return 0.42;
     if (!this.on || this.fight.shape) return 1;
     if (!this.watching) return this.fight.active ? 0.84 : 1;
     const off = apart(this.wish.way, this.way(this.fight.lock!));
@@ -710,6 +926,7 @@ export class Brawl {
   /** Called with the camera in place: bars over the heads and the mark on the locked one. */
   draw() {
     const { fight, ring } = this;
+    this.point();
     const seen = new Set<Rival>();
     for (const r of fight.rivals) {
       const a = ring.view(r);
@@ -736,7 +953,7 @@ export class Brawl {
       }
     const t = fight.lock;
     const a = t && seen.has(t) && ring.view(t);
-    this.aim.style.display = a ? 'block' : 'none';
+    this.aim.style.display = a && this.bow === null ? 'block' : 'none';
     if (!a) return;
     const p = ring.stage.project(this.at(a, 0.55));
     this.aim.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
@@ -1315,6 +1532,9 @@ export class Brawl {
   }
   dispose() {
     this.merge();
+    this.line?.removeFromParent();
+    this.line?.geometry.dispose();
+    this.line?.material.dispose();
     this.army.forEach((o) => o.a.dispose());
     [...this.signs.values(), ...this.pool].forEach((t) => t.dispose());
   }

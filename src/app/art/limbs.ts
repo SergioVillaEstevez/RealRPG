@@ -10,6 +10,11 @@ import type { Rig } from './kit';
 /** From the wrist to what is held. */
 export const GRIP = 0.078;
 type Side = 'L' | 'R';
+/** How far up what is held goes, so that the fist closes under its guard. */
+export const riseOf = (held?: Group) => (held?.userData['rise'] as number | undefined) ?? 0;
+/** From the wrist to the middle of what a hand holds, as the hand hangs. */
+export const palmOf = (held?: Group): Vector3 =>
+  (held?.userData['palm'] as Vector3 | undefined) ?? new Vector3(0, -GRIP, 0);
 const SIDES = [
   ['L', 1],
   ['R', -1],
@@ -133,8 +138,10 @@ export class Arms {
     const held = this.rig.bones['armsR'];
     const blade = V().set(0, 1, 0).applyQuaternion(r.hand);
     const at = held.position.clone().applyQuaternion(r.hand).add(r.to);
-    at.addScaledVector(blade, -0.12);
-    const now = V().set(0, 0, GRIP).applyQuaternion(l.hand).add(l.to);
+    at.addScaledVector(blade, -0.115 - riseOf(held));
+    const mine = palmOf(this.rig.bones['armsL']);
+    const seen = (q: Quaternion) => mine.clone().applyQuaternion(Q().copy(q).multiply(PALM));
+    const now = seen(l.hand).add(l.to);
     const far = now.distanceTo(at);
     const full = l.l1 + l.l2;
     const reach = at.distanceTo(l.from);
@@ -154,7 +161,7 @@ export class Arms {
       .add(V().set(-0.1, 0.12, 0.1));
     way.addScaledVector(blade, -way.dot(blade)).normalize();
     const hand = Q().setFromRotationMatrix(m.makeBasis(V().crossVectors(blade, way), blade, way));
-    l.to.lerp(at.addScaledVector(way, -GRIP), k);
+    l.to.lerp(at.sub(seen(hand)), k);
     l.hand.slerp(hand, k);
     l.firm = Math.max(l.firm, k);
   }
@@ -259,8 +266,9 @@ export class Arms {
     if (held?.parent !== hand) return;
     const own: Vector3 = (held.userData['grip'] ??= held.position.clone());
     if (own.z < GRIP / 2) return;
-    held.position.set(0, -GRIP, 0).applyQuaternion(seen);
+    held.position.copy(palmOf(held)).applyQuaternion(seen);
     held.position.applyQuaternion(Q().copy(a.hand).invert());
+    held.position.y += riseOf(held);
     held.position.lerp(own, 1 - k);
     for (const o of hand.children) if (o.userData['held']) o.position.copy(held.position);
   }

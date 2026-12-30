@@ -1,5 +1,5 @@
 import { Group, Mesh } from 'three';
-import { BOW, BOW2, strung, tense } from './archery';
+import { BOW, BOW2, REST, STRING, strung, tense } from './archery';
 import { DUAL, DUAL2, GREAT, GREAT2 } from './dances';
 import { humanBones } from './hunter';
 import { Rig, Skin } from './kit';
@@ -18,17 +18,19 @@ describe('archery', () => {
   it('draws the string with an arrow on it, and lets both go', () => {
     const { rig, arrow, line } = build();
     expect(arrow.visible).toBe(false);
-    expect(line.scale.y).toBeCloseTo(0.6);
+    // From the tip to over the fist, where the arrow goes.
+    expect(line.scale.y).toBeCloseTo(0.6 - REST.y);
+    expect(line.position.z).toBeCloseTo(STRING);
     for (const k of [0.4, 0.8, 1]) {
       rig.bones['string'].rotation.x = k;
       tense(rig);
     }
     expect(arrow.visible).toBe(true);
-    expect(line.scale.y).toBeGreaterThan(0.625);
+    expect(line.scale.y).toBeGreaterThan(0.6);
     rig.bones['string'].rotation.x = 0.3;
     tense(rig);
     expect(arrow.visible).toBe(false);
-    expect(line.scale.y).toBeLessThan(0.605);
+    expect(line.scale.y).toBeLessThan(0.57);
   });
   it('no two blows of a chain are the same, and whole turns end where they began', () => {
     for (const l of [
