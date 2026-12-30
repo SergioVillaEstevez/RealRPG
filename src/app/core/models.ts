@@ -1,5 +1,8 @@
+import type { Arts } from './arts';
 import type { Piece } from './build';
 import type { ElementId } from './elements';
+import type { Life } from './life';
+import type { QuirkId } from './quirks';
 
 export type ClassId = 'guerrero' | 'asesino' | 'mago' | 'tanque' | 'arquero' | 'sanador';
 export type StatId = 'fuerza' | 'agilidad' | 'vitalidad' | 'inteligencia' | 'percepcion';
@@ -35,6 +38,16 @@ export interface Look {
   extra?: boolean;
   /** Colour of its clothes, when it is not their own. */
   cloth?: string;
+  /** Colours of the other suit, the one for being someone else. */
+  hero?: Costume;
+  /** Wearing it right now. */
+  masked?: boolean;
+}
+/** What a hero hides in. */
+export interface Costume {
+  suit: string;
+  cape: string;
+  mask: string;
 }
 /** Positions in the lists of art/vroid.ts. */
 export interface Kit {
@@ -56,6 +69,8 @@ export interface Item {
   variant: number;
   /** Weapons only, set by the smith. Without it the element comes from the id. */
   element?: ElementId;
+  /** Dyed: only its cloth changes. */
+  tint?: string;
 }
 
 export interface Hero {
@@ -119,6 +134,15 @@ export interface Save {
   xp: number;
   points: number;
   stats: Stats;
+  /** The gift one was born with, what practice has made of it, and the two techniques at hand.
+   * Characters from before the gifts have none, and fight with weapons. */
+  quirk?: QuirkId;
+  mastery?: Record<string, number>;
+  moves?: [number, number];
+  /** The natures that the breath takes, and the art at hand. */
+  arts?: Arts;
+  /** The other life: trade, farm and secret. */
+  life?: Life;
   /** Ranks bought in the skill tree, by node. */
   skills?: Record<string, number>;
   /** Speciality chosen for each role, and the creatures they have bound. */

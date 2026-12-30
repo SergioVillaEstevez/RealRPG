@@ -35,10 +35,21 @@ import {
 import { GameService } from '../core/game.service';
 import { ClassId, Encounter, Loot, Shadow, Spirit } from '../core/models';
 import { Body, BOOST, FLY, JUMP, RUN, SPRINT, WALK } from '../core/motion';
-import { CROWN, Monarch, REIGN_POWER, REIGN_REST, reignKit, reignTime } from '../core/monarch';
+import {
+  CROWN,
+  looseOf,
+  LOOSE_REST,
+  looseTime,
+  Monarch,
+  REIGN_POWER,
+  REIGN_REST,
+  reignKit,
+  reignTime,
+} from '../core/monarch';
 import { At, Ground } from '../core/realm';
 import { randomSeed } from '../core/rng';
 import { rewards } from '../core/rules';
+import { LOOSE_LEVEL, quirkOf } from '../core/quirks';
 import { kitOf } from '../core/skills';
 import { REACH, Rival, Skirmish } from '../core/skirmish';
 import { LEGENDS } from '../core/legends';
@@ -105,6 +116,9 @@ export abstract class Arena implements Playable {
   readonly gift = computed(() => {
     const m = this.game.save()?.form === CROWN ? this.game.monarch() : undefined;
     if (m) return { name: m.name, color: m.color, icon: 'crown' };
+    const q = this.kit().quirk && quirkOf(this.game.save()!);
+    if (q && this.level() >= LOOSE_LEVEL && this.game.loose())
+      return { name: q.mode.name, color: q.color, icon: 'flame' };
     const s = this.spirit();
     return s ? { name: formName(s), color: GHOST, icon: 'spirit' } : null;
   });
@@ -125,6 +139,8 @@ export abstract class Arena implements Playable {
   readonly rack = computed(() => {
     const own = this.game.arms();
     const now = this.grip();
+    // With a gift the weapons stay at home.
+    if (this.game.quirk() && now === 'punos') return [];
     return [...ROLES.filter((c) => own[c]), 'punos' as const].map((c) => ({
       c: c as Hold,
       on: c === now,
@@ -132,7 +148,9 @@ export abstract class Arena implements Playable {
     }));
   });
   /** How one gets out of the way with what is in hand. */
-  readonly evasion = computed(() => EVASIONS[this.shape() ? 'rueda' : STYLES[this.grip()].dodge]);
+  readonly evasion = computed(
+    () => EVASIONS[this.shape() ? 'rueda' : (this.kit().dodge ?? STYLES[this.grip()].dodge)],
+  );
   readonly banner = signal<{ text: string; color: string; more?: string } | null>(null);
   readonly knob = signal({ x: 0, y: 0 });
   readonly prey = signal(false);
@@ -167,7 +185,7 @@ export abstract class Arena implements Playable {
   protected souls: Soul[] = [];
   private wisps: Wisp[] = [];
   /** Skills of the hunter that were still resting on changing shape. */
-  private kept = [0, 0];
+  private kept = [0, 0, 0];
   private worked = 0;
   protected face = 0;
   /** Where the camera looks from. */
@@ -193,7 +211,7 @@ export abstract class Arena implements Playable {
   private vital = 1;
   private tap: { x: number; y: number; t: number } | null = null;
   private steps = 0;
-  private worn = this.game.save()?.equip;
+  private worn = this.game.figure();
   private unedge?: () => void;
 
   protected get at(): At {
@@ -259,8 +277,8 @@ export abstract class Arena implements Playable {
           const b = this.bands.get(r.group);
           return b?.actors[b.foes.indexOf(r)];
         },
-        hue: () => this.reign()?.color ?? blowColor(this.kit().element),
-        essence: () => (this.kit().element ? blowColor(this.kit().element) : null),
+        hue: () => this.reign()?.color ?? this.essence() ?? blowColor(),
+        essence: () => this.essence(),
         reign: () => this.reign(),
         petHue: () => this.game.spec()?.color ?? '#ffffff',
         buzz: (ms) => this.controls.buzz(ms),
@@ -290,8 +308,14 @@ export abstract class Arena implements Playable {
     addEventListener('keyup', this.key);
     addEventListener('pagehide', this.keep);
   }
+  /** What the blows are made of, if of anything. */
+  private essence(): string | null {
+    const { quirk, element } = this.kit();
+    if (quirk && !this.shape()) return quirkOf({ quirk })!.color;
+    return element ? blowColor(element) : null;
+  }
   private dress(ready?: Actor) {
-    const { hero, equip } = this.game.save()!;
+    const { hero, equip } = this.game.figure()!;
     this.human = this.hero = ready ?? buildHunter(hero, equip);
     this.settle(this.hero, 1.5);
     this.stage.scene.add(this.hero.root);
@@ -300,23 +324,22 @@ export abstract class Arena implements Playable {
     this.hero.tempo = TEMPO[this.grip()];
     this.hero.floor = (x, z) => this.ground.height(x, z);
     // Only what the weapon is imbued with leaves a trail.
-    const { element } = this.kit();
-    this.unedge = element
-      ? edgeTrail(this.stage, this.hero, this.grip(), blowColor(element))
-      : undefined;
+    const hue = this.essence();
+    this.unedge = hue ? edgeTrail(this.stage, this.hero, this.grip(), hue) : undefined;
   }
   /** Puts on what has just been chosen. True when it was something else. */
   protected redress(ready?: Actor): boolean {
-    const { equip } = this.game.save()!;
+    const look = this.game.figure();
     if (!ready) this.unforge();
-    if (equip === this.worn) return false;
-    this.worn = equip;
+    if (look === this.worn) return false;
+    this.worn = look;
     const old = this.hero;
     this.shed();
     // The double was made out of the one who leaves.
     this.fight.decoy = null;
     this.robe?.loosen();
     this.brawl()!.merge();
+    this.brawl()!.scatter();
     this.dress(ready);
     const { gait, walking, lean } = old;
     Object.assign(this.hero, { gait, walking, lean });
@@ -1008,7 +1031,7 @@ export abstract class Arena implements Playable {
     this.drawn = null;
     this.brawl()!.holding = false;
   }
-  cast(slot: 0 | 1 | 'ult') {
+  cast(slot: 0 | 1 | 2 | 'ult') {
     if (this.busy()) return;
     this.dismount();
     this.brawl()!.cast(slot);
@@ -1079,7 +1102,7 @@ export abstract class Arena implements Playable {
     if (hold === 'punos') return this.disarm();
     const cls = hold;
     const arma = this.game.arms()[cls];
-    const { hero, equip } = this.game.save()!;
+    const { hero, equip } = this.game.figure()!;
     if (this.busy() || this.shape() || !arma || this.grip() === cls) return;
     this.dismount();
     this.unforge();
@@ -1231,6 +1254,7 @@ export abstract class Arena implements Playable {
     else if (c === 'lock') this.brawl()!.toggle();
     else if (c === 'one' || c === 'two') this.cast(c === 'one' ? 0 : 1);
     else if (c === 'ult') this.cast('ult');
+    else if (c === 'art') this.cast(2);
     else if (c === 'boon') this.grace();
     else if (c === 'form') this.shift();
     else if (c === 'arms') this.next();
@@ -1420,6 +1444,8 @@ export abstract class Arena implements Playable {
     const s = this.spirit();
     const m = this.gift()?.icon === 'crown' ? this.game.monarch() : undefined;
     if (m) return this.enthrone(m);
+    const q = this.gift()?.icon === 'flame' && this.game.quirk();
+    if (q) return this.enthrone(looseOf(q, this.kit().ultimate!));
     if (!s || this.busy() || this.span().rest > 0 || this.body.flying) return;
     const { monster } = s;
     const boss = s.boss || s.key[0] === 'u';
@@ -1437,7 +1463,8 @@ export abstract class Arena implements Playable {
     this.shape.set(s);
     this.fight.shape = { melee: f.melee, reach: a.tall * 0.22, taken: f.taken };
     this.kept = this.fight.skillCd;
-    this.fight.skillCd = [0, 0];
+    this.fight.skillCd = [0, 0, 0];
+    this.fight.disband();
     this.fight.mana = Math.max(60, this.fight.mana);
     this.fight.shield = Math.max(this.fight.shield, this.fight.me.hp * 0.12);
     this.renew();
@@ -1476,17 +1503,18 @@ export abstract class Arena implements Playable {
     if (this.busy() || this.span().rest > 0 || this.body.flying) return;
     this.dismount();
     this.vitals();
-    this.robe = buildRegalia(m.id);
+    this.robe = buildRegalia(m);
     this.reign.set(m);
     this.fight.reign = m.pulse;
     this.renew();
     this.fight.ult = 100;
     this.fight.mana = 100;
     this.fight.shield = Math.max(this.fight.shield, this.fight.me.hp * 0.2);
-    const total = reignTime(this.game.save()!.monarch!);
-    this.span.set({ left: total, total, rest: 0, full: REIGN_REST });
+    const own = !!m.gift;
+    const total = own ? looseTime(this.level()) : reignTime(this.game.save()!.monarch!);
+    this.span.set({ left: total, total, rest: 0, full: own ? LOOSE_REST : REIGN_REST });
     this.game.shifted();
-    this.puffs(m.color, 3);
+    this.puffs(m.color, m.gift ? 1.7 : 3);
     const at = this.spot3(this.at, 0.1);
     for (let i = 1; i < 4; i++)
       this.later(i * 140, () => this.stage.shockwave(at, m.color, 1.6 + i));
@@ -1508,7 +1536,14 @@ export abstract class Arena implements Playable {
     this.robe?.dispose();
     this.robe = null;
     this.renew();
-    this.span.set({ left: 0, total: 1, rest: REIGN_REST, full: REIGN_REST });
+    const full = m.gift ? LOOSE_REST : REIGN_REST;
+    this.span.set({ left: 0, total: 1, rest: full, full });
+    if (m.gift && !quiet) {
+      // Everything has its price.
+      this.fight.mana = 0;
+      this.body.pay(60);
+      this.say('Te quedas sin nada', m.color, m.gift.price);
+    }
     if (!quiet) this.puffs(m.color, 1.4);
   }
   /** Crown, mantle and the flames of the presence, while they last. */

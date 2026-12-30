@@ -41,6 +41,19 @@ const SPELLS: Record<Spell, Fx> = {
   breath: 'fuego',
   fists: 'golpeo',
   palm: 'nova',
+  storm: 'rayo',
+  roots: 'seismo',
+  sphere: 'nova',
+  spark: 'rayo',
+  crows: 'sombra',
+  black: 'fuego',
+  gaze: 'vacio',
+  blast: 'estallido',
+  decay: 'seismo',
+  serpent: 'bramido',
+  gale: 'filos',
+  bubble: 'hielo',
+  legion: 'parpadeo',
 };
 export const spellSound = (s: Spell): Fx => SPELLS[s];
 

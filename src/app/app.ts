@@ -116,7 +116,13 @@ const PLACES: [RegExp, Piece][] = [
               <p style="color: var(--gold)">Puedes despertar otra clase y llevarte su arma.</p>
             }
             <button class="btn gold block" routerLink="/habilidades">
-              {{ due() ? 'Elegir clase nueva' : 'Árbol de habilidades' }}
+              {{
+                due()
+                  ? 'Elegir clase nueva'
+                  : game.quirk()
+                    ? 'Mejorar tu poder'
+                    : 'Árbol de habilidades'
+              }}
             </button>
             <button class="btn block" routerLink="/" [queryParams]="{ ver: 'atributos' }">
               Repartir atributos
@@ -513,12 +519,24 @@ export class App {
   private readonly router = inject(Router);
   /** The second tab goes back to wherever one last played. */
   protected readonly tabs = computed(() => [
-    { to: '/', label: 'Cazador', icon: 'hunter', kanji: '狩', color: '#58c7ff' },
+    {
+      to: '/',
+      label: this.game.quirk() ? 'Héroe' : 'Cazador',
+      icon: 'hunter',
+      kanji: '狩',
+      color: '#58c7ff',
+    },
     this.game.save()?.mode === 'real'
       ? { to: '/mapa', label: 'Mapa', icon: 'map', kanji: '地', color: '#4fe08f' }
       : { to: '/jugar', label: 'Jugar', icon: 'portal', kanji: '遊', color: '#4fe08f' },
     { to: '/misiones', label: 'Misiones', icon: 'scroll', kanji: '任', color: '#ff6b84' },
-    { to: '/habilidades', label: 'Habilidades', icon: 'tree', kanji: '技', color: '#a07bff' },
+    {
+      to: '/habilidades',
+      label: this.game.quirk() ? 'Poderes' : 'Habilidades',
+      icon: 'tree',
+      kanji: '技',
+      color: '#a07bff',
+    },
     { to: '/equipo', label: 'Equipo', icon: 'bag', kanji: '装', color: '#ffb84d' },
   ]);
   protected readonly bare = signal(true);
@@ -533,7 +551,9 @@ export class App {
     return { name: RANKS[hunterRank(l)], color: RANK_COLORS[hunterRank(l)] };
   });
 
-  protected readonly due = computed(() => rolesDue(this.game.save()!));
+  protected readonly due = computed(
+    () => rolesDue(this.game.save()!) && !(this.game.quirk() && !this.game.save()!.equip.arma),
+  );
   protected readonly rewards = computed(() =>
     Object.values(this.game.waiting()).reduce((a, n) => a + n, 0),
   );

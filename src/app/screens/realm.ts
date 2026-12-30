@@ -139,6 +139,7 @@ import { Gear } from './gear';
 import { enterable } from '../core/inside';
 import { Atlas, Flag } from './atlas';
 import { Journal } from './journal';
+import { Powers } from './powers';
 import { Skills } from './skills';
 import { Spirits } from './spirits';
 import { Stable } from './stable';
@@ -211,6 +212,7 @@ const CHART = 1024;
     LootList,
     Recipes,
     Satchel,
+    Powers,
     Skills,
     Spirits,
     Stable,
@@ -597,7 +599,11 @@ const CHART = 1024;
               <app-gear />
             }
             @case ('habilidades') {
-              <app-skills />
+              @if (kit().quirk) {
+                <app-powers />
+              } @else {
+                <app-skills />
+              }
             }
             @case ('espiritus') {
               <app-spirits />

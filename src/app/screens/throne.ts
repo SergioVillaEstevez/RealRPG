@@ -8,6 +8,7 @@ import {
   crownNeed,
   EXAM_FLOOR,
   EXAM_LEVEL,
+  Enthroned,
   Monarch,
   MONARCHS,
   PATHS,
@@ -348,7 +349,7 @@ export class Throne {
   protected lines(m: Monarch) {
     return describe(m.fx).join(', ').toLowerCase();
   }
-  protected choose(m: Monarch) {
+  protected choose(m: Enthroned) {
     if (this.game.reign(m.id)) this.game.notify(m.name, m.color);
   }
 }

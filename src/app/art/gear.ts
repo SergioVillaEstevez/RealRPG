@@ -55,7 +55,15 @@ const G = (color: string): Paint => ({ color, glow: 1 });
 
 /** Position of the material of a piece in the list above. */
 export const sagaOf = (item: Item) => item.rank * 3 + (Math.floor(item.variant / 3) % 3);
-export const paletteOf = (item: Item): Palette => PALETTES[sagaOf(item)];
+export const paletteOf = (item: Item): Palette =>
+  item.tint ? dyed(PALETTES[sagaOf(item)], item.tint) : PALETTES[sagaOf(item)];
+const dyed = (p: Palette, c: string): Palette => ({
+  ...p,
+  cloth: c,
+  dark: mix(c, '#05060c', 0.62),
+  trim: mix(c, '#ffffff', 0.55),
+  glow: mix(c, '#ffffff', 0.72),
+});
 
 /** Slender blade of metal along a curve. */
 export const fin = (pts: V3[], w: number, t = w * 0.3) => lock(pts, w, t, 8, 6, 0.01);

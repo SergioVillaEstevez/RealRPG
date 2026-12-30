@@ -96,6 +96,41 @@ export const STYLES: Style[] = [
     trim: ['#4a8ae0', '#c05ac0', '#e0a8ff'],
     ...{ form: 'aguja', leaf: '#8a9af0' },
   },
+  {
+    ...{ wall: '#fbeccb', beam: '#8a5a34', roof: '#d99a2f', stone: '#d8ccb0', lamp: '#ffd98a' },
+    trim: ['#c4503f', '#3f7f9a', '#7a9a3a'],
+    ...{ form: 'tejado', leaf: '#8fb04a' },
+  },
+  {
+    ...{ wall: '#fbf4ee', beam: '#5a3a3a', roof: '#4a5a80', stone: '#c4bfc4', lamp: '#ffc2d8' },
+    trim: ['#d8486a', '#c98a9c', '#4a5a80'],
+    ...{ form: 'tejado', leaf: '#f79ac2' },
+  },
+  {
+    ...{ wall: '#e8eef4', beam: '#4a5f7c', roof: '#2f6f9c', stone: '#9fb4c8', lamp: '#a8e6ff' },
+    trim: ['#c9503f', '#2f6f9c', '#e0b04c'],
+    ...{ form: 'nieve', leaf: '#5f9aa0' },
+  },
+  {
+    ...{ wall: '#fae8c8', beam: '#8a5234', roof: '#2f6fb8', stone: '#e4c08c', lamp: '#ffd07a' },
+    trim: ['#2f6fb8', '#e0a03c', '#c4506a'],
+    ...{ form: 'terraza', leaf: '#6fa04a' },
+  },
+  {
+    ...{ wall: '#e8e4cc', beam: '#4a5a44', roof: '#c96a9a', stone: '#9ab0a0', lamp: '#d0ffe0' },
+    trim: ['#3f9a88', '#c96a9a', '#e0b04c'],
+    ...{ form: 'seta', leaf: '#4fa86a' },
+  },
+  {
+    ...{ wall: '#a48a7c', beam: '#3a2824', roof: '#d8842c', stone: '#7a6a68', lamp: '#ffb04c' },
+    trim: ['#e0a03c', '#8a3a2c', '#5a4a6a'],
+    ...{ form: 'aguja', leaf: '#d07a2c' },
+  },
+  {
+    ...{ wall: '#bfb8d8', beam: '#3a3258', roof: '#5a4f9c', stone: '#8c86b4', lamp: '#c8b4ff' },
+    trim: ['#8a6ae0', '#4a8ac0', '#c05a9a'],
+    ...{ form: 'aguja', leaf: '#7a80d8' },
+  },
 ];
 export const SIGNS: Partial<Record<House['kind'], [string, string]>> = {
   herrero: ['Herrero', '#ff9a4c'],
@@ -431,6 +466,7 @@ const TALL: Partial<Record<House['kind'], number>> = {
   gremio: 4.4,
   mansion: 4.6,
   almacen: 2.8,
+  casona: 5.6,
 };
 function house(y: Yard, h: House, n: number) {
   const { put, wall, wood, roof, stone, trim, iron, glow } = y;
@@ -517,6 +553,16 @@ function house(y: Yard, h: House, n: number) {
     if (tall > 4) pane(y, s * w * 0.8, 3.02, d + 0.02, 0.5, 0.56, false);
   }
   if (tall > 3) put(box(w * 2.02, 0.16, 0.16), wood, [0, 2.45, d]);
+  if (h.kind === 'casona') {
+    // A third floor that stands out over the street, on brackets.
+    put(box(w * 2, 1.5, 0.7), wall, [0, 4.95, d + 0.24]);
+    put(box(w * 2.06, 0.18, 0.84), wood, [0, 4.14, d + 0.24]);
+    for (const s of [-1, -0.34, 0.34, 1]) {
+      put(box(0.14, 1.5, 0.12), wood, [s * w * 0.96, 4.95, d + 0.6]);
+      put(box(0.12, 0.62, 0.12), wood, [s * w * 0.9, 3.86, d + 0.24], [0.78, 0, 0]);
+    }
+    for (const s of [-0.66, 0, 0.66]) pane(y, s * w, 4.95, d + 0.6, 0.6, 0.72, s === 0);
+  }
   if (h.kind === 'mansion') {
     // A balcony over the door, on two columns.
     put(box(2.5, 0.16, 1.1), stone, [0, 2.5, d + 0.55]);
@@ -844,6 +890,171 @@ function well(y: Yard) {
   put(facet(new CylinderGeometry(0.18, 0.14, 0.28, 8)), wood, [0, 1.25, 0]);
   put(gable(1.1, 0.62, 0.75, 0.95), roof, [0, 2.42, 0]);
 }
+/** Water that falls from bowl to bowl. */
+function fountain(y: Yard) {
+  const { put, stone, trim } = y;
+  const water: Paint = { color: '#7fd0f4', glow: 0.35, ink: false };
+  put(facet(new CylinderGeometry(1.5, 1.6, 0.5, 12)), stone, [0, 0.25, 0]);
+  put(new CylinderGeometry(1.28, 1.28, 0.04, 14), water, [0, 0.5, 0]);
+  put(facet(new CylinderGeometry(0.2, 0.34, 1.5, 9)), stone, [0, 1, 0]);
+  put(facet(new CylinderGeometry(0.86, 0.3, 0.34, 12)), stone, [0, 1.6, 0]);
+  put(new CylinderGeometry(0.74, 0.74, 0.04, 12), water, [0, 1.78, 0]);
+  put(facet(new CylinderGeometry(0.11, 0.17, 0.8, 8)), stone, [0, 2.1, 0]);
+  put(facet(new CylinderGeometry(0.44, 0.16, 0.2, 10)), stone, [0, 2.5, 0]);
+  put(
+    new OctahedronGeometry(0.2),
+    { ...trim, tile: undefined },
+    [0, 2.9, 0],
+    [0, 0, 0],
+    [1, 1.7, 1],
+  );
+  for (let i = 0; i < 8; i++) {
+    const a = i * 0.785;
+    put(
+      facet(new CylinderGeometry(0.035, 0.07, 1.1, 5)),
+      water,
+      [Math.sin(a) * 0.98, 1.1, Math.cos(a) * 0.98],
+      [Math.cos(a) * 0.22, 0, -Math.sin(a) * 0.22],
+    );
+  }
+}
+/** Beds of flowers under an arch, with a bench. */
+function flowers(y: Yard, n: number) {
+  const { put, wood, stone, rng, style } = y;
+  for (const s of [-1, 1]) {
+    put(box(0.9, 0.34, 2.4), stone, [s * 1.2, 0.17, 0]);
+    put(box(0.74, 0.12, 2.24), made('#6a4a34'), [s * 1.2, 0.34, 0]);
+    for (let i = 0; i < 12; i++) {
+      const at: V3 = [s * 1.2 + rng.range(-0.28, 0.28), 0.5, (i / 11 - 0.5) * 2.1];
+      put(ball(0), made(style.leaf), [at[0], 0.46, at[2]], [i, i, 0], [0.17, 0.15, 0.17]);
+      put(
+        ball(0),
+        { color: BLOOMS[(i + n) % 5], ink: false },
+        [at[0], 0.62 + (i % 3) * 0.08, at[2]],
+        [0, 0, 0],
+        0.1,
+      );
+    }
+    put(box(0.12, 2.1, 0.12), wood, [s * 0.68, 1.05, -0.7]);
+  }
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 6) * Math.PI;
+    put(
+      ball(0),
+      made(style.leaf),
+      [Math.cos(a) * 0.72, 2 + Math.sin(a) * 0.5, -0.7],
+      [i, 0, 0],
+      0.24,
+    );
+    put(
+      ball(0),
+      { color: BLOOMS[(i * 2 + n) % 5], ink: false },
+      [Math.cos(a) * 0.74, 2.08 + Math.sin(a) * 0.52, -0.5],
+      [0, 0, 0],
+      0.09,
+    );
+  }
+  put(box(1.1, 0.09, 0.42), wood, [0, 0.46, -0.72]);
+  for (const s of [-1, 1]) put(box(0.1, 0.44, 0.36), wood, [s * 0.44, 0.22, -0.72]);
+}
+/** The seat of whoever rules the town: a keep among towers, on a terrace with steps. */
+function palace(y: Yard) {
+  const { put, wall, stone, roof, trim, glow, wood } = y;
+  const { form } = y.style;
+  const gold = made('#ffd257', undefined, 1);
+  const pale = made(mixed(y.style.stone, '#ffffff', 0.35), STONE);
+  const round = form === 'terraza' || form === 'seta';
+  /** What closes a tower: a dome in the lands of flat roofs, a tall cone elsewhere. */
+  const cap = (x: number, up: number, z: number, r: number) => {
+    if (round) {
+      put(
+        facet(new SphereGeometry(r * 1.1, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2)),
+        roof,
+        [x, up, z],
+        [0, 0, 0],
+        [1, 1.25, 1],
+      );
+      put(spike(r * 1.2, 0.12), gold, [x, up + r * 1.3, z]);
+    } else {
+      put(facet(new ConeGeometry(r * 1.25, r * 3.1, 12)), roof, [x, up + r * 1.55, z]);
+      put(spike(r * 0.8, 0.1), gold, [x, up + r * 3, z]);
+    }
+    if (form === 'nieve')
+      put(facet(new ConeGeometry(r * 0.72, r * 1.8, 12)), made('#f7fbff'), [x, up + r * 2.3, z]);
+  };
+  const turret = (x: number, z: number, r: number, h: number) => {
+    put(facet(new CylinderGeometry(r, r * 1.14, h, 12)), stone, [x, h / 2, z]);
+    put(facet(new CylinderGeometry(r * 1.18, r, 0.7, 12)), pale, [x, h + 0.1, z]);
+    for (const k of [0.35, 0.66])
+      put(facet(new CylinderGeometry(r * 1.1, r * 1.1, 0.25, 12)), pale, [x, h * k, z]);
+    for (let i = 0; i < 3; i++)
+      put(box(0.5, 1.2, 0.2), glow, [x, h * (0.24 + i * 0.26), z + r * 1.04]);
+    cap(x, h + 0.4, z, r);
+  };
+  put(box(17, 1, 12.6), stone, [0, 0.5, 0]);
+  put(box(16.4, 0.16, 12), pale, [0, 1.06, 0]);
+  for (let i = 0; i < 4; i++) put(box(4.6, 0.26, 0.5), pale, [0, 0.9 - i * 0.24, 6.1 + i * 0.1]);
+  // The body, in three heights.
+  put(box(12.4, 7.4, 8.6), wall, [0, 4.8, -0.9]);
+  put(box(12.9, 0.5, 9.1), pale, [0, 8.6, -0.9]);
+  put(box(8.2, 5, 6.2), wall, [0, 11, -1.3]);
+  put(box(8.7, 0.5, 6.7), pale, [0, 13.6, -1.3]);
+  for (let i = 0; i < 9; i++)
+    for (const z of [-5.3, 3.5]) put(box(0.8, 0.7, 0.35), pale, [(i - 4) * 1.5, 9.2, z]);
+  for (let i = 0; i < 5; i++)
+    for (const x of [-6.35, 6.35]) put(box(0.35, 0.7, 0.8), pale, [x, 9.2, (i - 2) * 1.7 - 0.9]);
+  if (!round) {
+    put(gable(4.7, 3.3, 3.7, 0.75), roof, [0, 13.8, -1.3]);
+    put(box(6.8, 0.2, 0.2), gold, [0, 17.1, -1.3]);
+  }
+  // The keep behind, seen from everywhere.
+  turret(0, -3.3, 2.1, 20.5);
+  for (const x of [-1, 1]) {
+    turret(x * 7, 4.4, 1.5, 11);
+    turret(x * 7, -4.7, 1.5, 13.5);
+    // Columns, windows and hangings of the front.
+    for (const q of [1.9, 5.2]) {
+      put(facet(new CylinderGeometry(0.3, 0.38, 6.4, 9)), pale, [x * q, 4.3, 3.7]);
+      put(box(0.9, 0.3, 0.9), pale, [x * q, 7.6, 3.7]);
+    }
+    put(box(1.2, 2.6, 0.2), glow, [x * 3.6, 5.4, 3.45]);
+    put(
+      facet(new CylinderGeometry(0.6, 0.6, 0.2, 12)),
+      glow,
+      [x * 3.6, 6.7, 3.45],
+      [Math.PI / 2, 0, 0],
+    );
+    for (const u of [4.4, 5.5, 6.5]) put(box(1.3, 0.1, 0.28), wood, [x * 3.6, u, 3.46]);
+    put(box(0.1, 3.2, 0.28), wood, [x * 3.6, 5.6, 3.46]);
+    put(
+      box(1.3, 4.6, 0.06),
+      { ...trim, tile: undefined, sway: 0.3 },
+      [x * 1.9, 11, 1.95],
+      [0.03, 0, 0],
+    );
+    put(new OctahedronGeometry(0.4), gold, [x * 1.9, 11.6, 2.02], [0, 0, 0], [1, 1.5, 0.2]);
+    for (const s of [-2.6, 0.6]) {
+      put(box(0.2, 2.2, 1), glow, [x * 6.25, 5.4, s]);
+      put(box(0.3, 2.4, 0.12), wood, [x * 6.26, 5.4, s]);
+    }
+    lamppost(y, x * 3, 5.9);
+  }
+  // The great door, and a rose of glass above.
+  put(box(3.2, 4.4, 0.5), pale, [0, 3.2, 3.5]);
+  put(facet(new CylinderGeometry(1.6, 1.6, 0.5, 16)), pale, [0, 5.4, 3.5], [Math.PI / 2, 0, 0]);
+  put(box(2.4, 3.9, 0.4), trim, [0, 3, 3.66]);
+  put(facet(new CylinderGeometry(1.2, 1.2, 0.4, 16)), trim, [0, 4.95, 3.66], [Math.PI / 2, 0, 0]);
+  for (const u of [1.8, 3, 4.2]) put(box(2.3, 0.14, 0.1), gold, [0, u, 3.9]);
+  put(box(0.08, 4.4, 0.1), wood, [0, 3.2, 3.9]);
+  put(facet(new CylinderGeometry(1.15, 1.15, 0.2, 18)), pale, [0, 11.2, 1.85], [Math.PI / 2, 0, 0]);
+  put(
+    facet(new CylinderGeometry(0.94, 0.94, 0.26, 18)),
+    glow,
+    [0, 11.2, 1.86],
+    [Math.PI / 2, 0, 0],
+  );
+  for (let i = 0; i < 4; i++) put(box(1.9, 0.09, 0.34), pale, [0, 11.2, 1.86], [0, 0, i * 0.785]);
+}
 /** A tree in its ring of stone. */
 function plant(y: Yard, n: number) {
   const { put, stone, rng, style } = y;
@@ -884,36 +1095,35 @@ export function buildTown(
   rig.bone('all', null, [0, 0, 0]);
   return { rig, work: () => raise(rig, t, style) };
 }
-function* raise(rig: Rig, t: Town, style: Style): Generator<void> {
-  const rng = new Rng(t.rank * 71 + 5);
-  const base = {
-    rng,
-    style,
-    wood: made(style.beam, WOOD),
-    stone: made(style.stone, STONE),
-    iron: made('#4a4a60', undefined, 1),
-    glow: { color: style.lamp, glow: 1, ink: false } as Paint,
-  };
-  /** Everything placed around a point and turned as a whole with it. */
-  const around = (x: number, z: number, face: number): Put => {
-    const [c, s] = [Math.cos(face), Math.sin(face)];
-    const whole = new Quaternion().setFromEuler(new Euler(0, face, 0));
-    return (g, p, [a, up, b], r = [0, 0, 0], k = 1) => {
-      const q = whole.clone().multiply(new Quaternion().setFromEuler(new Euler(...r)));
-      const e = new Euler().setFromQuaternion(q);
-      rig.add('all', g, p, {
-        p: [x + a * c + b * s, up, z - a * s + b * c],
-        r: [e.x, e.y, e.z],
-        s: k,
-      });
-    };
-  };
-
-  for (const [n, h] of t.houses.entries()) {
+/** Raises each building of a list, measured from a point. */
+export function* buildHouses(
+  rig: Rig,
+  list: House[],
+  t: { x: number; z: number },
+  style: Style,
+  seed: number,
+): Generator<void> {
+  const base = stuff(style, new Rng(seed));
+  /** One of each kind and colour is made; the rest are the same stones in another place. */
+  const made0 = new Map<string, number>();
+  for (const [n, h] of list.entries()) {
+    const bone = 'h' + n;
+    rig.bone(bone, 'all', [h.x - t.x, 0, h.z - t.z], [0, h.face, 0]);
+    if (h.kind === 'molino') rig.bone('sail' + n, bone, [0, 6.6, 2.85], [0, 0, n]);
+    const key = h.kind + (n % 6);
+    const twin = made0.get(key);
+    if (twin !== undefined) {
+      for (const part of ['h', 'sail'])
+        for (const o of [...(rig.bones[part + twin]?.children ?? [])])
+          if (o instanceof Mesh) rig.bones[part + n].add(o.clone());
+      yield;
+      continue;
+    }
+    made0.set(key, n);
     const trim = style.trim[n % style.trim.length];
     const y: Yard = {
       ...base,
-      put: around(h.x - t.x, h.z - t.z, h.face),
+      put: (g, p, at, r, k) => rig.add(bone, g, p, { p: at, r, s: k }),
       // No two walls nor roofs are quite the same.
       wall: made(mixed(style.wall, ['#ffffff', trim, '#ffcf9a'][n % 3], 0.13), PLASTER),
       roof: made(mixed(style.roof, ['#ffffff', '#1c1450', trim][n % 3], 0.12), SLATE),
@@ -925,10 +1135,10 @@ function* raise(rig: Rig, t: Town, style: Style): Generator<void> {
     else if (h.kind === 'puesto') stall(y, n);
     else if (h.kind === 'pozo') well(y);
     else if (h.kind === 'arbol') plant(y, n);
+    else if (h.kind === 'fuente') fountain(y);
+    else if (h.kind === 'jardin') flowers(y, n);
+    else if (h.kind === 'palacio') palace(y);
     else if (h.kind === 'molino') {
-      const [c, s] = [Math.cos(h.face), Math.sin(h.face)];
-      const at: V3 = [h.x - t.x + s * 2.85, 6.6, h.z - t.z + c * 2.85];
-      rig.bone('sail' + n, 'all', at, [0, h.face, n]);
       mill(y, (g, p, q, w = [0, 0, 0], k = 1) => rig.add('sail' + n, g, p, { p: q, r: w, s: k }));
     } else {
       house(y, h, n);
@@ -937,6 +1147,18 @@ function* raise(rig: Rig, t: Town, style: Style): Generator<void> {
     rig.bake(true);
     yield* rig.toil();
   }
+}
+const stuff = (style: Style, rng: Rng) => ({
+  rng,
+  style,
+  wood: made(style.beam, WOOD),
+  stone: made(style.stone, STONE),
+  iron: made('#4a4a60', undefined, 1),
+  glow: { color: style.lamp, glow: 1, ink: false } as Paint,
+});
+function* raise(rig: Rig, t: Town, style: Style): Generator<void> {
+  const base = stuff(style, new Rng(5));
+  yield* buildHouses(rig, t.houses, t, style, t.rank * 71 + 5);
 
   // Little flags from house to house.
   const ends = t.houses

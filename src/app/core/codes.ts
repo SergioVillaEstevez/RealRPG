@@ -106,7 +106,13 @@ function unlockAll(s: Save): Save {
     essence: Math.max(s.essence, 99_999),
     potions: Math.max(s.potions, 99),
     hp: 1,
-    equip: Object.fromEntries(SLOTS.map(({ id }) => [id, piece(id, 0)])),
+    // A weapon in hand would send the gift to sleep.
+    equip: Object.fromEntries(
+      SLOTS.filter(({ id }) => id !== 'arma' || !s.quirk || s.equip.arma).map(({ id }) => [
+        id,
+        piece(id, 0),
+      ]),
+    ),
     bag: [...spare, ...own],
     counts,
     totals: {

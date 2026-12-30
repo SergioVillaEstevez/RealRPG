@@ -387,7 +387,7 @@ void main(){
   // It is eaten from above; in front it is almost clear: someone is inside.
   float s=n-.37-y*.42-k*.55; float A=cutout(s); float back=gl_FrontFacing?.4:.85;
   float side=smoothstep(.02,.3,f), v=side*back*(1.-smoothstep(.6,1.,k));
-  float veil=pow(max(0.,1.-y),2.)*.16*v; float cover=A*v; if(cover+veil<.004) discard;
+  float veil=pow(max(0.,1.-y),2.)*smoothstep(.0,.3,y)*smoothstep(.1,.75,f)*.13*v; float cover=A*v; if(cover+veil<.004) discard;
   vec3 o=ramp(.2+s*2.2+(1.-y)*.18); if(e==6) o=mix(cA*.3,cB,smoothstep(.1,.2,s));
   gl_FragColor=vec4(o*cover+cB*veil*(1.-A),cover*.9);
 }`,

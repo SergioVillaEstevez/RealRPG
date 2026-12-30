@@ -13,7 +13,7 @@ import { aura } from '../art/aura';
 import { buildHunter } from '../art/hunter';
 import { buildRegalia, Regalia } from '../art/monarch';
 import { MonarchId, MONARCHS } from '../core/monarch';
-import { STYLES } from '../core/styles';
+import { holdOf, STYLES } from '../core/styles';
 import { Stage } from '../art/stage';
 import { bring, isHere } from '../art/vroid';
 import { Hero, Item, Slot } from '../core/models';
@@ -107,7 +107,7 @@ export class HunterView implements AfterViewInit, OnDestroy {
     this.timers.forEach(clearTimeout);
     this.timers.clear();
     let at = 0;
-    STYLES[this.hero().cls].steps.forEach((s, i) => {
+    STYLES[holdOf({ hero: this.hero(), equip: this.equip() })].steps.forEach((s, i) => {
       this.timers.add(setTimeout(() => this.actor?.play('attack', i), at));
       at += s.cd * 1000;
     });

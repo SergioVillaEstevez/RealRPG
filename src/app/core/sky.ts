@@ -3,6 +3,9 @@ import { hash, Rng } from './rng';
 
 /** Day, night and weather of the virtual world, the same for everybody. Nothing here draws. */
 const DAY = 24 * 60_000;
+/** Sleeping puts this world ahead of the clock on the wall. */
+export const clock = { ahead: 0 };
+export const skyNow = () => Date.now() + clock.ahead;
 /** Part of each turn of the clock with the sun up. */
 const SUN = 0.62;
 

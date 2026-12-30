@@ -705,7 +705,7 @@ interface Drape {
   joints: number;
   paint: (g: CanvasRenderingContext2D, w: number, h: number) => void;
 }
-function clothPaint(p: Palette, back: boolean) {
+function clothPaint(p: Palette, back: boolean, mark = back) {
   return (g: CanvasRenderingContext2D, w: number, h: number) => {
     // Its lower edge ends in points.
     const n = back ? 5 : 8;
@@ -749,7 +749,7 @@ function clothPaint(p: Palette, back: boolean) {
       g.stroke();
     }
     g.restore();
-    if (!back) return;
+    if (!mark) return;
     // Mark of the set: a crown over a blade.
     g.save();
     g.translate(w / 2, h * 0.4);
@@ -786,7 +786,7 @@ function drapesOf(m: Mould, equip: Partial<Record<Slot, Item>>, girl: boolean): 
       bone: 'upperChest',
       threads: 7,
       joints: 6,
-      paint: clothPaint(paletteOf(equip.capa), true),
+      paint: clothPaint(paletteOf(equip.capa), true, !equip.capa.tint),
       f: (u, v) => {
         const s = u * 2 - 1;
         const y = MathUtils.lerp(top - 0.03 * s * s, floor + 0.04, v);
@@ -871,7 +871,7 @@ export function armourFor(
 ): Armour | undefined {
   const worn = PLATED.filter((s) => equip[s]);
   if (!worn.length) return undefined;
-  const key = body + worn.map((s) => s + sagaOf(equip[s]!)).join();
+  const key = body + worn.map((s) => s + sagaOf(equip[s]!) + (equip[s]!.tint ?? '')).join();
   const old = forged.get(key);
   if (old) {
     // The last one used is the last one to go.

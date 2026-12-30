@@ -54,7 +54,7 @@ describe('controls', () => {
     expect(CUES.sink.pad).toBe(CUES.boon.pad);
     expect(new Set(all.map((c) => `${c.hold}${c.pad}`)).size).toBe(all.length - 2);
   });
-  it('casts with L1 and square, triangle or circle, and does nothing else with them', () => {
+  it('casts with L1 and any of the four, and does nothing else with them', () => {
     const none = { x: 0, y: 0 };
     const done = (...on: (keyof typeof PAD)[]) => {
       const now = Object.keys(PAD).map((k) => on.includes(k as keyof typeof PAD));
@@ -68,6 +68,7 @@ describe('controls', () => {
     ]);
     expect([done('x'), done('y'), done('b')]).toEqual([['potion'], ['use'], ['dodge']]);
     expect(done('lb')).toEqual([]);
-    expect(done('lb', 'a')).toEqual(['jump']);
+    expect(done('lb', 'a')).toEqual(['art']);
+    expect(done('a')).toEqual(['jump']);
   });
 });

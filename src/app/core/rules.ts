@@ -99,7 +99,7 @@ export function derive(
   if (!equip.arma) {
     const rank = hunterRank(level) as Rank;
     d.atk =
-      Math.max(stats.fuerza, stats.agilidad) * 1.5 +
+      Math.max(stats.fuerza, stats.agilidad, stats.inteligencia) * 1.5 +
       itemStats({ slot: 'arma', rank, level, plus: 0 } as Item).atk;
   }
   d.atk *= 1 + bonus.atk;
@@ -184,6 +184,13 @@ export function arsenal(level: number, rank: Rank, own: ClassId[]): Item[] {
     }));
 }
 
+/** What would have been a weapon, for those who have no use for one: a piece of armour. */
+export function disarmed(item: Item): Item {
+  if (item.slot !== 'arma') return item;
+  const { cls: _, element: __, ...rest } = item;
+  const slot = (['pecho', 'guantes', 'botas', 'casco'] as const)[(item.variant + item.level) % 4];
+  return { ...rest, slot, name: itemName(slot, item.rank, item.variant, 'guerrero') };
+}
 export function starterGear(cls: ClassId): Partial<Record<Slot, Item>> {
   const make = (slot: Slot): Item => ({
     id: 'inicio-' + slot,

@@ -59,6 +59,13 @@
   right: 106px;
   bottom: calc(194px + env(safe-area-inset-bottom));
 }
+.orb.art {
+  right: 184px;
+  bottom: calc(180px + env(safe-area-inset-bottom));
+}
+.orb.art .gem {
+  --s: 52px;
+}
 .orb.ult {
   right: 28px;
   bottom: calc(252px + env(safe-area-inset-bottom));
@@ -191,6 +198,10 @@
   .orb.two {
     right: calc(214px + env(safe-area-inset-right));
     bottom: calc(30px + env(safe-area-inset-bottom));
+  }
+  .orb.art {
+    right: calc(280px + env(safe-area-inset-right));
+    bottom: calc(26px + env(safe-area-inset-bottom));
   }
   .orb.ult {
     right: calc(192px + env(safe-area-inset-right));

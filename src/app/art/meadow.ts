@@ -36,6 +36,9 @@ const PETALS = [
   ['#ff5a7a', '#ffc93f', '#ff8fe0'],
   ['#ff6a3c', '#ffb04c', '#ff4f5e'],
   ['#9affff', '#c9b0ff', '#ffffff'],
+  ['#ff5a4a', '#7fa8ff', '#fff3b0'],
+  ['#ffc2da', '#ffffff', '#ff9cc4'],
+  ['#ffb04c', '#ffffff', '#ff7a6a'],
 ];
 /** Lands that fit in the last byte of the soil: 16, and how much grows, in steps. */
 export const soilByte = (land: number, full: number) => land * 16 + full * 14.4 + 0.5;

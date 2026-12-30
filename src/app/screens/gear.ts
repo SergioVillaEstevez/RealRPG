@@ -21,11 +21,11 @@ import { wide } from '../ui/wide';
         <div class="top">
           <span class="kanji" aria-hidden="true">装備</span>
           @if (flat()) {
-            <app-splash [hero]="s.hero" [equip]="s.equip" />
+            <app-splash [hero]="game.costume()!.hero" [equip]="game.costume()!.equip" />
           } @else {
             <app-hunter-view
-              [hero]="s.hero"
-              [equip]="s.equip"
+              [hero]="game.costume()!.hero"
+              [equip]="game.costume()!.equip"
               [distance]="wide() ? 5.4 : 6"
               [aim]="0.92"
             />

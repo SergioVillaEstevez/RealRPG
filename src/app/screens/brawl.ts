@@ -18,7 +18,9 @@ import { LETGO, sighting } from '../art/archery';
 import { charged } from '../art/combos';
 import { arrow, double, echo, vanish } from '../art/doubles';
 import { splash, swirl } from '../art/aura';
-import { castSpell, debris, hurl, POSE, spellOf } from '../art/spells';
+import { signing } from '../art/evasions';
+import { blackFire, crows, flakes, gaze, rot, seal } from '../art/arcana';
+import { blast, castSpell, debris, hurl, POSE, spellOf } from '../art/spells';
 import { Stage } from '../art/stage';
 import { claws, elemental, ember, flames, lightning } from '../art/strike';
 import { edges } from '../art/tools';
@@ -30,7 +32,23 @@ import { Body } from '../core/motion';
 import { FORMS } from '../core/forms';
 import { ClassId } from '../core/models';
 import { LAWS } from '../core/tower';
-import { aimed, BLAST, Event, FUSE, NOVA, Rival, Skirmish, Swing, waveAt } from '../core/skirmish';
+import { quirkOf } from '../core/quirks';
+import {
+  aimed,
+  BLAST,
+  Event,
+  FUSE,
+  MIRAGE,
+  NOVA,
+  PLATE,
+  Rival,
+  SIGN,
+  Skirmish,
+  standOf,
+  Swing,
+  Twin,
+  waveAt,
+} from '../core/skirmish';
 import { LEGENDS } from '../core/legends';
 import { effortOf, Hold, TEMPO } from '../core/styles';
 import type { Monarch } from '../core/monarch';
@@ -68,6 +86,16 @@ export interface Ring {
   /** Metres that it forgives, which depend on what one plays with. */
   help(): number;
 }
+/** What is told of the gift by itself: a measure from 0 to 1, the mark not to pass, and a word. */
+export interface Gauge {
+  name: string;
+  color: string;
+  k?: number;
+  cap?: number;
+  hot?: boolean;
+  over?: boolean;
+  say: string;
+}
 export interface Hud {
   foe: {
     name: string;
@@ -84,6 +112,8 @@ export interface Hud {
   mana: number;
   ult: number;
   cd: number[];
+  /** How the gift is going. */
+  trait: Gauge | null;
   shield: number;
   potionCd: number;
   dodgeCd: number;
@@ -607,7 +637,14 @@ export class Brawl {
           ),
         );
         const goal = this.at(a);
-        if (cls === 'arquero') {
+        if (fight.far) {
+          // A gift that leaves with the fist: bigger with the last one.
+          s.loop(hand, goal, color, last ? 0.8 : 0.4, 0.2);
+          hurl(s, hand, goal, color, last ? 0.34 : 0.2, time + 0.03, () => {
+            s.puff(goal, color, last ? 0.6 : 0.35, 0.4, 1);
+            if (last) s.shockwave(a.root.position, color, 0.8);
+          });
+        } else if (cls === 'arquero') {
           s.loop(hand, goal, color, 0.4, 0.2);
           arrow(s, hand, goal, color, last ? 1.25 : 1, time);
         } else if (cls === 'sanador' && last) {
@@ -675,8 +712,11 @@ export class Brawl {
         return true;
       }
       hero.play('blink');
-      echo(s, hero, TWIN, 0.3);
-      s.puff(this.at(hero), '#8f7dff', 0.55, 0.4);
+      if (fight.trait === 'clones') this.smoke(this.at(hero));
+      else {
+        echo(s, hero, TWIN, 0.3);
+        s.puff(this.at(hero), '#8f7dff', 0.55, 0.4);
+      }
       if (fight.decoy && !this.twin) this.split(hero, here);
       return true;
     }
@@ -708,18 +748,109 @@ export class Brawl {
   /** The double of the mage, while it lasts. */
   private twin: Actor | null = null;
   private split(hero: Actor, at: Vector3) {
-    const t = (this.twin = double(hero, TWIN));
+    const real = this.fight.trait === 'clones';
+    const t = (this.twin = real ? hero.double() : double(hero, TWIN));
     t.root.position.copy(at);
     this.ring.stage.scene.add(t.root);
     t.snap();
     t.play('swap');
-    this.ring.stage.loop(this.at(t), this.ring.stage.camera.position, TWIN, 1.3, 0.35);
+    if (!real) this.ring.stage.loop(this.at(t), this.ring.stage.camera.position, TWIN, 1.3, 0.35);
   }
   merge() {
     this.twin?.dispose();
     this.twin = null;
   }
-  cast(slot: 0 | 1 | 'ult') {
+  /** White smoke with nobody inside any more. */
+  private smoke(at: Vector3, k = 1) {
+    const s = this.ring.stage;
+    for (let i = 0; i < 4; i++) {
+      const way = new Vector3(Math.random() - 0.5, Math.random() * 0.7, Math.random() - 0.5);
+      s.puff(at.clone().addScaledVector(way, 0.7 * k), '#eef2f7', 0.5 * k, 0.55, 0, way);
+    }
+  }
+  /** Those like oneself that fight on their own. */
+  private readonly mates = new Map<Twin, Actor>();
+  private arrive(c: Twin) {
+    const { ring, fight } = this;
+    // Something was about to be made of it, but it is gone already.
+    if (!fight.twins.includes(c) || this.mates.has(c)) return;
+    const a = fight.kit.quirk === 'umbra' ? double(ring.hero(), ring.hue()) : ring.hero().double();
+    a.root.position.set(c.x, ring.stage.floor(c.x, c.z), c.z);
+    a.root.rotation.y = c.face;
+    ring.stage.scene.add(a.root);
+    a.snap();
+    this.mates.set(c, a);
+    if (fight.kit.quirk === 'umbra') ring.stage.puff(this.at(a), '#1a1230', 0.8, 0.5, 1);
+    else this.smoke(this.at(a), 1.1);
+    this.hear('parpadeo', c, { k: 0.6, rate: 0.9 + Math.random() * 0.3 });
+  }
+  /** All of them at once, without a word. */
+  scatter() {
+    this.mates.forEach((a) => a.dispose());
+    this.mates.clear();
+    this.fight.twins = [];
+  }
+  private herd(dt: number) {
+    for (const [c, a] of this.mates) {
+      a.root.position.set(c.x, this.ring.stage.floor(c.x, c.z), c.z);
+      const turn = apart(c.face, a.root.rotation.y);
+      a.root.rotation.y +=
+        Math.sign(Math.sin(c.face - a.root.rotation.y)) * Math.min(turn, dt * 12);
+      a.tread(c.moved / Math.max(dt, 1e-3), dt);
+      a.update(dt);
+    }
+  }
+  /** Sparks of what it can hardly hold. */
+  private spill(dt: number) {
+    const { fight, ring } = this;
+    const { power, trait } = fight;
+    const hot = trait === 'limite' ? power > 25 : trait === 'sudor' && power >= 40;
+    if (!hot || (this.leak -= dt * (0.4 + power / 60)) > 0) return;
+    this.leak = 0.12;
+    const s = ring.stage;
+    const at = this.at(ring.hero(), 0.25 + Math.random() * 0.6);
+    const k = () => (Math.random() - 0.5) * 1.1;
+    if (trait === 'sudor') return s.strew(at, ring.hue(), 2, 0.6, 0.9, 0.6);
+    const over = power > standOf(fight.level);
+    lightning(s, at.clone().add(new Vector3(k(), k(), k())), at, over ? '#ff4f6d' : ring.hue(), 0.3, 0.12); // prettier-ignore
+  }
+  private leak = 0;
+  /** How the gift is going, for the screen. */
+  private gauge(): Gauge | null {
+    const { fight } = this;
+    const q = fight.trait && quirkOf(fight.kit);
+    if (!q) return null;
+    const { power } = fight;
+    const it = { name: q.trait.name, color: q.color };
+    const pct = Math.round(power) + '%';
+    if (fight.trait === 'limite') {
+      const cap = standOf(fight.level) / 100;
+      const over = power / 100 > cap;
+      const say = power >= 100 ? '¡Suéltalo!' : over ? pct + ' te rompes' : pct;
+      return { ...it, k: power / 100, cap, over, hot: power >= 100, say };
+    }
+    if (fight.trait === 'sudor')
+      return {
+        ...it,
+        k: power / 100,
+        cap: 0.4,
+        hot: power >= 40,
+        say: power >= 40 ? 'Explota' : pct,
+      };
+    if (fight.trait === 'ojo')
+      return fight.eye > 0
+        ? { ...it, k: fight.eye / 4.5, hot: true, say: 'Lo ves todo' }
+        : { ...it, k: power / 100, say: power >= 100 ? 'Esquiva y ábrelo' : pct };
+    if (fight.trait === 'ilusion')
+      return { ...it, k: 1 - fight.mirage / MIRAGE, hot: !fight.mirage, say: fight.mirage ? '' : 'Lista' }; // prettier-ignore
+    if (fight.trait === 'coraza')
+      return { ...it, k: fight.shield ? 1 : fight.unhurt / PLATE, hot: !!fight.shield, say: '' };
+    if (fight.trait === 'clones')
+      return { ...it, say: fight.twins.length ? '×' + (fight.twins.length + 1) : 'Esquiva justo a tiempo' }; // prettier-ignore
+    const n = fight.rivals.reduce((sum, r) => sum + (r.hp > 0 ? r.ruin : 0), 0);
+    return { ...it, say: n ? '×' + Math.round(n) : '' };
+  }
+  cast(slot: 0 | 1 | 2 | 'ult') {
     const { ring, fight } = this;
     const { stage: s, body } = ring;
     if (body.flying || this.daze > 0) return;
@@ -730,6 +861,31 @@ export class Brawl {
     this.want = this.charge = this.bow = null;
     this.sip = 0;
     this.nth++;
+    const { skill: k, to } = got;
+    if (to) this.face = this.way(to);
+    const n = k.signs ?? 0;
+    if (!n) return this.unleash(got);
+    // First the hands talk.
+    const hero = ring.hero();
+    const wait = n * SIGN;
+    hero.act(signing(n, SIGN));
+    this.swing = wait + 0.4;
+    this.since = 0;
+    this.cut = this.due = this.swing;
+    const turn = this.nth;
+    ring.say(k.name, k.color);
+    for (let i = 0; i < n; i++)
+      ring.later(i * SIGN * 1000, () => {
+        if (this.nth !== turn) return;
+        seal(s, () => this.front(hero, 0.42, 0.68), k.color, i, n);
+        sound.fx('listo', { k: 0.5, rate: 0.8 + i * 0.1 });
+      });
+    ring.later(wait * 1000, () => this.nth === turn && this.unleash(got));
+  }
+  /** The technique itself, once nothing keeps it in. */
+  private unleash(got: { skill: Skill; to?: Rival; ultimate: boolean }) {
+    const { ring } = this;
+    const { stage: s, body } = ring;
     const { skill: k, to } = got;
     const kind = spellOf(k);
     const hero = ring.hero();
@@ -770,6 +926,7 @@ export class Brawl {
       base,
       size: foe ? foe.tall / 1.9 : 1,
       team: [flat],
+      hand: () => this.palm(hero),
     });
     if (k.mult && (k.heal || k.shield)) s.pillar(flat, k.color, 0.7);
     if (got.ultimate && to && ring.reign())
@@ -893,6 +1050,8 @@ export class Brawl {
       this.twin?.update(dt);
     }
     this.march(dt);
+    this.herd(dt);
+    this.spill(dt);
     for (const e of events) this.show(e);
     this.calm = fight.active || this.swing ? 0 : this.calm + dt;
     if (this.locked() !== !!fight.lock) this.locked.set(!!fight.lock);
@@ -1009,6 +1168,7 @@ export class Brawl {
       mana: Math.floor(fight.mana),
       ult: Math.floor(fight.ult),
       cd: fight.skillCd,
+      trait: this.gauge(),
       shield: Math.round(fight.shield),
       potionCd: fight.potionCd,
       boonCd: fight.boonCd,
@@ -1196,6 +1356,7 @@ export class Brawl {
           this.want = this.charge = null;
           this.pressed = -9;
           this.nth++;
+          fight.falter();
         }
         hero.jar(e.heavy ? 2 : 1.2, this.way(e.by) + Math.PI);
         this.stop = Math.max(this.stop, e.heavy ? 0.09 : 0.05);
@@ -1257,6 +1418,75 @@ export class Brawl {
         this.merge();
         break;
       }
+      case 'twin':
+        // Not all in the same frame.
+        ring.later(this.mates.size * 40, () => this.arrive(e.who));
+        break;
+      case 'jab': {
+        this.mates.get(e.who)?.play('attack', Math.floor(Math.random() * 3));
+        break;
+      }
+      case 'poof': {
+        const a = this.mates.get(e.who);
+        if (!a) break;
+        if (fight.kit.quirk === 'umbra') s.puff(this.at(a), '#1a1230', 1, 0.6, 1);
+        else this.smoke(this.at(a));
+        this.hear('parpadeo', e.who, { k: 0.4, rate: 1.3 });
+        a.dispose();
+        this.mates.delete(e.who);
+        break;
+      }
+      case 'eye': {
+        if (!e.on) break;
+        ring.say('Ojo abierto', ring.hue(), 'Todos van a cámara lenta');
+        sound.fx('perfecta', { rate: 0.7 });
+        const at = this.at(hero, 0.88);
+        s.punch(at, ring.hue(), { dark: 0.45, lines: 0.4 });
+        gaze(s, at, ring.hue(), 0.9, 0.7);
+        s.loop(at, s.camera.position, ring.hue(), 2.4, 0.5);
+        break;
+      }
+      case 'boom': {
+        const at = new Vector3(e.at.x, s.floor(e.at.x, e.at.z) + 0.9, e.at.z);
+        blast(s, at, ring.hue(), 0.75 + e.k * 0.6);
+        s.shockwave(at, ring.hue(), 1 + e.k * 0.7);
+        s.shake = Math.max(s.shake, 0.5 + e.k * 0.4);
+        this.hear('estallido', e.at, { k: 0.6 + e.k * 0.5 });
+        break;
+      }
+      case 'spread': {
+        const [a, b] = [e.from, e.to];
+        const at = (r: Rival, y: number) => new Vector3(r.x, s.floor(r.x, r.z) + y, r.z);
+        flakes(s, at(a, 1), ring.hue(), 20, 1.2, 1.2);
+        for (let i = 1; i < 4; i++)
+          ring.later(i * 60, () => rot(s, at(a, 0).lerp(at(b, 0), i / 3), 1.6, 1.3));
+        break;
+      }
+      case 'plate':
+        s.loop(this.at(hero), s.camera.position, ring.hue(), 1.4, 0.4);
+        s.strew(this.at(hero), ring.hue(), 14, 0.9, 1.1, 0.9);
+        sound.fx('bloqueo', { k: 0.6, rate: 1.3 });
+        break;
+      case 'mirage': {
+        const at = this.at(hero);
+        const birds = fight.kit.quirk === 'luna';
+        if (birds) crows(s, at, at.clone().add(new Vector3(0, 0.8, 0)), ring.hue(), 22, 1, 1);
+        else {
+          s.press(at, 4);
+          s.loop(this.front(hero, 0.7), this.front(hero, 4), ring.hue(), 1.2, 0.4);
+        }
+        ring.say(birds ? 'Nunca estuviste ahí' : 'Quieto en el aire', ring.hue(), 'Contraataca');
+        sound.fx(birds ? 'sombra' : 'perfecta');
+        this.slow = 0.25;
+        break;
+      }
+      case 'strain':
+        this.number(this.at(hero, 1), `-${e.amount}`, '#ff7a8d', false);
+        s.punch(this.at(hero), '#ff4f6d', { smear: 0.4, lines: 0.5 });
+        ring.buzz([15, 15, 40]);
+        this.pain.set(true);
+        ring.later(90, () => this.pain.set(false));
+        break;
       case 'dodge':
         this.slow = 0.2;
         ring.say('Esquiva perfecta', '#9fe0ff', this.open);
@@ -1413,15 +1643,34 @@ export class Brawl {
       s.puff(this.at(hero, 0.1), '#bfeeff', 1.4, 0.6);
     }
     if (m.id === 'fuego') flames(s, me, m.color, 2.4, 0.6, 5);
+    const q = m.gift?.id;
+    if (q === 'detonar' || q === 'llama') flames(s, me, m.color, 2.2, 0.5, 4);
+    if (q === 'ceniza') rot(s, me, 7, 1.6);
+    if (q === 'escarcha') s.shockwave(me, m.color, 2.6);
     for (const r of to) {
       const a = ring.view(r);
       if (!a) continue;
       const size = Math.min(1.8, a.tall / 1.9);
       const base = a.root.position;
-      if (m.id === 'sombras') this.soldier(hero, r, m.color);
+      const chest = this.at(a);
+      if (q === 'remolino' || q === 'titan') {
+        // A tail, or the wind of a fist: it gets where the arm does not.
+        claws(s, chest, m.color, 1.4 * size, Math.random() * 3);
+        s.loop(chest, this.at(hero), m.color, 1.3 * size, 0.28);
+        if (q === 'remolino') s.bolt(this.at(hero, 0.6), chest, m.color, 3, 0.12);
+      } else if (q === 'centella' || q === 'trueno')
+        lightning(s, this.at(hero, 1.1), chest, m.color, 0.9, 0.24);
+      else if (q === 'luna') blackFire(s, base, m.color, 0.8 * size, 1, 2);
+      else if (q === 'detonar') blast(s, chest, m.color, 0.6 * size);
+      else if (q === 'ceniza') flakes(s, chest, m.color, 18, 1.2 * size, 1);
+      else if (q === 'umbra') this.soldier(hero, r, m.color);
+      else if (q === 'vector') {
+        s.press(chest, 3);
+        debris(s, base, '#9a8f86', 8, 1.2, 0.1);
+      } else if (m.id === 'sombras') this.soldier(hero, r, m.color);
       else if (m.id === 'bestias') claws(s, this.at(a), m.color, 1.3 * size, Math.random() * 3);
       else if (m.id === 'fuego') flames(s, base, m.color, 1.1 * size, 0.6);
-      else elemental(s, m.element, this.at(a), base, size);
+      else if (m.element) elemental(s, m.element, this.at(a), base, size);
     }
   }
   /** One of the army comes out of the ground, strikes and is gone. */
@@ -1511,9 +1760,9 @@ export class Brawl {
   private at(a: Actor, k = 0.6): Vector3 {
     return a.root.position.clone().add(new Vector3(0, a.tall * k, 0));
   }
-  private front(a: Actor, d: number) {
+  private front(a: Actor, d: number, h = 0.55) {
     const f = a.root.rotation.y;
-    return this.at(a, 0.55).add(new Vector3(Math.sin(f) * d, 0, Math.cos(f) * d));
+    return this.at(a, h).add(new Vector3(Math.sin(f) * d, 0, Math.cos(f) * d));
   }
   view(r: Rival) {
     return this.ring.view(r);
@@ -1527,12 +1776,18 @@ export class Brawl {
     const d = c.getWorldDirection(new Vector3());
     return (r.x - c.position.x) * d.x + (r.z - c.position.z) * d.z < 0.5;
   }
+  /** The palm of the right hand, wherever the arm has it. */
+  private palm(a: Actor): Vector3 {
+    const at = a.rig.bones['handR']?.getWorldPosition(new Vector3());
+    return at ? at.lerp(this.front(a, 0.75), 0.25) : this.front(a, 0.7);
+  }
   private way(r: Rival) {
     const { x, z } = this.ring.body.at;
     return Math.atan2(r.x - x, r.z - z);
   }
   dispose() {
     this.merge();
+    this.scatter();
     this.line?.removeFromParent();
     this.line?.geometry.dispose();
     this.line?.material.dispose();

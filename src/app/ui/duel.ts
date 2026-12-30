@@ -35,6 +35,20 @@ import { SkillGlyph } from './skill-glyph';
     }
     @if (a.duel(); as d) {
       <div class="bar mana"><i [style.transform]="'scaleX(' + d.mana / 100 + ')'"></i></div>
+      @if (d.trait; as t) {
+        <p class="row small trait" [class.hot]="t.hot" [class.over]="t.over" [style.--c]="t.color">
+          <b>{{ t.name }}</b>
+          @if (t.k !== undefined) {
+            <span class="gauge">
+              <i [style.transform]="'scaleX(' + t.k + ')'"></i>
+              @if (t.cap && t.cap < 1) {
+                <u [style.left.%]="t.cap * 100"></u>
+              }
+            </span>
+          }
+          <span class="num">{{ t.say }}</span>
+        </p>
+      }
       @if (d.foe; as f) {
         <div class="foe">
           <p class="row between">
@@ -137,6 +151,46 @@ import { SkillGlyph } from './skill-glyph';
     }
     .mana > i {
       background: #6f8dff;
+    }
+    /* What the gift is doing by itself. */
+    .trait {
+      gap: 8px;
+      color: color-mix(in srgb, var(--c) 45%, #fff);
+      text-shadow:
+        0 0 4px #000,
+        0 1px 2px #000;
+    }
+    .gauge {
+      position: relative;
+      flex: 1;
+      max-width: 130px;
+      height: 8px;
+      background: #05060f;
+      outline: 1.5px solid color-mix(in srgb, var(--c) 60%, transparent);
+      transform: skewX(-24deg);
+    }
+    .gauge i {
+      display: block;
+      height: 100%;
+      background: var(--c);
+      transform-origin: left;
+      transition: transform 0.12s linear;
+    }
+    .gauge u {
+      position: absolute;
+      top: -3px;
+      bottom: -3px;
+      width: 2px;
+      background: #fff;
+    }
+    .hot .gauge i {
+      background: linear-gradient(90deg, var(--c), #fff);
+    }
+    .over .gauge i {
+      background: #ff4f6d;
+    }
+    .over .num {
+      color: #ff8a9c;
     }
     div.foe:not(.bar) {
       display: grid;
@@ -288,6 +342,25 @@ export class DuelBars {
             }}</b>
           </span>
           <app-cue [k]="i ? 'two' : 'one'" />
+        </button>
+      }
+      @if (!a.shape() && a.kit().art; as k) {
+        <button
+          class="orb art"
+          [class.ready]="a.brawl()!.ready(k, 2, d)"
+          [style.--c]="k.color"
+          [disabled]="!a.brawl()!.ready(k, 2, d)"
+          (pointerdown)="a.cast(2)"
+          [attr.aria-label]="'Sellos: ' + k.name"
+        >
+          <span class="gem" [style.--k]="1 - d.cd[2] / k.cd">
+            <app-glyph [kind]="spell(k)" />
+            @if (d.cd[2] > 0) {
+              <b class="wait num">{{ secs(d.cd[2]) }}</b>
+            }
+            <b class="cost num" [class.short]="d.mana < k.mana">{{ k.mana }}</b>
+          </span>
+          <app-cue k="art" />
         </button>
       }
       <button

@@ -97,6 +97,13 @@ const curve = (u: number, a: number, v: number, b: number) =>
             }
           </div>
           <div class="ways">
+            <a class="path" routerLink="/poderes" [style.--c]="game.quirk()?.color ?? '#ff7ad1'">
+              <app-icon [name]="game.quirk()?.icon ?? 'star'" />
+              <b class="grow">{{
+                game.quirk() ? 'Tu poder: ' + game.quirk()!.name : 'Despierta un poder'
+              }}</b>
+              <app-icon name="next" [size]="18" />
+            </a>
             <a
               class="path"
               routerLink="/especialidad"

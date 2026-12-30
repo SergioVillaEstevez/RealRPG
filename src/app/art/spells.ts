@@ -3,6 +3,7 @@ import {
   BackSide,
   BoxGeometry,
   BufferGeometry,
+  CatmullRomCurve3,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -19,6 +20,7 @@ import {
   SphereGeometry,
   TetrahedronGeometry,
   Texture,
+  TubeGeometry,
   Vector3,
 } from 'three';
 import { Skill } from '../core/data';
@@ -27,6 +29,19 @@ import { facet, loft } from './kit';
 import { claws, flames, geyser, lightning } from './strike';
 import { aura, splash, swirl } from './aura';
 import { kin, mineral, moon, stroke, styleOf, tonesOf, TONES } from './fx';
+import {
+  blackFire,
+  bubble,
+  crows,
+  dragon,
+  flakes,
+  gaze,
+  rot,
+  scythe,
+  seal,
+  spark,
+  sphere,
+} from './arcana';
 import { arrow, wisp as shadow } from './doubles';
 import { paint, Stage } from './stage';
 
@@ -48,7 +63,20 @@ export type Spell =
   | 'souls'
   | 'breath'
   | 'fists'
-  | 'palm';
+  | 'palm'
+  | 'storm'
+  | 'roots'
+  | 'sphere'
+  | 'spark'
+  | 'crows'
+  | 'black'
+  | 'gaze'
+  | 'blast'
+  | 'decay'
+  | 'serpent'
+  | 'gale'
+  | 'bubble'
+  | 'legion';
 
 const BY_NAME: Record<string, Spell> = {
   'Tajo sísmico': 'quake',
@@ -131,6 +159,87 @@ const BY_NAME: Record<string, Spell> = {
   'Mil puños': 'fists',
   'Palma del dragón': 'palm',
   'Puño que parte la tierra': 'quake',
+  // Those of the gifts.
+  'Onda de nudillos': 'palm',
+  'Cien impactos': 'fists',
+  'Palmada sísmica': 'quake',
+  'Un golpe por todos': 'palm',
+  'Aliento de fragua': 'breath',
+  'Lluvia de ascuas': 'meteor',
+  'Estallido corto': 'palm',
+  'Sol de bolsillo': 'meteor',
+  Mediodía: 'breath',
+  'Lanza de carámbano': 'ice',
+  'Cárcel blanca': 'ice',
+  'Granizo negro': 'arrows',
+  'La noche más larga': 'ice',
+  'Relámpago de ida': 'cut',
+  'Diez pasos': 'fists',
+  'Jaula de chispas': 'storm',
+  'Trueno en el puño': 'palm',
+  'Cielo partido': 'storm',
+  'Zarza que agarra': 'roots',
+  'Espinas al vuelo': 'arrows',
+  'Bosque de golpe': 'roots',
+  'La tierra se acuerda': 'roots',
+  'Garra negra': 'cut',
+  Bandada: 'souls',
+  'Boca del suelo': 'void',
+  Banquete: 'souls',
+  Empujón: 'palm',
+  'Lluvia de cosas': 'arrows',
+  'Peso de campana': 'quake',
+  'Punto cero': 'void',
+  'El cielo pesa': 'void',
+  'Rayo del alba': 'pierce',
+  Ceguera: 'holy',
+  'Columnas del día': 'holy',
+  'Que amanezca': 'holy',
+  'Somos legión': 'legion',
+  'Espiral en la palma': 'sphere',
+  'Patio de recreo': 'fists',
+  'Espiral mayor': 'sphere',
+  'Espiral de los mil filos': 'sphere',
+  'Mano que canta': 'spark',
+  'Corriente en el suelo': 'storm',
+  'Lanza sin fin': 'pierce',
+  'Serpiente del cielo': 'serpent',
+  'Lo que vio el ojo': 'storm',
+  'Fuego que no se apaga': 'black',
+  'Bandada roja': 'crows',
+  Mírame: 'gaze',
+  'Espejo de plumas': 'crows',
+  'Tres noches en un segundo': 'gaze',
+  'Palmada corta': 'blast',
+  Traca: 'blast',
+  Fogonazo: 'blast',
+  'Cohete humano': 'blast',
+  'Fin de fiesta': 'blast',
+  'La mano quieta': 'decay',
+  'Grieta que corre': 'decay',
+  'Lo que era tuyo': 'decay',
+  'Barrio entero': 'decay',
+  'Nada en pie': 'decay',
+  // Those of the signs.
+  'Bola de horno': 'meteor',
+  'Dragón de brasas': 'serpent',
+  'Guadañas de aire': 'gale',
+  'Ojo del huracán': 'gale',
+  'Jabalina de trueno': 'pierce',
+  'Bestia de tormenta': 'serpent',
+  'Muralla que sube': 'quake',
+  'Puño de la montaña': 'quake',
+  'Celda de agua': 'bubble',
+  'Dragón de marea': 'serpent',
+  'Aire que quema': 'breath',
+  'Cuarto estado': 'void',
+  'La sangre del monte': 'quake',
+  'Niebla que hierve': 'gale',
+  'Polo opuesto': 'arrows',
+  'Tumba de arena': 'bubble',
+  'Mil agujas de escarcha': 'ice',
+  'Barro vivo': 'blast',
+  'Lluvia con dientes': 'storm',
   // Those of the monarchs.
   Levantaos: 'souls',
   'Era glacial': 'ice',
@@ -197,7 +306,7 @@ void main(){ float f=abs(dot(n,v));
   });
 }
 let cracked: Texture | undefined;
-const cracks = () =>
+export const cracks = () =>
   (cracked ??= paint(256, (g) => {
     g.translate(128, 128);
     g.strokeStyle = '#fff';
@@ -422,7 +531,7 @@ export function hurl(
   });
 }
 /** Ball of fire that opens and burns out. */
-function blast(s: Stage, at: Vector3, color: string, size: number) {
+export function blast(s: Stage, at: Vector3, color: string, size: number) {
   s.puff(at, color, size * 1.35, 0.62, 1);
   for (let i = 0; i < 3; i++) {
     const a = i * 2.1 + rand(1);
@@ -562,6 +671,59 @@ function wisp(s: Stage, from: Vector3, to: Vector3, color: string, time: number)
   });
 }
 
+/** Roots that come out of the ground, curl over the foe and go back. */
+function vines(s: Stage, at: Vector3, color: string, n: number, size: number, life: number) {
+  const o = new Group();
+  const skin = kin(color);
+  const bark = mineral('#6b4a2c', false, true);
+  const leaf = s.glow(skin);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.28 + rand(0.5);
+    const r = size * (0.55 + Math.random() * 0.35);
+    const tall = size * (1 + Math.random() * 0.7);
+    const one = new Group();
+    // Out, up and over the one in the middle.
+    const way = (t: number) =>
+      V(
+        r * (1 - 0.95 * t ** 2.2) * Math.cos(a + t * 1.5),
+        tall * Math.sin(t * 2.3) * (1 - 0.15 * t),
+        r * (1 - 0.95 * t ** 2.2) * Math.sin(a + t * 1.5),
+      );
+    const curve = new CatmullRomCurve3(Array.from({ length: 9 }, (_, j) => way(j / 8)));
+    const g = new TubeGeometry(curve, 22, 0.075 * size, 6);
+    const p = g.getAttribute('position');
+    // Thinner towards the tip, and never quite round.
+    for (let j = 0; j <= 22; j++) {
+      const c = curve.getPointAt(j / 22);
+      for (let q = 0; q <= 6; q++) {
+        const k = (1 - (j / 22) * 0.88) * (1 + 0.18 * Math.sin(j * 1.7 + q));
+        const m = j * 7 + q;
+        p.setXYZ(m, c.x + (p.getX(m) - c.x) * k, c.y + (p.getY(m) - c.y) * k, c.z + (p.getZ(m) - c.z) * k); // prettier-ignore
+      }
+    }
+    one.add(new Mesh(facet(g), bark));
+    for (let j = 1; j < 6; j++) {
+      const thorn = new Mesh(new OctahedronGeometry(1), leaf);
+      thorn.position.copy(way(0.18 + j * 0.13)).add(V(rand(0.06), 0.05, rand(0.06)));
+      thorn.rotation.set(rand(2), rand(3), rand(2));
+      thorn.scale.set(0.035, 0.16, 0.07).multiplyScalar(size);
+      one.add(thorn);
+    }
+    o.add(one);
+  }
+  o.position.set(at.x, s.floor(at.x, at.z), at.z);
+  s.spawn(o, life, (k) => {
+    o.children.forEach((c, i) => {
+      const up = Math.min(1, Math.max(0.01, k * life * 5.5 - i * 0.12));
+      const down = Math.min(1, (1 - k) * 4);
+      const y = (1 - (1 - up) ** 3) * down;
+      c.scale.set(0.7 + 0.3 * y, Math.max(0.01, y), 0.7 + 0.3 * y);
+      c.rotation.y = (1 - y) * 0.9;
+    });
+    bark.uniforms['k'].value = Math.max(0, k * 1.6 - 0.6);
+  });
+}
+
 /* ---------- skills ---------- */
 /** How the body moves for each family of skills. */
 export const POSE: Record<Spell, (anim: Skill['anim'], hits: number) => Anim> = {
@@ -582,6 +744,19 @@ export const POSE: Record<Spell, (anim: Skill['anim'], hits: number) => Anim> = 
   breath: () => 'cast',
   fists: () => 'spin',
   palm: () => 'thrust',
+  storm: () => 'cast',
+  roots: () => 'slam',
+  sphere: () => 'thrust',
+  spark: () => 'thrust',
+  crows: () => 'cast',
+  black: () => 'cast',
+  gaze: () => 'cast',
+  blast: (anim, hits) => (anim === 'cast' ? 'nova' : hits > 4 ? 'spin' : 'thrust'),
+  decay: (anim) => (anim === 'cast' ? 'slam' : 'thrust'),
+  serpent: () => 'cast',
+  gale: () => 'cast',
+  bubble: () => 'cast',
+  legion: () => 'guard',
 };
 
 export interface Cast {
@@ -595,7 +770,15 @@ export interface Cast {
   /** Size of the foe against a person. */
   size: number;
   team: Vector3[];
+  /** The hand it comes out of, wherever it is by then. */
+  hand?: () => Vector3;
 }
+/** Those that already say enough from the hands, without a flame behind whoever calls them. */
+const OWN_AIR = new Set<Spell>(
+  'sphere spark crows black gaze blast decay serpent gale bubble legion storm'.split(
+    ' ',
+  ) as Spell[],
+);
 /** Starts a skill. Its first blow lands 170 ms later; what comes back is called on each one. */
 export function castSpell(s: Stage, c: Cast): (i: number) => void {
   c = { ...c, skill: { ...c.skill, color: kin(c.skill.color) } };
@@ -604,7 +787,7 @@ export function castSpell(s: Stage, c: Cast): (i: number) => void {
   const w = (big ? 1.25 : 1) * Math.min(1.35, c.size);
   // Energy comes to the hands before it goes out.
   s.gather(me, color, big ? 26 : 14, big ? 1.4 : 1);
-  aura(s, c.team[0], color, big ? 1.15 : 0.85, big ? 1.1 : 0.6);
+  if (!OWN_AIR.has(c.kind)) aura(s, c.team[0], color, big ? 1.15 : 0.85, big ? 1.1 : 0.6);
   if (big) swirl(s, me, color, 1.4, { n: 2, life: 0.45 });
   if (big) s.punch(foe, color, { dark: 0.75, lines: 0.3 });
   const land = shape(s, c);
@@ -643,6 +826,7 @@ function shape(s: Stage, c: Cast): (i: number) => void {
   const low = s.floor(base.x, base.z);
   const span = 0.2 + hits * 0.09;
   const off = (n: number) => foe.clone().add(V(rand(n), rand(n), 0.2));
+  const hand = c.hand ?? (() => me);
   if (big) {
     splash(s, c.team[0], color, 4.2, 1.1);
     s.flash(me, color, 3);
@@ -839,6 +1023,32 @@ function shape(s: Stage, c: Cast): (i: number) => void {
         s.slash(off(0.9), color, w * 0.8, i * 1.7);
         if (last(i)) s.shockwave(base, color, 1.6 * w);
       };
+    // The sky goes first, and each blow falls from it.
+    case 'storm':
+      s.gather(foe.clone().add(V(0, 3.4, 0)), color, 16, 1.6);
+      return (i) => {
+        const at = last(i) ? base : base.clone().add(V(rand(1.5), 0, rand(1.5)));
+        lightning(s, at.clone().add(V(rand(1.4), 8.5, rand(1.4))), at, color, last(i) ? 1.7 : 1, last(i) ? 0.45 : 0.26); // prettier-ignore
+        s.flash(at.clone().add(V(0, 1, 0)), color, last(i) ? 3 : 1.4);
+        s.strew(at.clone().add(V(0, 0.3, 0)), color, last(i) ? 16 : 6, 1.4, 1.2, 0.8);
+        s.shake = Math.max(s.shake, last(i) ? 0.9 : 0.35);
+        if (!last(i)) return;
+        decal(s, base, cracks(), color, 4.4 * w, 1.6);
+        s.shockwave(base, color, 1.7 * w);
+        s.burst(foe, color, 24, 1.8);
+      };
+    // What was asleep under the grass gets up.
+    case 'roots':
+      vines(s, base, color, big ? 11 : 7, (big ? 1.7 : 1.2) * w, span + 1.5);
+      return (i) => {
+        s.dust(base, '#8a6a45', 0.9 * w, 4);
+        s.strew(off(0.6), color, 8, 1.1, 1, 0.8);
+        s.shake = Math.max(s.shake, 0.4);
+        if (!last(i)) return;
+        fangs(s, base, '#7a5a38', 6, 0.9 * w, 1.2, false);
+        s.burst(foe, color, 22, 1.6);
+        s.shockwave(base, color, 1.4 * w);
+      };
     case 'souls':
       splash(s, base, color, 3.6 * w, span + 0.8);
       return (i) => {
@@ -866,6 +1076,157 @@ function shape(s: Stage, c: Cast): (i: number) => void {
         if (last(i)) decal(s, base, cracks(), color, 4 * w, 1.4);
         s.shake = Math.max(s.shake, 0.4);
       };
+    // It grinds against the chest, and then it lets go of all the air it had.
+    case 'sphere': {
+      const great = big || c.skill.mult > 5;
+      const k = (big ? 1.15 : great ? 0.9 : 0.48) * Math.min(1.3, size);
+      sphere(s, hand, foe, color, k, hits * 0.09 + (big ? 0.35 : 0.12), big);
+      return (i) => {
+        s.loop(foe, s.camera.position, i % 2 ? '#ffffff' : color, (1 + i * 0.35) * (0.6 + k), 0.3);
+        s.strew(foe, color, 5, 1.8, 0.9, 0.5);
+        s.shake = Math.max(s.shake, 0.3 + k * 0.3);
+        if (!last(i)) return;
+        twister(s, base, color, 0.9);
+        s.press(foe, 3 + k * 3);
+        s.shockwave(base, color, (1.4 + k) * w);
+        s.dust(base, '#b9a58f', 1.3 * w, 8);
+        s.burst(foe, color, 34, 2.6);
+        if (great) decal(s, base, cracks(), color, 5 * w, 1.2);
+        s.shake = Math.max(s.shake, 0.9 + k * 0.4);
+      };
+    }
+    case 'spark':
+      spark(s, hand, foe, color, w);
+      return () => {
+        decal(s, base, cracks(), color, 3.4 * w, 0.9);
+        s.burst(foe, color, 34, 2.6);
+        s.shockwave(base, color, 1.2 * w);
+        s.shake = Math.max(s.shake, 0.9);
+      };
+    // Whoever it goes for sees nothing but wings.
+    case 'crows':
+      if (!c.skill.mult) {
+        crows(s, me, me.clone().add(V(0, 0.6, 0)), color, 26, 1.2, 1.05);
+        s.puff(me, '#1a0a12', 1, 0.6, 1);
+        return () => undefined;
+      }
+      crows(s, me, foe, color, 30, span + 0.75, 1.15 * w);
+      s.puff(me, '#1a0a12', 0.8, 0.5, 1);
+      return (i) => {
+        s.gash(off(0.9), color, 1.7 * w, rand(3), 0.24);
+        if (last(i)) crows(s, foe, foe.clone().add(V(0, 1.4, 0)), color, 14, 0.9, w);
+      };
+    case 'black':
+      return (i) => {
+        blackFire(s, base, color, 1.05 * w, last(i) ? 2.4 : 1.2, last(i) ? 5 : 2);
+        s.strew(off(0.6), color, 6, 0.9, 1, 1);
+        if (last(i)) decal(s, base, cracks(), color, 3.2 * w, 2.4);
+      };
+    case 'gaze':
+      gaze(s, foe, color, (big ? 3.4 : 1.9) * w, big ? 2 : 1.1);
+      return (i) => {
+        if (big) blackFire(s, base.clone().add(V(rand(3), 0, rand(3))), color, 0.9 * w, 1.6, 2);
+        s.gash(off(0.7), color, (big ? 5 : 3) * w, rand(3), 0.3);
+        if (!last(i)) return;
+        crows(s, foe, foe.clone().add(V(0, 1, 0)), color, big ? 30 : 12, 1.1, w);
+        s.loop(foe, s.camera.position, color, 2.2 * w, 0.5);
+        s.shake = Math.max(s.shake, big ? 1.1 : 0.4);
+      };
+    // Sweat that goes off: always from the palm outwards.
+    case 'blast': {
+      const wide = c.skill.anim === 'cast';
+      if (!wide) blast(s, hand(), color, 0.35);
+      const way = foe.clone().sub(me).setY(0).normalize();
+      return (i) => {
+        const end = last(i);
+        const at = end ? foe : off(1.6);
+        blast(s, at, color, (end ? (big ? 2.1 : hits > 4 ? 1.3 : 1.15) : 0.6) * w);
+        s.flash(at, '#ffe9b0', end ? 3 : 1.2);
+        s.loop(at, me, end ? '#ffffff' : color, (end ? 1.8 : 0.8) * w, 0.3);
+        s.shake = Math.max(s.shake, end ? 1 : 0.35);
+        if (!end) return;
+        s.shockwave(base, color, (wide ? 2.4 : 1.6) * w);
+        s.dust(base, '#7d6f66', 1.3 * w, 7);
+        decal(s, base, cracks(), color, 4.2 * w, 1.3);
+        debris(s, V(base.x, low + 0.4, base.z), '#5b5048', 12, 1.3, 0.1);
+        s.press(foe, 5 * w);
+        if (!wide && (big || hits < 4))
+          blast(s, foe.clone().addScaledVector(way, 1.8), color, 0.9 * w);
+      };
+    }
+    // Nothing shines here: things just stop being things.
+    case 'decay': {
+      const wide = c.skill.anim === 'cast';
+      const far = big ? 9 : wide ? (c.skill.mult > 5 ? 7 : 5) : 2.6;
+      if (wide) {
+        const n = 3;
+        for (let q = 1; q <= n; q++)
+          setTimeout(() => rot(s, V(me.x, 0, me.z).lerp(V(base.x, 0, base.z), q / (n + 1)), 2 + q * 0.6, 2), q * 70); // prettier-ignore
+      }
+      return (i) => {
+        flakes(s, off(0.5), color, last(i) ? 46 : 16, 1.3 * w, last(i) ? 1.8 : 1);
+        s.puff(off(0.6), '#4a3f52', 0.7 * w, 0.8, 0);
+        if (!i) rot(s, base, far * w, 2.4 + (big ? 1.4 : 0));
+        s.shake = Math.max(s.shake, 0.3);
+        if (!last(i)) return;
+        if (wide)
+          for (let q = 0; q < 7; q++) {
+            const a = (q / 7) * 6.28 + rand(0.5);
+            const at = V(base.x + Math.cos(a) * far * 0.32, 0, base.z + Math.sin(a) * far * 0.32);
+            at.y = s.floor(at.x, at.z) + 0.3;
+            flakes(s, at, '#8d8494', 12, 0.9, 1.6);
+            debris(s, at, '#6f6776', 4, 0.9, 0.12);
+          }
+        s.dust(base, '#8f8798', 1.4 * w, 9);
+        s.shake = Math.max(s.shake, wide ? 1.1 : 0.5);
+      };
+    }
+    case 'serpent':
+      dragon(s, me, foe, color, (big ? 1.5 : 1.15) * Math.min(1.25, w), 0.5);
+      return (i) => {
+        s.shockwave(base, color, (last(i) ? 1.9 : 0.9) * w);
+        s.shake = Math.max(s.shake, last(i) ? 1 : 0.45);
+        if (styleOf(color) === 'fuego') flames(s, base, color, 1.3 * w, 0.8, 3);
+        else if (styleOf(color) === 'rayo')
+          lightning(s, off(4).add(V(0, 3, 0)), foe, color, 1, 0.24);
+        else geyser(s, base, color, 1.1 * w);
+        if (last(i)) splash(s, base, color, 4 * w, 1.2);
+      };
+    case 'gale':
+      if (c.skill.mult > 4.5) twister(s, base, color, span + 0.8);
+      return (i) => {
+        scythe(
+          s,
+          me.clone().add(V(rand(0.8), rand(0.6), rand(0.8))),
+          off(0.5),
+          color,
+          0.9 * w,
+          () => {
+            s.gash(off(0.4), color, 3.4 * w, rand(3), 0.3);
+          },
+        );
+        s.dust(base, '#cfd8d2', 0.8 * w, 3);
+        if (!last(i)) return;
+        s.press(foe, 5 * w);
+        s.shockwave(base, color, 1.7 * w);
+        s.strew(foe, color, 16, 2, 1.2, 1);
+        s.shake = Math.max(s.shake, 0.6);
+      };
+    case 'bubble': {
+      const hold = Math.max(0.9, c.skill.stun ?? 0);
+      const r = 1.25 * Math.max(1, size);
+      setTimeout(() => bubble(s, foe, color, r, hold), 170);
+      splash(s, base, color, 3.2 * w, 1.2);
+      return (i) => {
+        s.strew(off(0.8), color, 7, 0.8, 1.1, 0.9);
+        if (!last(i)) return;
+        geyser(s, base, color, 0.9 * w);
+        s.shockwave(base, color, 1.3 * w);
+      };
+    }
+    case 'legion':
+      s.shockwave(base, color, 1.4);
+      return () => undefined;
   }
 }
 /** Builds the shaders out of sight, so that no skill stops the game the first time nor later. */
@@ -901,6 +1262,15 @@ export function warmUp(s: Stage) {
     flames(s, at, c, 1, 1, 1);
     lightning(s, at, up, c);
     arrow(s, at, up, c);
+    sphere(s, () => at, up, c, 1, 1, true);
+    crows(s, at, up, c, 2);
+    blackFire(s, at, c, 1, 1, 1);
+    rot(s, at, 1, 1);
+    flakes(s, at, c, 1, 1);
+    dragon(s, at, V(0, -60, 4), c, 1, 1);
+    gaze(s, at, c, 1);
+    bubble(s, at, c, 1, 1);
+    seal(s, () => at, c, 0, 1);
     shadow(s, at);
   });
 }

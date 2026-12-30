@@ -2,6 +2,7 @@ import { Skill } from './data';
 import type { ElementId } from './elements';
 import { Encounter, Save } from './models';
 import { monsterFoe } from './rules';
+import { LOOSE_TIME, Quirk } from './quirks';
 import type { Bonus } from './skills';
 
 /** To be let into the exam: a level, and a floor of the tower. */
@@ -12,14 +13,16 @@ export const CROWN = 'monarca';
 
 export type MonarchId = 'sombras' | 'hielo' | 'bestias' | 'fuego' | 'tormenta';
 export interface Monarch {
-  id: MonarchId;
+  id: MonarchId | 'don';
+  /** When it is not a monarch, but a gift let loose. */
+  gift?: Quirk;
   name: string;
   kanji: string;
   icon: string;
   color: string;
   /** The second colour of its regalia. */
   dark: string;
-  element: ElementId;
+  element?: ElementId;
   text: string;
   /** Always, and only while transformed. */
   fx: Partial<Bonus>;
@@ -45,7 +48,8 @@ const ult = (
   more: Partial<Skill> = {},
 ): Skill => ({ name, color, anim, mult, hits, text, cd: 0, mana: 0, level: 1, ...more });
 
-export const MONARCHS: Monarch[] = [
+export type Enthroned = Monarch & { id: MonarchId };
+export const MONARCHS: Enthroned[] = [
   {
     id: 'sombras',
     name: 'Monarca de las Sombras',
@@ -135,7 +139,7 @@ export const MONARCHS: Monarch[] = [
   },
 ];
 export type Crowned = NonNullable<Save['monarch']>;
-export const monarchOf = (s: Pick<Save, 'monarch'>): Monarch | undefined =>
+export const monarchOf = (s: Pick<Save, 'monarch'>): Enthroned | undefined =>
   MONARCHS.find((m) => m.id === s.monarch?.id);
 
 /* ---------- growing without end ---------- */
@@ -177,6 +181,21 @@ export function crownFx(s: Pick<Save, 'monarch'>): Partial<Bonus> {
 export const REIGN_POWER = 1.35;
 export const REIGN_TAKEN = 0.75;
 export const REIGN_REST = 60;
+/** The gift with nothing to hold it back: for a while one is something like a monarch. */
+export function looseOf(q: Quirk, ultimate: Skill): Monarch {
+  const wide = q.id === 'escarcha' || q.id === 'ceniza' || q.trait.kind === 'sudor';
+  return {
+    ...{ id: 'don', gift: q, name: q.mode.name, kanji: '', icon: q.icon, color: q.color },
+    ...{ dark: '#14101f', element: q.element, text: q.mode.text, ultimate, power: q.mode.text },
+    fx: {},
+    form: { haste: 0.12, crit: 0.08, mana: 0.8, cdr: 0.12 },
+    pulse: wide
+      ? { every: 1.5, reach: 5.5, mult: 0.45, who: 'todos' }
+      : { every: 0.95, reach: 8, mult: 0.55, who: 'cerca' },
+  };
+}
+export const LOOSE_REST = 50;
+export const looseTime = (level: number) => LOOSE_TIME + Math.min(10, Math.floor(level / 6));
 export const reignTime = (c: Crowned) => Math.round(25 + (c.paths['dominio'] ?? 0) * 0.5);
 export const swapCost = (level: number) => 100 + level * 2;
 

@@ -45,6 +45,7 @@ import {
   rankOf,
   regionAt,
   Rift,
+  gapAt,
   roadGap,
   pages,
   SIDE,
@@ -61,11 +62,14 @@ import {
   WATER,
 } from '../core/realm';
 import { Rng } from '../core/rng';
-import { duskAt, hourAt, nightAt, Weather, weatherAt } from '../core/sky';
+import { duskAt, hourAt, nightAt, skyNow, Weather, weatherAt } from '../core/sky';
 import { buildCamp } from './camp';
 import { Fall } from './weather';
 import { bedOf, Garden, girth, rowOf, WIND } from './flora';
 import { AIR, facet, lock, loft, Paint, Rig, shade, Skin, TONE, spike, V3 } from './kit';
+import { FARM, onLand } from '../core/farm';
+import type { Life } from '../core/life';
+import { buildFarm, Homestead } from './farm';
 import { LANDS } from './lands';
 import { CAVE_THEMES } from './cavern';
 import { Meadow, relief, soilByte, soilOf } from './meadow';
@@ -86,6 +90,8 @@ export class Sky {
   private readonly fall: Fall;
   /** How thick the air is on a clear day. */
   thick: number;
+  /** Metres over the ground of who looks. */
+  high = 0;
   constructor(
     private readonly stage: Stage,
     rank: number,
@@ -109,7 +115,7 @@ export class Sky {
   /** Colours follow the land, the hour and the weather. The first time, at once. */
   update(dt: number, rank: number) {
     const l = LANDS[rank];
-    const now = Date.now();
+    const now = skyNow();
     const [night, dusk] = [nightAt(now), duskAt(now)];
     const { kind, k: heavy } = weatherAt(rankOf(rank), now);
     const k = this.fresh ? 1 : 1 - Math.exp(-dt * 1.4);
@@ -146,7 +152,9 @@ export class Sky {
     if (grey) tone.multiplyScalar(1 - heavy * (1 - night) * 0.16);
     tone.multiplyScalar(1 - this.doom * 0.34);
     TONE.value.lerp(tone, k);
-    const thick = this.thick * (1 + heavy * (THICK[kind] ?? 0));
+    // From up high one sees further.
+    const up = Math.max(0, Math.min(1, (this.high - 8) / 30));
+    const thick = this.thick * (1 - up * 0.42) * (1 + heavy * (THICK[kind] ?? 0));
     AIR.value += (thick - AIR.value) * k;
     const fog = this.stage.scene.fog as FogExp2;
     fog.color.copy(this.haze);
@@ -214,7 +222,7 @@ export function label(text: string, color: string, size = 1): Sprite {
 
 /* ---------- the world ---------- */
 /** How much grass grows in each region. */
-const LUSH = [1, 0.3, 0.55, 1, 0.34, 0.72, 0.8, 1, 0.3, 0.05, 1, 0.12, 0.6];
+const LUSH = [1, 0.3, 0.55, 1, 0.34, 0.72, 0.8, 1, 0.3, 0.05, 1, 0.12, 0.6, 1, 1, 0.6];
 /** Share of grass and of sand or snow in the ground of each region; the rest is earth. */
 const COVER = [
   [1, 0],
@@ -230,6 +238,9 @@ const COVER = [
   [1, 0],
   [0, 0.15],
   [0.6, 0.3],
+  [1, 0],
+  [1, 0],
+  [0.7, 0.1],
 ];
 /** Extra wind of each weather, and how much sun it takes away. */
 const GALE: Partial<Record<Weather, number>> = { lluvia: 0.6, nieve: 0.4, arena: 1.4, ceniza: 0.3 };
@@ -287,6 +298,10 @@ export class RealmWorld {
     if (!color === !this.sky.dread) return;
     this.sky.dread = color ? new Color(color) : null;
   }
+  /** The farm of the hero: what stands there, and what lives there. */
+  private farm?: { rig: Rig; up?: boolean };
+  readonly home: Homestead;
+  life?: Life;
   private readonly tents = camps().map((c) => ({ c, rig: undefined as Rig | undefined }));
   private readonly spots = sites().map((s) => ({ s, rig: undefined as Rig | undefined }));
   /** Crystals over the stones of the ruins, by ruin and stone. */
@@ -304,6 +319,7 @@ export class RealmWorld {
   ) {
     this.sky = new Sky(stage, landAt(at.x, at.z), 0.0125);
     this.garden = new Garden(stage, this.sky.haze);
+    this.home = new Homestead(stage.scene, this.sky.haze);
     this.ground();
     grindStones();
     this.lay(at, 999);
@@ -335,7 +351,7 @@ export class RealmWorld {
   }
   /** Everything is in its place: light it. `feet` tread on the grass. */
   shine(dt: number, feet: [number, number, number, number][], at: At) {
-    const now = Date.now();
+    const now = skyNow();
     const night = nightAt(now);
     const { kind, k } = weatherAt(regionAt(at.x, at.z), now);
     const gale = 1 + (GALE[kind] ?? 0) * k;
@@ -374,7 +390,7 @@ export class RealmWorld {
     const i = TOWNS.findIndex((t) => Math.hypot(t.x - at.x, t.z - at.z) < t.r + 26);
     if (i < 0) return;
     const near = TOWNS[i].houses
-      .filter((h) => !['arbol', 'pozo', 'molino'].includes(h.kind))
+      .filter((h) => !['arbol', 'pozo', 'molino', 'fuente', 'jardin'].includes(h.kind))
       .map((h) => {
         const p = { x: h.x + Math.sin(h.face) * (h.d + 1), z: h.z + Math.cos(h.face) * (h.d + 1) };
         return { ...p, far: Math.hypot(p.x - at.x, p.z - at.z) };
@@ -415,6 +431,7 @@ export class RealmWorld {
     };
     sites().forEach((s) => tread(s, 6.5, 0.01));
     camps().forEach((c) => tread(c, CAMP + 3, 1));
+    tread(FARM, FARM.r + 3, 0.5);
     const spread = [0, 0, 2, 1, -2, -1, 1, -2, -1, 2];
     for (let j = 0; j < SIDE; j++)
       for (let i = 0; i < SIDE; i++) {
@@ -426,7 +443,7 @@ export class RealmWorld {
         const dark = Math.max(0, Math.min(1, 0.3 - slope * 0.7 + patch * 0.45));
         const trod = worn.get(k) ?? 0;
         const beach = Math.max(0, Math.min(0.85, (WATER + 1.1 - h[k]) / 0.8));
-        const way = Math.max(trod, 1 - Math.min(1, Math.max(0, (roadGap(x, z) - 1.6) / 1.2)));
+        const way = Math.max(trod, 1 - Math.min(1, Math.max(0, (gapAt(i, j) - 1.6) / 1.2)));
         const road = Math.max(way, beach);
         let [r, g, b] = [0, 0, 0];
         // A few samples around soften the borders between lands.
@@ -439,7 +456,12 @@ export class RealmWorld {
         const low = h[k];
         const wet = (low < WATER + 0.3 ? 0.72 : 1) * 51;
         const rank = zone[k];
-        const bare = trod > 0 || road > 0.35 || low < WATER + 0.35 || townAt(x, z, 2.5) >= 0;
+        const bare =
+          trod > 0 ||
+          road > 0.35 ||
+          low < WATER + 0.35 ||
+          townAt(x, z, 2.5) >= 0 ||
+          onLand(x, z, 1);
         const full = bare ? 0 : LUSH[rank] * (1 - road);
         const o = k * 4;
         this.turf[o] = r * wet;
@@ -901,6 +923,7 @@ void main(){
     this.time += dt;
     this.work(dt);
     const rank = landAt(at.x, at.z);
+    this.sky.high = this.stage.camera.position.y - heightAt(at.x, at.z);
     this.sky.update(dt, rank);
     const sea = this.water.material.uniforms;
     sea['t'].value = this.time;
@@ -993,6 +1016,22 @@ void main(){
       f.scale.set(1, 1 + Math.sin(this.time * 9) * 0.12 + Math.sin(this.time * 15) * 0.08, 1);
       f.rotation.y = this.time * 1.4;
     }
+    {
+      const far = Math.hypot(FARM.x - at.x, FARM.z - at.z);
+      if (!this.farm && build && far < edge + FARM.r) {
+        this.toil.add(this.settle());
+        build = false;
+      }
+      if (this.farm?.up) {
+        const { rig } = this.farm;
+        this.reveal(rig, far - FARM.r * 0.7, edge, dt);
+        for (const k in rig.bones)
+          if (k.startsWith('sail')) rig.bones[k].rotation.z = -this.time * 0.55 * WIND.value.y;
+        rig.skin.u.uTime.value = this.time;
+        rig.skin.u.uHole.value = eye;
+      }
+      this.home.update(dt, at, this.life, skyNow());
+    }
     for (const n of this.names) {
       const far = Math.hypot(n.at.x - at.x, n.at.z - at.z);
       n.s.visible = far < 14;
@@ -1015,6 +1054,7 @@ void main(){
       s.rig.skin.u.uTime.value = this.time;
       s.rig.skin.u.uHole.value = eye;
       s.seal!.rotation.z = this.time * 0.25;
+      this.thin(s.rig, t, at);
       s.signs.forEach((x) => {
         x.visible = far < 45;
         x.material.opacity = Math.min(1, (45 - far) / 8);
@@ -1022,6 +1062,19 @@ void main(){
     });
     if (ms) this.toil.run(ms);
     this.settled = build && !this.toil.busy;
+  }
+  /** Far away only what is big enough is drawn: the rest is behind it anyway. */
+  private thin(rig: Rig, t: At, at: At) {
+    const k = QUALITY[level()].land / 8.5;
+    for (const o of rig.bones['all'].children) {
+      const g = ((o as Mesh).geometry ?? (o.children[0] as Mesh)?.geometry) as BufferGeometry;
+      if (!g) continue;
+      const b = g.boundingSphere ?? (g.computeBoundingSphere(), g.boundingSphere!);
+      // The middle of a house is that of its walls: how it is turned hardly matters.
+      const c = (o as Mesh).geometry ? b.center : o.position;
+      const far = Math.hypot(t.x + c.x - at.x, t.z + c.z - at.z);
+      o.visible = far < Math.max(26, b.radius * k);
+    }
   }
   /** Nothing in sight is missing. */
   settled = false;
@@ -1090,6 +1143,16 @@ void main(){
     casts(rig.root, rig.skin.ink);
     rig.skin.u.uFade.value = 0;
   }
+  private *settle(): Generator<void> {
+    const { rig, work } = buildFarm(this.sky.haze);
+    this.farm = { rig };
+    rig.root.position.set(FARM.x, heightAt(FARM.x, FARM.z), FARM.z);
+    yield* work();
+    casts(rig.root, rig.skin.ink);
+    rig.skin.u.uFade.value = 0;
+    this.farm.up = true;
+    this.stage.scene.add(rig.root);
+  }
   private *raise(i: number): Generator<void> {
     const t = TOWNS[i];
     const style = STYLES[i];
@@ -1138,6 +1201,8 @@ void main(){
     this.meadow?.dispose();
     this.sky.dispose();
     this.garden.dispose();
+    this.home.dispose();
+    this.farm?.rig.dispose();
     this.land.forEach((l) => l.m.geometry.dispose());
     this.tents.forEach((p) => p.rig?.dispose());
     this.spots.forEach((p) => p.rig?.dispose());

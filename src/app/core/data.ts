@@ -1,3 +1,4 @@
+import type { ElementId } from './elements';
 import { ClassId, MonsterId, Slot, StatId, Stats } from './models';
 
 export const RANKS = ['E', 'D', 'C', 'B', 'A', 'S'] as const;
@@ -40,6 +41,14 @@ export interface Skill {
   heal?: number;
   shield?: number;
   stun?: number;
+  /** Others like oneself that come to fight. */
+  clones?: number;
+  /** Signs that the hands make before it comes out. */
+  signs?: number;
+  /** Seconds that it goes on burning. */
+  ember?: number;
+  /** What it is made of, whatever the hands carry; nothing at all when it is null. */
+  own?: ElementId | null;
   /** Every hit triggers the weapon's element. */
   element?: boolean;
   color: string;

@@ -28,11 +28,11 @@ import { wide } from '../ui/wide';
     @if (game.save(); as s) {
       <div class="screen">
         @if (flat()) {
-          <app-splash [hero]="s.hero" [equip]="s.equip" />
+          <app-splash [hero]="game.costume()!.hero" [equip]="game.costume()!.equip" />
         } @else {
           <app-hunter-view
-            [hero]="s.hero"
-            [equip]="s.equip"
+            [hero]="game.costume()!.hero"
+            [equip]="game.costume()!.equip"
             [distance]="wide() ? 5.6 : 7.1"
             [aim]="wide() ? 0.99 : 0.76"
           />
@@ -689,9 +689,11 @@ export class Home {
   protected readonly wrong = signal(false);
   protected readonly d = computed(() => this.game.derived()!);
   protected readonly hp = computed(() => Math.round((this.game.save()?.hp ?? 0) * this.d().hp));
-  protected readonly className = computed(() =>
-    className(this.game.save()!.hero.cls, this.game.save()!.hero.look.body),
-  );
+  protected readonly className = computed(() => {
+    const { hero, equip } = this.game.save()!;
+    const gift = !equip.arma && this.game.quirk();
+    return gift ? gift.name : className(hero.cls, hero.look.body);
+  });
   protected readonly rankName = computed(() => RANKS[this.game.rank()]);
   protected readonly rankColor = computed(() => RANK_COLORS[this.game.rank()]);
   protected close() {

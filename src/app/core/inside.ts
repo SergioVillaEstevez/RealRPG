@@ -10,7 +10,12 @@ export interface Visit {
   house: number;
   at?: At & { face: number };
 }
-export type Room = Exclude<HouseKind, 'puesto' | 'pozo' | 'arbol'>;
+export type Room = Exclude<
+  HouseKind,
+  'puesto' | 'pozo' | 'arbol' | 'fuente' | 'jardin' | 'casona' | 'palacio'
+>;
+/** Houses whose rooms are like those of another. */
+const ALIKE: Partial<Record<HouseKind, Room>> = { casona: 'casa', palacio: 'mansion' };
 /** Half sizes of what stands on the floor; without them, it is not in the way. */
 const PIECES = {
   mesa: [0.62, 0.62],
@@ -563,8 +568,8 @@ const WORDS: Record<Room, string[]> = {
 /** Everything there is behind a door. The same door always leads to the same room. */
 export function inside(town: number, house: number): Interior | null {
   const h = TOWNS[town]?.houses[house];
-  if (!h || !(h.kind in PLANS)) return null;
-  const kind = h.kind as Room;
+  const kind = (ALIKE[h?.kind] ?? h?.kind) as Room;
+  if (!(kind in PLANS)) return null;
   const seed = hash(['in', town, house].join());
   const rng = new Rng(seed);
   const p = rng.pick(PLANS[kind]);
@@ -600,7 +605,7 @@ export function inside(town: number, house: number): Interior | null {
   };
 }
 /** Whether there is something behind its door. */
-export const enterable = (h: House) => h.kind in PLANS;
+export const enterable = (h: House) => h.kind in PLANS || h.kind in ALIKE;
 
 /** Walls and furniture as ground to walk on. */
 export function floorOf(r: Interior): Ground {

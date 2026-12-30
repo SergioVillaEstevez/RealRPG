@@ -1,8 +1,11 @@
 import { CLASSES, Skill } from './data';
 import { ElementId, elementOf } from './elements';
 import { ClassId, Item, Save, Slot } from './models';
-import { FIST_SKILLS, FIST_ULTIMATE } from './styles';
+import type { QuirkId } from './quirks';
+import { Evasion, FIST_SKILLS, FIST_ULTIMATE } from './styles';
 import { crownFx } from './monarch';
+import { artOf } from './arts';
+import { movesOf, quirkFx, quirkOf, Trait } from './quirks';
 import { specOf, squadOf, worth } from './specs';
 
 /** Everything a node can improve. All values add up; fractions unless noted. */
@@ -695,16 +698,19 @@ type Trained = {
   skills?: Learned;
   specs?: Save['specs'];
   monarch?: Save['monarch'];
+  quirk?: Save['quirk'];
+  mastery?: Save['mastery'];
 };
 /** What is learnt counts with any weapon; the speciality, only with that of its role. */
-export function bonusOf({ hero, skills, specs, monarch }: Trained): Bonus {
+export function bonusOf({ hero, skills, specs, monarch, quirk, mastery }: Trained): Bonus {
   const total = noBonus();
   const l = cleanLearned(skills);
   for (const n of NODES)
     for (const [k, v] of Object.entries(n.fx ?? {})) total[k as keyof Bonus] += v * (l[n.id] ?? 0);
   for (const [k, v] of Object.entries(specOf(hero.cls, specs)?.fx ?? {}))
     total[k as keyof Bonus] += v;
-  for (const [k, v] of Object.entries(crownFx({ monarch }))) total[k as keyof Bonus] += v;
+  for (const fx of [crownFx({ monarch }), ...quirkFx({ quirk, mastery })])
+    for (const [k, v] of Object.entries(fx)) total[k as keyof Bonus] += v;
   for (const [k, v] of Object.entries(LIMIT))
     total[k as keyof Bonus] = Math.min(v, total[k as keyof Bonus]);
   return total;
@@ -754,6 +760,14 @@ export interface Kit {
   pets?: number[];
   /** Nothing in the hands. */
   fists?: boolean;
+  /** The gift that takes the place of the weapon. */
+  quirk?: QuirkId;
+  /** Its blows reach far, and how it gets out of the way. */
+  far?: boolean;
+  dodge?: Evasion;
+  trait?: Trait;
+  /** What the signs of the hands bring out. */
+  art?: Skill;
 }
 export function kitOf(s: {
   hero: { cls: ClassId };
@@ -765,6 +779,11 @@ export function kitOf(s: {
   squad?: string[];
   brews?: Save['brews'];
   monarch?: Save['monarch'];
+  quirk?: Save['quirk'];
+  mastery?: Save['mastery'];
+  moves?: Save['moves'];
+  arts?: Save['arts'];
+  level?: number;
 }): Kit {
   const { cls } = s.hero;
   const bare = !s.equip.arma;
@@ -772,6 +791,13 @@ export function kitOf(s: {
   const [a, b] = equippedSkills(cls, s.skills, s.loadouts?.[cls]);
   const bonus = bonusOf(s);
   if ((s.brews?.ward ?? 0) > Date.now()) bonus.barrier += 0.2;
+  const q = bare ? quirkOf(s) : undefined;
+  if (q)
+    return {
+      ...{ bonus, ...movesOf(s), element: q.element, fists: true },
+      ...{ quirk: q.id, far: q.far, dodge: q.dodge, trait: q.trait.kind },
+      art: artOf({ ...s, level: s.level ?? 1 }),
+    };
   return {
     bonus,
     ultimate: bare ? FIST_ULTIMATE : spec?.ultimate,

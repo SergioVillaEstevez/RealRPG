@@ -1,6 +1,8 @@
-import { OctahedronGeometry, TorusGeometry } from 'three';
-import type { MonarchId } from '../core/monarch';
+import { OctahedronGeometry, TorusGeometry, Vector3 } from 'three';
+import { tail } from './arcana';
+import type { Monarch, MonarchId } from '../core/monarch';
 import { MONARCHS } from '../core/monarch';
+import type { Guise } from '../core/quirks';
 import { Actor } from './actor';
 import { facet, lock, Paint, Rig, Skin, spike, V3 } from './kit';
 
@@ -15,8 +17,16 @@ export interface Regalia {
 
 const horn = (pts: V3[], w: number) => lock(pts, w, w * 0.85, 12, 7);
 
-export function buildRegalia(id: MonarchId): Regalia {
-  const { color, dark } = MONARCHS.find((m) => m.id === id)!;
+type Dress = MonarchId | 'colas' | 'aros';
+const GUISE: Record<Guise, Dress> = {
+  ...{ alas: 'sombras', puas: 'hielo', astas: 'bestias', sol: 'fuego', tambores: 'tormenta' },
+  ...{ colas: 'colas', aros: 'aros' },
+};
+/** That of a monarch by name, or that of a gift let loose. */
+export function buildRegalia(who: MonarchId | Monarch): Regalia {
+  const m = typeof who === 'string' ? MONARCHS.find((x) => x.id === who)! : who;
+  const { color, dark } = m;
+  const id: Dress = m.gift ? GUISE[m.gift.mode.guise] : (m.id as MonarchId);
   const skin = new Skin(color, 0.0042);
   const [head, back] = [new Rig(skin), new Rig(skin)];
   head.bone('all', null, [0, 0, 0]);
@@ -75,6 +85,7 @@ export function buildRegalia(id: MonarchId): Regalia {
   const ring = (r: number, w: number, paint: Paint) =>
     back.add('turn', new TorusGeometry(r, w, 6, 48), paint);
 
+  const tails: ReturnType<typeof tail>[] = [];
   if (id === 'sombras') {
     crown(7, (i, c) => [0.1 + c * 0.09, 0.02]);
     fan(5, (i) => ({
@@ -138,6 +149,57 @@ export function buildRegalia(id: MonarchId): Regalia {
         r: [0, 0, -a],
       });
     }
+  } else if (id === 'colas') {
+    // Tails of living fire, from the small of the back up and out.
+    for (const s of [1, -1])
+      for (let i = 0; i < 3; i++) {
+        const [wide, tall] = [0.3 + i * 0.34, 0.95 - i * 0.34];
+        const p: V3[] = [
+          [s * 0.03, -0.42, -0.02],
+          [s * wide * 0.5, -0.5 + i * 0.03, -0.32],
+          [s * wide * 1.05, -0.3 + tall * 0.35, -0.6],
+          [s * wide * 1.25, tall * 0.85, -0.62],
+          [s * wide * 0.95, tall * 1.3, -0.42],
+        ];
+        tails.push(
+          tail(
+            p.map((q) => new Vector3(...q)),
+            color,
+            0.105,
+            i * 2.1 + s,
+          ),
+        );
+      }
+    // Two ears of flame, and nothing on the brow.
+    for (const s of [1, -1])
+      head.add(
+        'all',
+        lock(
+          [
+            [s * 0.07, 0.2, 0.01],
+            [s * 0.11, 0.31, -0.01],
+            [s * 0.12, 0.42, -0.05],
+          ],
+          0.045,
+          0.022,
+          8,
+          6,
+        ),
+        { color, glow: 0.7 },
+      );
+  } else if (id === 'aros') {
+    // Rings that turn behind the back, open like an eye, with sparks that go round.
+    ring(0.5, 0.013, lit);
+    ring(0.38, 0.007, hot);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const r = i % 2 ? 0.5 : 0.38;
+      back.add('turn', new OctahedronGeometry(1), i % 2 ? lit : hot, {
+        p: [Math.sin(a) * r, Math.cos(a) * r, 0],
+        s: [0.03, 0.075, 0.03],
+        r: [0, 0, -a],
+      });
+    }
   } else {
     // A bolt for each horn.
     for (const s of [1, -1])
@@ -170,9 +232,18 @@ export function buildRegalia(id: MonarchId): Regalia {
   }
   head.bake();
   back.bake();
+  if (tails.length) back.bones['all'].add(...tails);
 
   let t = 0;
-  const spin = { sombras: 0.5, hielo: 0, bestias: 0, fuego: 0.7, tormenta: 0.35 }[id];
+  const spin = {
+    sombras: 0.5,
+    hielo: 0,
+    bestias: 0,
+    fuego: 0.7,
+    tormenta: 0.35,
+    colas: 0,
+    aros: 1.5,
+  }[id];
   const own = {
     wear(a: Actor) {
       const { head: h, torso } = a.rig.bones;
@@ -187,6 +258,7 @@ export function buildRegalia(id: MonarchId): Regalia {
     update(dt: number) {
       t += dt;
       skin.u.uTime.value = t;
+      for (const o of tails) o.material.uniforms['t'].value = t;
       // It grows out of the back when it comes.
       const k = 1 - (1 - Math.min(1, t * 2.4)) ** 3;
       head.root.scale.setScalar(0.4 + k * 0.6);
@@ -199,6 +271,10 @@ export function buildRegalia(id: MonarchId): Regalia {
     },
     dispose() {
       own.loosen();
+      for (const o of tails) {
+        o.geometry.dispose();
+        o.material.dispose();
+      }
       head.dispose();
       back.dispose();
     },

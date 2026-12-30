@@ -1,14 +1,14 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FACES, HAIRS, SUITS } from '../art/vroid';
-import { className } from '../core/data';
 import { FIRST_LOOK, piecesFor } from '../core/figure';
 import { GameService } from '../core/game.service';
-import { ClassId, Hero, Kit, Look } from '../core/models';
-import { AURAS, EYES, HAIR_COLORS, SKINS, starterGear } from '../core/rules';
-import { EVASIONS, ROLES, STYLES } from '../core/styles';
+import { Costume, Hero, Kit, Look, Save } from '../core/models';
+import { AURAS, EYES, HAIR_COLORS, SKINS } from '../core/rules';
+import { attire, COSTUME } from '../core/life';
+import { QuirkId } from '../core/quirks';
 import { HunterView } from '../ui/hunter-view';
-import { Icon } from '../ui/icon';
+import { QuirkPicker } from '../ui/quirk-picker';
 import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
 
 /** What is only a colour. */
@@ -17,11 +17,25 @@ interface Row {
   key?: RowKey;
   /** Which piece it changes. */
   part?: keyof Kit;
+  /** Which colour of the other suit. */
+  dye?: keyof Costume;
   label: string;
   names?: readonly string[];
   colors?: readonly string[];
 }
-type Tab = 'cara' | 'gesto' | 'pelo';
+type Tab = 'cara' | 'gesto' | 'pelo' | 'heroe';
+const DYES = [
+  '#27488f',
+  '#14141c',
+  '#f4f4f8',
+  '#a3202e',
+  '#2c6e55',
+  '#5e3a8c',
+  '#d8a63a',
+  '#1f7f94',
+  '#ff6a2e',
+  '#ff7ad1',
+];
 const CLOTHS = [
   '#f4f4f8',
   '#2a2c36',
@@ -55,14 +69,23 @@ const rowsOf = (body: Look['body']): Record<Tab, Row[]> => {
       { key: 'cloth', label: 'Tono', colors: CLOTHS },
       { key: 'aura', label: 'Aura', colors: AURAS },
     ],
+    heroe: [
+      { dye: 'suit', label: 'Traje', colors: DYES },
+      { dye: 'cape', label: 'Capa', colors: DYES },
+      { dye: 'mask', label: 'Antifaz', colors: DYES },
+    ],
   };
 };
-const kitFor = (body: Look['body']): Kit => ({ face: 0, suit: 0, hair: body === 'a' ? 0 : 1 });
+const kitFor = (body: Look['body']): Kit => ({
+  face: 0,
+  suit: body === 'a' ? 2 : 5,
+  hair: body === 'a' ? 0 : 1,
+});
 import { wide } from '../ui/wide';
 
 @Component({
   selector: 'app-create',
-  imports: [HunterView, Icon, Splash],
+  imports: [HunterView, QuirkPicker, Splash],
   template: `
     <div class="screen">
       @if (flat()) {
@@ -76,11 +99,9 @@ import { wide } from '../ui/wide';
         <app-hunter-view
           [hero]="hero()"
           [equip]="gear()"
-          [distance]="
-            step() === 1 ? (tab() !== 'pelo' ? 2.9 : 3.3) : wide() ? 5.6 : step() ? 7.6 : 10.8
-          "
+          [distance]="near() ? (tab() !== 'pelo' ? 2.9 : 3.3) : wide() ? 5.6 : step() ? 7.6 : 15"
           [aim]="
-            step() === 1
+            near()
               ? wide()
                 ? look().body === 'a'
                   ? 1.61
@@ -92,7 +113,7 @@ import { wide } from '../ui/wide';
                 ? 0.86
                 : step()
                   ? 0.35
-                  : -0.42
+                  : -1.02
           "
         />
       }
@@ -108,59 +129,24 @@ import { wide } from '../ui/wide';
       <header>
         @if (step() === 0) {
           <h1>Has despertado</h1>
-          <p>Elige tu primera arma. Las otras cinco despiertan al subir de nivel.</p>
+          <p>En Albor nace un poder de cada mil. Este es el tuyo.</p>
         } @else if (step() === 1) {
           <h1>Tu aspecto</h1>
-          <p>Aquí vas sin armadura; en el juego la llevas puesta.</p>
+          <p>
+            {{
+              tab() === 'heroe' ? 'Con esto nadie sabrá quién eres.' : 'Así te conocen los vecinos.'
+            }}
+          </p>
         } @else {
           <h1>Tu nombre</h1>
-          <p>Así te conocerán los demás cazadores.</p>
+          <p>El de todos los días. El otro ya te lo pondrán en la calle.</p>
         }
       </header>
 
       <section class="win stack">
         @switch (step()) {
           @case (0) {
-            <div class="sex">
-              @for (b of bodies; track b) {
-                <button
-                  class="cut"
-                  [class.on]="look().body === b"
-                  (click)="body(b)"
-                  [attr.aria-pressed]="look().body === b"
-                >
-                  {{ b === 'a' ? 'Chico' : 'Chica' }}
-                </button>
-              }
-            </div>
-            <div class="classes">
-              @for (c of roles; track c) {
-                <button
-                  class="arm"
-                  [class.on]="cls() === c"
-                  [style.--c]="styles[c].color"
-                  (click)="attempt(c)"
-                  [attr.aria-pressed]="cls() === c"
-                >
-                  <app-icon [name]="styles[c].icon" [size]="26" />
-                  <span>{{ styles[c].arm }}</span>
-                </button>
-              }
-            </div>
-            <div class="info">
-              <p>
-                <b [style.color]="styles[cls()].color"
-                  >{{ styles[cls()].arm }} · {{ label(cls(), look().body) }}.</b
-                >
-                {{ styles[cls()].text }}
-              </p>
-              <p class="small">
-                <b>{{ evasion().label }}.</b> {{ evasion().text }}
-              </p>
-              <p class="dim small">
-                Las otras cinco duermen. Cada cinco niveles despiertas la que tú elijas.
-              </p>
-            </div>
+            <app-quirk-picker [value]="quirk()" (picked)="attempt($event)" />
           }
           @case (1) {
             <div class="sex">
@@ -217,7 +203,7 @@ import { wide } from '../ui/wide';
                         >
                           <input
                             type="color"
-                            [value]="look()[row.key!] ?? '#ffffff'"
+                            [value]="tone(row) ?? '#ffffff'"
                             (change)="put(row, $any($event.target).value)"
                             [attr.aria-label]="row.label + ', otro color'"
                           />
@@ -226,7 +212,7 @@ import { wide } from '../ui/wide';
                       @for (c of row.colors; track c; let i = $index) {
                         <button
                           class="dot"
-                          [class.on]="look()[row.key!] === c"
+                          [class.on]="tone(row) === c"
                           [style.background]="c"
                           (click)="put(row, c)"
                           [attr.aria-label]="row.label + ' ' + (i + 1)"
@@ -244,8 +230,8 @@ import { wide } from '../ui/wide';
               (input)="name.set($any($event.target).value)"
               (keyup.enter)="next()"
               maxlength="14"
-              placeholder="Nombre de cazador"
-              aria-label="Nombre de cazador"
+              placeholder="Tu nombre"
+              aria-label="Tu nombre"
               autocomplete="off"
             />
           }
@@ -309,11 +295,6 @@ import { wide } from '../ui/wide';
       min-height: 44px;
       margin-bottom: -8px;
     }
-    .classes {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
     .sex {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -324,27 +305,6 @@ import { wide } from '../ui/wide';
       gap: 8px;
       align-content: start;
       min-height: 150px;
-    }
-    .arm {
-      display: grid;
-      justify-items: center;
-      align-content: center;
-      gap: 5px;
-      min-height: 62px;
-      font: 600 0.875rem/1.05 var(--head);
-      color: color-mix(in srgb, var(--c) 45%, #fff);
-      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 26%, #10132c), #0d1026);
-      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-    }
-    .arm.on {
-      color: #0b0d1c;
-      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 60%, #fff), var(--c));
-    }
-    .info {
-      display: grid;
-      align-content: start;
-      gap: 7px;
-      min-height: 158px;
     }
     @media (max-width: 380px) {
       .row .btn,
@@ -365,9 +325,6 @@ import { wide } from '../ui/wide';
       }
       section.stack {
         gap: 8px;
-      }
-      .info {
-        min-height: 0;
       }
     }
     .pick {
@@ -453,7 +410,7 @@ import { wide } from '../ui/wide';
         margin-block: auto;
       }
       section > .rows,
-      section > .info {
+      section > app-quirk-picker {
         flex: 1 1 0;
         height: auto;
         min-height: 0;
@@ -463,15 +420,6 @@ import { wide } from '../ui/wide';
       .rows {
         margin-right: -16px;
         padding-right: 16px;
-      }
-      .classes {
-        grid-template-columns: repeat(6, 1fr);
-      }
-      .arm {
-        min-height: 48px;
-      }
-      .arm span {
-        display: none;
       }
       .load {
         min-height: 36px;
@@ -486,41 +434,44 @@ export class Create {
   protected readonly toggle = toggleFlat;
   private readonly game = inject(GameService);
   protected readonly router = inject(Router);
-  protected readonly roles = ROLES;
-  protected readonly styles = STYLES;
   protected readonly bodies = ['a', 'b'] as const;
-  protected readonly label = className;
   /** Editing the current character instead of making a new one. */
   protected readonly edit = !!inject(ActivatedRoute).snapshot.data['edit'];
   protected readonly tabs = [
     { id: 'cara', label: 'Cara' },
     { id: 'gesto', label: 'Ropa' },
     { id: 'pelo', label: 'Pelo' },
+    { id: 'heroe', label: 'Héroe' },
   ] as const;
   protected readonly tab = signal<Tab>('cara');
   protected readonly rows = computed(() => rowsOf(this.look().body)[this.tab()]);
 
   protected readonly step = signal(this.edit ? 1 : 0);
-  protected readonly cls = signal<ClassId>(this.game.save()?.hero.cls ?? 'asesino');
+  protected readonly quirk = signal<QuirkId>('titan');
+  /** The face fills the picture, unless it is the clothes that are being chosen. */
+  protected readonly near = computed(() => this.step() === 1 && this.tab() !== 'heroe');
   protected readonly name = signal('');
   protected readonly look = signal<Look>(this.game.save()?.hero.look ?? FIRST_LOOK);
-  protected readonly evasion = computed(() => EVASIONS[STYLES[this.cls()].dodge]);
   private readonly view = viewChild(HunterView);
-  /** Takes it in the hand and shows how it strikes. */
-  protected attempt(c: ClassId) {
-    this.cls.set(c);
+  /** Lets it out and shows how it strikes. */
+  protected attempt(q: QuirkId) {
+    this.quirk.set(q);
     setTimeout(() => this.view()?.show(), 60);
   }
-  /** Nothing over the clothes that are being chosen. */
-  protected readonly gear = computed(() => ({
-    arma: this.edit ? undefined : starterGear(this.cls()).arma,
-  }));
-  // The name is left out so typing does not rebuild the model.
-  protected readonly hero = computed<Hero>(() => ({
-    name: '',
-    cls: this.cls(),
-    look: this.look(),
-  }));
+  /** Everybody has two suits, and each step looks at one of them. */
+  private readonly worn = computed(() => {
+    const masked = this.step() === 0 || (this.step() === 1 && this.tab() === 'heroe');
+    // The name is left out so typing does not rebuild the model.
+    const hero: Hero = {
+      name: '',
+      cls: this.game.save()?.hero.cls ?? 'guerrero',
+      look: this.look(),
+    };
+    const save = { hero, equip: {}, quirk: 'titan' } as Partial<Save> as Save;
+    return attire(save, masked ? 'heroe' : 'civil');
+  });
+  protected readonly gear = computed(() => this.worn().equip);
+  protected readonly hero = computed(() => this.worn().hero);
 
   protected body(b: 'a' | 'b') {
     if (this.look().body === b) return;
@@ -532,25 +483,31 @@ export class Create {
   protected value({ key, part }: Row) {
     return part ? piecesFor(this.look())[part] : this.look()[key!];
   }
+  protected tone({ key, dye }: Row): string | undefined {
+    return dye ? (this.look().hero ?? COSTUME)[dye] : (this.look()[key!] as string | undefined);
+  }
   /** The chosen colour when it is not one of the swatches. */
   protected custom(row: Row): string {
-    const v = this.look()[row.key!];
+    const v = this.tone(row);
     return typeof v === 'string' && !row.colors!.includes(v) ? v : '';
   }
-  protected put({ key, part }: Row, value: string | number | undefined) {
+  protected put({ key, part, dye }: Row, value: string | number | undefined) {
+    if (dye) return this.set({ hero: { ...(this.look().hero ?? COSTUME), [dye]: value } });
     this.set(part ? { kit: { ...piecesFor(this.look()), [part]: +value! } } : { [key!]: value });
   }
   protected random() {
     const next: Partial<Record<RowKey, string | undefined>> = {};
     const kit = { ...piecesFor(this.look()) };
+    const dress = { ...(this.look().hero ?? COSTUME) };
     for (const r of this.rows()) {
-      if (r.part) kit[r.part] = Math.floor(Math.random() * r.names!.length);
+      if (r.dye) dress[r.dye] = r.colors![Math.floor(Math.random() * r.colors!.length)];
+      else if (r.part) kit[r.part] = Math.floor(Math.random() * r.names!.length);
       else next[r.key!] = r.colors![Math.floor(Math.random() * r.colors!.length)];
     }
     if ('cloth' in next && Math.random() < 0.4) next.cloth = undefined;
     // Two colours at once would be too common otherwise.
     if ('hairTip' in next && Math.random() < 0.6) next.hairTip = undefined;
-    this.set({ ...next, kit });
+    this.set({ ...next, kit, hero: dress });
   }
   protected async restore(input: HTMLInputElement) {
     if (await this.game.restoreFile(input)) this.router.navigateByUrl('/');
@@ -563,7 +520,7 @@ export class Create {
     if (this.step() < 2) return this.step.update((s) => s + 1);
     const name = this.name().trim();
     if (!name) return undefined;
-    this.game.create({ ...this.hero(), name });
+    this.game.create({ name, cls: 'guerrero', look: this.look() }, this.quirk());
     // Something light under the first scenes; after them comes the world.
     return this.router.navigateByUrl('/jugar');
   }

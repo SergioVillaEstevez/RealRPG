@@ -39,13 +39,13 @@ import { armourFor, isFull, Mould, originOf, SEATS } from './plate';
 /** Letters of the pieces that each sex can wear. They are made by tools/vroid.py. */
 export const SUITS: Record<Look['body'], { id: string; name: string }[]> = {
   a: [
-    { id: 'c', name: 'Táctico' },
-    { id: 'm', name: 'Uniforme' },
-    { id: 'o', name: 'Sudadera' },
+    { id: 'c', name: 'Casaca' },
+    { id: 'm', name: 'Jubón' },
+    { id: 'o', name: 'Sayo' },
   ],
   b: [
-    { id: 'a', name: 'Chaqueta clara' },
-    { id: 'b', name: 'Cazadora' },
+    { id: 'a', name: 'Casaca clara' },
+    { id: 'b', name: 'Jubón' },
     { id: 'n', name: 'Abrigo gótico' },
     { id: 'f', name: 'Hechicera' },
     { id: 'd', name: 'Uniforme' },
@@ -315,6 +315,9 @@ uniform vec4 uCloth;
 // Second skin: up to where on the neck, from where the hands, and whether they have gloves.
 uniform vec3 uWrap;
 uniform float uFace, uLocks, uOver;
+// A mask: its colour, and where the eyes are and how much they take.
+uniform vec3 uVeil;
+uniform vec4 uEyes;
 varying vec3 vN, vW;
 centroid varying vec2 vM;
 varying float vWhat, vHid;
@@ -364,6 +367,17 @@ void main() {
   if (uWrap.x > 0. && vP.y < uWrap.x && m.g > .5 && (uWrap.z > .5 || abs(vP.x) < uWrap.y)) {
     base = uCloth.rgb * (.3 + 1.1 * dot(tex.rgb, vec3(.33)));
     m = vec3(0.);
+  }
+  if (uEyes.z > 0. && vWhat < 1.5) {
+    vec2 q = vec2(abs(vP.x) - uEyes.x, vP.y - uEyes.y) / uEyes.zw;
+    float wide = q.x > 0. ? 1.75 : 1.5, up = q.y - .3 * max(0., q.x) * q.x;
+    float lens = 1. - pow(abs(q.x) / wide, 2.4) - pow(abs(up) / (1.75 - .25 * q.x), 2.);
+    float bridge = min(1. - abs(vP.x) / uEyes.x, .62 - abs(q.y + .1));
+    float veil = max(lens, bridge);
+    if (veil > 0. && m.g > .5) {
+      base = uVeil * (veil < .13 ? .35 : .8 + .35 * smoothstep(-1., 1.2, q.y));
+      m = vec3(0.);
+    }
   }
   bool hair = m.r > .5, skin = m.g > .5, eye = uFace > .5 && vWhat > 1.5;
   if (uOutline > 0.) {
@@ -465,6 +479,29 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** Middle of the left eye and half its size, from what moves when it shuts. */
+const seen = new WeakMap<BufferGeometry, Vector4>();
+function eyesOf(g: BufferGeometry): Vector4 {
+  const old = seen.get(g);
+  if (old) return old;
+  const [at, shut] = [g.getAttribute('position'), g.getAttribute('blink')];
+  const lo = new Vector2(9, 9);
+  const hi = new Vector2(-9, -9);
+  for (let i = 0; i < at.count; i++) {
+    if (at.getX(i) <= 0 || Math.abs(shut.getY(i)) < 0.004) continue;
+    lo.set(Math.min(lo.x, at.getX(i)), Math.min(lo.y, at.getY(i)));
+    hi.set(Math.max(hi.x, at.getX(i)), Math.max(hi.y, at.getY(i)));
+  }
+  const out = new Vector4(
+    (lo.x + hi.x) / 2,
+    (lo.y + hi.y) / 2,
+    (hi.x - lo.x) / 2,
+    (hi.y - lo.y) / 2,
+  );
+  seen.set(g, out);
+  return out;
+}
+
 /* ---------- the figure ---------- */
 /** One lock, ribbon or fold: where its tip is and where it was. */
 interface Strand {
@@ -554,7 +591,7 @@ export class Puppet {
     private readonly equip: Partial<Record<Slot, Item>> = {},
   ) {
     const names = piecesOf(look.body, piecesFor(look));
-    if (isFull(equip.pecho)) names.body = UNDER[look.body];
+    if (isFull(equip.pecho) || look.masked) names.body = UNDER[look.body];
     const [body, face, hair] = [names.body, names.face, names.hair].map((n) =>
       here.get(n + tail(look))!,
     );
@@ -647,16 +684,19 @@ export class Puppet {
     const { u } = rig.skin;
     const face = !!p.geometry.attributes['blink'];
     const flesh = p.info.flesh ?? [1, 1, 1];
-    const full = isFull(equip.pecho);
-    const tone = full
-      ? mix(paletteOf(equip.pecho!).dark, paletteOf(equip.pecho!).cloth, 0.4)
-      : look.cloth;
+    const suit = look.masked && look.hero;
+    const full = isFull(equip.pecho) || !!suit;
+    const tone = suit
+      ? suit.suit
+      : full
+        ? mix(paletteOf(equip.pecho!).dark, paletteOf(equip.pecho!).cloth, 0.4)
+        : look.cloth;
     const dye = new Color(tone ?? '#fff');
     const cloth = new Vector4(dye.r, dye.g, dye.b, full ? 2 : tone ? 1 : 0);
     const wrap = new Vector3(
       full && p.info.flesh && !face ? this.rest['neck'].y + (equip.casco ? 1 : 0.035) : 0,
       this.rest['leftHand'].x - 0.01,
-      equip.guantes ? 1 : 0,
+      equip.guantes || suit ? 1 : 0,
     );
     const uniforms = {
       ...u,
@@ -671,6 +711,8 @@ export class Puppet {
       uCloth: { value: cloth },
       uFace: { value: face ? 1 : 0 },
       uBrim: { value: brim },
+      uVeil: { value: new Color(suit ? suit.mask : '#000') },
+      uEyes: { value: suit && face ? eyesOf(p.geometry) : new Vector4() },
       uWrap: { value: wrap },
       uLocks: { value: p.info.flesh ? 0 : 1 },
       uFlex: this.flex,

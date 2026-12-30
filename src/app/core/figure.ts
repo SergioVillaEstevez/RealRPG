@@ -23,5 +23,5 @@ export const FIRST_LOOK: Look = {
   skin: SKINS[0],
   aura: AURAS[0],
   eyes: EYES[0],
-  kit: { face: 0, suit: 0, hair: 0 },
+  kit: { face: 0, suit: 2, hair: 0 },
 };

@@ -1236,7 +1236,95 @@ const FLORA: Record<Prop['kind'], Grow>[] = [
           ]
         : shards(5, 0.7, '#9ab4f4', '#e2f2ff'),
   },
+  // Wheat fields: poplars to break the wind, and sheaves left to dry.
+  {
+    arbol: (v, f) =>
+      v === 1
+        ? oak('#7d5139', '#5f8f3c', '#d8cc58', 0.9)(v, f)
+        : poplar('#5a8a3c', '#b8c858')(v, f),
+    alto: poplar('#4f7f38', '#a8c04c'),
+    roca: (v) => boulder('#b0a690', '#a8a04c', 2 + v * 3),
+    mata: (v) =>
+      v === 1
+        ? sheaf()
+        : tuft(v ? '#f0cc5a' : '#d9ac42', 13, 0.95, v === 2 ? '#ff5a4a' : undefined),
+  },
+  // Cherry trees in bloom.
+  {
+    arbol: (v, f) =>
+      cherry(
+        '#5a3a3e',
+        ['#f79ac2', '#f06fae', '#ffc4da'][v],
+        ['#ffe6f0', '#ffd3e6', '#ffffff'][v],
+      )(v, f),
+    alto: (v, f) => (v === 1 ? bamboo(f) : cherry('#4f3438', '#e8609c', '#ffc9df')(v, f)),
+    roca: (v) => boulder('#8f9698', '#7fae5c', 3 + v * 2),
+    mata: (v, f) =>
+      v === 1
+        ? bush('#4c8a4c', '#ffb4d2', ['#ffffff', '#ff8fc0'], v, f)
+        : tuft('#9cc45c', 7, 0.5, '#ffb4d2'),
+  },
+  // At the foot of the needles.
+  {
+    arbol: (v, f) => (v === 1 ? acacia(v, f) : oak('#6b4a38', '#5f8a3c', '#c8cc5c', 0.85)(v, f)),
+    alto: (v, f) => (v === 1 ? fir(5, '#3f6a3c', '#8aa84c')(v, f) : acacia(v, f)),
+    roca: (v) => boulder('#b98a68', '#93a04c', 4 + v * 3),
+    mata: (v, f) =>
+      v === 1 ? bush('#6a8a3c', '#d8c858', ['#ff9a4c'], v, f) : tuft('#c0b050', 8, 0.6),
+  },
 ];
+/** A poplar: a flame of leaves on a thin trunk. */
+function poplar(deep: string, light: string): Grow {
+  return (v, f) => [
+    ...trunk(
+      [
+        [0, 0, 0],
+        [0.05, 1.4, 0],
+        [0, 3, 0],
+      ],
+      0.16,
+      0.09,
+      '#8a7a62',
+      3,
+    ),
+    ...crown(
+      [1.7, 2.7, 3.8, 4.9, 5.9].map((y, i): Mass => {
+        const r = [0.62, 0.82, 0.8, 0.62, 0.36][i];
+        return [Math.sin(i * 2.4 + v) * 0.12, y, Math.cos(i * 2.4 + v) * 0.12, r, r * 1.05];
+      }),
+      deep,
+      light,
+      f,
+      v + 3,
+    ),
+  ];
+}
+/** Sheaves of wheat leaning on each other. */
+function sheaf(): Part[] {
+  return [0, 1, 2, 3, 4].flatMap((i): Part[] => {
+    const a = i * 1.257;
+    const [x, z] = [Math.sin(a) * 0.3, Math.cos(a) * 0.3];
+    return [
+      limb([x, 0, z], [x * 0.25, 0.95, z * 0.25], 0.13, 0.07, '#d9ac4a', 6),
+      limb([x * 0.25, 0.9, z * 0.25], [x * 1.1, 1.3, z * 1.1], 0.08, 0.17, '#f0cf72', 6),
+    ];
+  });
+}
+/** Canes, straight and close together. */
+function bamboo(f: boolean): Part[] {
+  return [0, 1, 2, 3, 4, 5].flatMap((i): Part[] => {
+    const a = i * 2.4;
+    const [x, z, h] = [
+      Math.sin(a) * 0.16 * (i + 1) ** 0.6,
+      Math.cos(a) * 0.16 * (i + 1) ** 0.6,
+      4 + (i % 3),
+    ];
+    return [
+      limb([x, 0, z], [x * 1.6, h, z * 1.6], 0.07, 0.04, i % 2 ? '#7fa04c' : '#93b45a', 6),
+      ...fronds([x * 1.5, h - 0.6, z * 1.5], f ? 6 : 4, 0.9, 0.12, 0.5, ['#6fa03c', '#9cc458']),
+    ];
+  });
+}
 function scaled(s: Part['s'], k: number): Part['s'] {
   return typeof s === 'number' ? s * k : ((s ?? [1, 1, 1]).map((v) => v * k) as V3);
 }

@@ -1,5 +1,6 @@
 import { POWER } from '../audio/match';
 import { sound } from '../audio/sound';
+import { Arts, artsOf } from './arts';
 import { boonOf, LOST, MARK, REST, sevenOf } from './legends';
 import { computed, effect, Injectable, signal } from '@angular/core';
 import { CLASSES, itemName, START } from './data';
@@ -28,6 +29,7 @@ import { mapOf, newCave } from './cave';
 import {
   arsenal,
   derive,
+  disarmed,
   infuseCost,
   respecCost,
   dismantleValue,
@@ -60,6 +62,41 @@ import { sawOf, sceneNow } from './scenes';
 import { ROLES, rolesDue, rolesOf } from './styles';
 import { CODES } from './codes';
 import {
+  ALERTS,
+  AlertKind,
+  attire,
+  bless,
+  BeastId,
+  BEASTS,
+  Chore,
+  CropId,
+  cropOf,
+  dayOf,
+  farmLevel,
+  FOUND_OUT,
+  Goods,
+  gradeOf,
+  GRADES,
+  growth,
+  JobId,
+  jobOf,
+  Life,
+  newLife,
+  plotsOf,
+  REWARD,
+  Tell,
+  TELLS,
+  tend,
+  Tending,
+  titleOf,
+  today,
+  untilDawn,
+  wageOf,
+  wants,
+} from './life';
+import { canStudy, QuirkId, quirkOf } from './quirks';
+import { clock, skyNow } from './sky';
+import {
   ALL,
   Board,
   chapterNow,
@@ -77,6 +114,7 @@ import {
 } from './quests';
 
 const KEY = 'realrpg.save';
+const priceOf = (k: Goods) => (k in BEASTS ? BEASTS[k as BeastId] : cropOf(k as CropId)).price;
 export const BAG_SIZE = 40;
 export const STORE_SIZE = 60;
 export const HOME_COST = 2500;
@@ -150,7 +188,25 @@ export class GameService {
 
   private toastTimer?: ReturnType<typeof setTimeout>;
 
+  /** The other life, for those who have one. */
+  readonly life = computed(() => this.save()?.life);
+  readonly quirk = computed(() => (this.save() ? quirkOf(this.save()!) : undefined));
+  private readonly body = computed(() => this.save()?.hero);
+  private readonly worn = computed(() => this.save()?.equip);
+  private readonly mask = computed(() => this.life()?.as);
+  /** The one that others see: with the cape on, or in plain clothes. */
+  readonly figure = computed(() => this.dressed(this.mask()));
+  /** The same one ready to go out at night: what is on show in the menus. */
+  readonly costume = computed(() => this.dressed('heroe'));
+  private dressed(as?: Life['as']) {
+    const [hero, equip, quirk] = [this.body(), this.worn(), this.quirk()];
+    if (!hero || !equip) return undefined;
+    return quirk && as ? attire({ hero, equip, quirk: quirk.id } as Save, as) : { hero, equip };
+  }
+
   constructor() {
+    clock.ahead = this.life()?.ahead ?? 0;
+    effect(() => (clock.ahead = this.life()?.ahead ?? 0));
     effect(() => {
       const s = this.save();
       try {
@@ -161,7 +217,8 @@ export class GameService {
     });
   }
 
-  create(hero: Hero) {
+  /** Whoever is born with a gift has no weapon, but has a trade to look for. */
+  create(hero: Hero, quirk?: QuirkId) {
     const save: Save = {
       v: 1,
       hero,
@@ -182,7 +239,10 @@ export class GameService {
       used: {},
       fedUntil: 0,
       totals: { walk: 0, wins: 0, raids: 0, chests: 0 },
+      ...(quirk && { quirk, mastery: {}, life: newLife(Date.now()) }),
     };
+    clock.ahead = 0;
+    if (quirk) delete save.equip.arma;
     this.save.set(modernize(save));
     this.newborn = true;
     this.cue();
@@ -403,6 +463,11 @@ export class GameService {
     });
   }
   /** The spirit in use when turning into a monster. */
+  /** Whether the gift is what comes out with the button of the shapes, and not a spirit. */
+  readonly loose = computed(() => {
+    const s = this.save();
+    return !!s?.quirk && (!s.form || s.form === 'don' || !this.form());
+  });
   readonly form = computed(() => {
     const s = this.save();
     return s && formOf(s);
@@ -414,10 +479,14 @@ export class GameService {
       const fresh = !old.some((o) => o.key === spirit.key);
       return {
         spirits: captured(old, spirit),
-        ...(!old.length && { form: spirit.key }),
+        ...(!old.length && !this.save()?.quirk && { form: spirit.key }),
         counts: this.tally(s, { spirits: fresh ? 1 : 0 }),
       };
     });
+  }
+  /** The button of the shapes lets the gift loose, and not a spirit. */
+  unleash() {
+    this.patch(() => ({ form: 'don' }));
   }
   become(key: string) {
     this.patch((s) =>
@@ -446,6 +515,8 @@ export class GameService {
   /** Adds loot and returns whatever was turned into essence because the bag was full. */
   /** `own` is the rank of the dungeon it comes from: a piece of the highest from any other is news. */
   collect(loot: Loot, own: Rank = 5): number {
+    // Weapons are of no use to a gift.
+    if (this.quirk() && !this.save()!.equip.arma) loot.items = loot.items.map(disarmed);
     let overflow = 0;
     const before = this.save()?.level ?? 1;
     const crown = this.save()?.monarch?.level ?? 0;
@@ -582,6 +653,241 @@ export class GameService {
     }));
   }
 
+  /* ---------- the gift ---------- */
+  /** The gift wakes up in somebody who used to fight with weapons, or is changed for another. */
+  awaken(quirk: QuirkId) {
+    this.patch((s) => ({
+      quirk,
+      mastery: {},
+      moves: undefined,
+      arts: undefined,
+      life: s.life ?? newLife(skyNow()),
+    }));
+    this.unarm();
+  }
+  /** Puts the weapon away for good, whatever there is in the bag. */
+  unarm() {
+    this.patch((s) => {
+      const { arma, ...equip } = s.equip;
+      return arma ? { equip, bag: [arma, ...s.bag] } : {};
+    });
+  }
+  /** Back to steel for a while: the best of what one has, or something to begin with. */
+  rearm() {
+    const s = this.save()!;
+    const best = Object.values(this.arms()).sort((a, b) => itemPower(b) - itemPower(a))[0];
+    this.patch(() => wielding(s, best ?? starterGear(s.hero.cls).arma!));
+    if (best) this.patch((v) => ({ bag: v.bag.filter((i) => i.id !== best.id) }));
+  }
+  study(id: string): boolean {
+    const s = this.save()!;
+    const q = this.quirk();
+    if (!q || !canStudy(q, s.level, s.mastery, id)) return false;
+    this.patch((v) => ({ mastery: { ...v.mastery, [id]: (v.mastery?.[id] ?? 0) + 1 } }));
+    sound.fx('nivel');
+    return true;
+  }
+  /** Changes the natures of the breath, or the art that the signs bring out. */
+  attune(to: Partial<Arts>) {
+    this.patch((s) => {
+      const next = { ...artsOf(s)!, ...to };
+      // Never the same one twice: they change places.
+      if (next.a === next.b) next.b = to.a ? artsOf(s)!.a : undefined;
+      return { arts: next };
+    });
+  }
+  /** Leaves a technique in one of the two buttons; the other one never has the same. */
+  arrange(slot: 0 | 1, move: number, now: [number, number]) {
+    const next = [...now] as [number, number];
+    if (now[1 - slot] === move) next[1 - slot] = now[slot];
+    next[slot] = move;
+    this.patch(() => ({ moves: next }));
+  }
+
+  /* ---------- the other life ---------- */
+  private living(fn: (l: Life, s: Save) => Partial<Life>, more?: (s: Save) => Partial<Save>) {
+    this.patch((s) => (s.life ? { ...more?.(s), life: { ...s.life, ...fn(s.life, s) } } : {}));
+  }
+  /** Changes clothes. Whoever sees it draws conclusions. */
+  dressAs(as: Life['as'], seen = false) {
+    if (!this.life() || this.life()!.as === as) return;
+    this.living(() => ({ as }));
+    if (seen) this.tell('cambio');
+  }
+  /** Something that gives one away, or that makes them forget. */
+  tell(what: Tell) {
+    const l = this.life();
+    if (!l) return;
+    const doubt = Math.max(0, Math.min(100, l.doubt + TELLS[what]));
+    if (doubt < 100) return this.living(() => ({ doubt }));
+    const job = l.job;
+    this.living(() => ({
+      doubt: FOUND_OUT.doubt,
+      ...(job && { days: { ...l.days, [job]: Math.max(0, (l.days[job] ?? 0) - FOUND_OUT.days) } }),
+    }));
+    this.news.update((n) => [
+      ...n,
+      { over: 'Te han pillado', title: 'Cuesta una explicación larga y algo de confianza en el trabajo', icon: 'eye', color: '#ff4f6d' }, // prettier-ignore
+    ]);
+  }
+  takeJob(job: JobId) {
+    this.living((l) => ({ job, shift: { ...today(l, skyNow()), n: 0 } }));
+    this.notify(`Ahora trabajas de ${jobOf(job)!.name.toLowerCase()}`, jobOf(job)!.color);
+  }
+  /** Work done. When the day's share is over, it is paid. */
+  work(chore: Chore, n = 1, who?: string) {
+    const [l, s] = [this.life(), this.save()!];
+    const job = jobOf(l?.job);
+    if (!l || !job?.counts.includes(chore)) return;
+    const old = today(l, skyNow());
+    if (old.paid) return;
+    const shift = { ...old, n: Math.min(job.need, old.n + n) };
+    if (who) shift.who = [...(old.who ?? []), who];
+    if (shift.n < job.need) return this.living(() => ({ shift }));
+    const days = l.days[job.id] ?? 0;
+    const gold = wageOf(job, days, s.level);
+    this.living(() => ({
+      shift: { ...shift, paid: true },
+      days: { ...l.days, [job.id]: days + 1 },
+      doubt: Math.max(0, l.doubt + TELLS.trabajo),
+    }));
+    this.pay({ xp: Math.round(xpNeeded(s.level) * 0.12), gold });
+    const up = gradeOf(days + 1) > gradeOf(days);
+    this.news.update((x) => [
+      ...x,
+      {
+        over: up ? 'Asciendes en el oficio' : 'Jornada terminada',
+        title: up ? `${job.name}: ${GRADES[gradeOf(days + 1)]}` : `Has cobrado ${gold} de oro`,
+        ...{ icon: job.icon, color: job.color },
+      },
+    ]);
+    sound.fx('monedas');
+  }
+  /** The sun is up again: whoever did not turn up yesterday is missed. */
+  dawn() {
+    const l = this.life();
+    if (!l) return;
+    const day = dayOf(skyNow());
+    if (l.shift.day === day) return;
+    const missed = !!l.job && !l.shift.paid && l.shift.day === day - 1;
+    this.living(() => ({ shift: { day, n: 0, paid: false } }));
+    if (!missed) return;
+    this.tell('faltar');
+    this.notify('Ayer no terminaste tu jornada. Se nota tu ausencia', '#ffb070');
+  }
+  /** Until the sun comes up. */
+  sleep() {
+    const now = skyNow();
+    this.living((l) => ({ ahead: l.ahead + untilDawn(now) + 2 }));
+    clock.ahead = this.life()!.ahead;
+    this.patch(() => ({ hp: 1 }));
+    this.tell('dormir');
+    this.dawn();
+  }
+
+  /* ---------- the farm ---------- */
+  tendPlot(i: number, how: Tending): { n: number; crop: CropId } | null {
+    const [l, s, now] = [this.life(), this.save()!, skyNow()];
+    const p = l?.plots[i];
+    if (!l || !p || i >= plotsOf(farmLevel(l.picked)) || wants(p, now) !== how) return null;
+    const crop = cropOf(how === 'cosechar' ? p.crop! : l.seed);
+    if (how === 'sembrar' && s.gold < crop.seed) return null;
+    const plots = l.plots.map((q, j) => (j === i ? tend(q, how, now, crop.id) : q));
+    const got = how === 'cosechar';
+    const before = farmLevel(l.picked);
+    this.living(
+      () => ({
+        plots,
+        ...(got && {
+          picked: l.picked + 1,
+          store: { ...l.store, [crop.id]: (l.store[crop.id] ?? 0) + crop.gives },
+        }),
+      }),
+      (v) => (how === 'sembrar' ? { gold: v.gold - crop.seed } : {}),
+    );
+    if (farmLevel(l.picked + (got ? 1 : 0)) > before)
+      this.news.update((n) => [
+        ...n,
+        { over: 'La granja crece', title: `Nivel ${before + 2}: más surcos y otra semilla`, icon: 'leaf', color: '#8fe06a' }, // prettier-ignore
+      ]);
+    this.work('granja');
+    return { n: got ? crop.gives : 1, crop: crop.id };
+  }
+  /** The gift goes over the whole field, once a day. How many plots it did something for. */
+  blessField(): number {
+    const [l, s, q, now] = [this.life(), this.save()!, this.quirk(), skyNow()];
+    if (!l || !q || l.blessed === dayOf(now)) return 0;
+    const open = plotsOf(farmLevel(l.picked));
+    const { seed } = cropOf(l.seed);
+    const seeds = Math.floor(s.gold / seed);
+    const got = bless(l.plots.slice(0, open), q.id, now, l.seed, seeds);
+    if (!got.done) return 0;
+    this.living(
+      () => ({ plots: [...got.plots, ...l.plots.slice(open)], blessed: dayOf(now) }),
+      (v) => ({ gold: v.gold - got.sown * seed }),
+    );
+    this.work('granja', Math.min(4, got.done));
+    return got.done;
+  }
+  pickSeed(seed: CropId) {
+    this.living(() => ({ seed }));
+  }
+  /** Feeds them and takes what they give, once a day. */
+  feed(): Partial<Record<BeastId, number>> | null {
+    const [l, day] = [this.life(), dayOf(skyNow())];
+    if (!l || l.fed === day || !Object.values(l.beasts).some(Boolean)) return null;
+    this.living(() => {
+      const store = { ...l.store };
+      for (const [k, n] of Object.entries(l.beasts) as [BeastId, number][])
+        store[k] = (store[k] ?? 0) + n;
+      return { fed: day, store };
+    });
+    this.work('granja', 2);
+    return l.beasts;
+  }
+  buyBeast(k: BeastId) {
+    const [l, s] = [this.life()!, this.save()!];
+    const b = BEASTS[k];
+    if (s.gold < b.cost || (l.beasts[k] ?? 0) >= b.most) return;
+    this.living(
+      () => ({ beasts: { ...l.beasts, [k]: (l.beasts[k] ?? 0) + 1 } }),
+      (v) => ({ gold: v.gold - b.cost }),
+    );
+    sound.fx('monedas');
+  }
+  /** Worth of everything in the barn. */
+  readonly harvestValue = computed(() =>
+    Object.entries(this.life()?.store ?? {}).reduce((a, [k, n]) => a + priceOf(k as Goods) * n, 0),
+  );
+  sellHarvest() {
+    const gold = this.harvestValue();
+    if (!gold) return;
+    this.living(() => ({ store: {} }));
+    this.pay({ gold });
+    sound.fx('monedas');
+  }
+
+  /* ---------- calls for help ---------- */
+  /** Somebody has been helped. In plain clothes nobody knows whom to thank, but they wonder. */
+  rescue(kind: AlertKind) {
+    const [l, s] = [this.life()!, this.save()!];
+    const { fame, gold } = REWARD[kind];
+    const known = l.as === 'heroe';
+    const next = l.fame + (known ? fame : 0);
+    this.living(() => ({ fame: next, saved: l.saved + 1 }));
+    this.pay({ xp: Math.round(xpNeeded(s.level) * 0.15), gold: gold + s.level * 6, essence: 2 });
+    this.news.update((n) => [
+      ...n,
+      {
+        over: known ? `Fama +${fame}` : 'Alguien sin nombre ha ayudado',
+        title:
+          titleOf(next) !== titleOf(l.fame) ? `Ahora eres: ${titleOf(next)}` : ALERTS[kind].title,
+        ...{ icon: ALERTS[kind].icon, color: '#ffd257' },
+      },
+    ]);
+    if (!known) this.tell('poder');
+  }
+
   /* ---------- virtual world ---------- */
   readonly realm = computed((): NonNullable<Save['realm']> => {
     const r = this.save()?.realm;
@@ -708,6 +1014,7 @@ export class GameService {
     this.patch((s) => ({ mats: added(s.mats, mats) }));
     for (const [mat, n] of Object.entries(mats) as [MatId, number][])
       this.did({ do: 'recoger', mat, n });
+    for (const [mat, n] of Object.entries(mats) as [MatId, number][]) this.work(mat, n);
   }
   /** Puts up a piece where `aim` said. */
   build({ no, ...p }: Site): boolean {

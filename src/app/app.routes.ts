@@ -21,6 +21,10 @@ const noHero: CanActivateFn = async () => {
   await import('./art/vroid').then((m) => m.bring(FIRST_LOOK));
   return true;
 };
+const gifted = () => {
+  const s = inject(GameService).save();
+  return !!s?.quirk && !s.equip.arma;
+};
 const hasFight: CanActivateFn = async () => {
   const enc = inject(GameService).encounter();
   if (!enc) return inject(Router).parseUrl('/jugar');
@@ -91,6 +95,18 @@ export const routes: Routes = [
     path: 'equipo',
     canActivate: [hasHero],
     loadComponent: () => import('./screens/gear').then((m) => m.Gear),
+  },
+  {
+    // Whoever has a gift and no weapon has no tree: there are the powers.
+    path: 'habilidades',
+    canMatch: [gifted],
+    canActivate: [hasHero],
+    loadComponent: () => import('./screens/powers').then((m) => m.Powers),
+  },
+  {
+    path: 'poderes',
+    canActivate: [hasHero],
+    loadComponent: () => import('./screens/powers').then((m) => m.Powers),
   },
   {
     path: 'habilidades',

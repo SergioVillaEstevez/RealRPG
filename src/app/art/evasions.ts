@@ -22,6 +22,36 @@ const BRACED: Brief = {
   hr: 2.2,
   at: [0, -0.2, 0.08],
 };
+/** The hands meet before the chest and change shape with each sign, faster than one can follow. */
+export function signing(n: number, each: number): Clip {
+  const turns: [number, number, number][] = [
+    [0, 0.1, -0.02],
+    [0.5, -0.35, 0.05],
+    [-0.45, 0.3, -0.05],
+    [0.25, 0.55, 0.06],
+    [-0.2, -0.5, 0.02],
+  ];
+  const keys: Key[] = Array.from({ length: n }, (_, i) => {
+    const [a, b, up] = turns[i % turns.length];
+    return [
+      each,
+      {
+        t: [0.1, a * 0.12],
+        h: [0.16, -a * 0.12],
+        ar: [-0.62 - up, 0, 0.3],
+        fr: [-1.72 + up, 0, 0.55],
+        hr: [a, b, 0],
+        al: [-0.62 - up, 0, -0.3],
+        fl: [-1.72 + up, 0, -0.55],
+        hl: [-a, b, 0],
+        at: [0, -0.1 - (i % 2) * 0.02, 0],
+      },
+      WIDE,
+      34,
+    ] as Key;
+  });
+  return flow(n * each, ...keys);
+}
 export const EVADES: Partial<Record<Anim, Clip>> = {
   /** Folds, shoots flat against the wind with the arms behind, and slides out of it on one hand. */
   shade: flow(
