@@ -3,7 +3,7 @@ import { ClassId, Hero, Item, Slot } from '../core/models';
 import { Hold, holdOf } from '../core/styles';
 import { bearingOf, MANNERS, ready } from './bearing';
 import { clipsOf } from './combos';
-import { takesOf } from './takes';
+import { GUARDS, takesOf } from './takes';
 import { EVADES } from './evasions';
 import { Actor, Clip, Clips, Pose, strideOf } from './actor';
 import { addWeapon, GEAR_SLOTS, paletteOf } from './gear';
@@ -1915,6 +1915,6 @@ function finish(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>, statur
   a.laden = !!equip.arma && (hero.cls === 'arquero' || hero.cls === 'tanque');
   a.carry = CARRY[hold];
   a.manner = MANNERS[hold];
-  a.fit(takesOf(hold), hold === 'punos');
+  a.fit(takesOf(hold), GUARDS[hold]);
   return a;
 }

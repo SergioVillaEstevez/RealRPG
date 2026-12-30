@@ -304,6 +304,16 @@ import { wide } from '../ui/wide';
                   <p class="dim small">
                     La partida se guarda sola en este teléfono mientras juegas.
                   </p>
+                  <p class="dim small">
+                    Golpes cuerpo a cuerpo: Open Motion Project, ACCAD, The Ohio State University
+                    (<a
+                      href="https://creativecommons.org/licenses/by/3.0/"
+                      target="_blank"
+                      rel="noopener"
+                      >CC BY 3.0</a
+                    >), adaptados. Armas y poderes: NVIDIA Kimodo.
+                    <a href="modelos/LICENCIAS.txt" target="_blank" rel="noopener">Más créditos</a>
+                  </p>
                 }
                 @case ('codigo') {
                   <form class="stack" (submit)="$event.preventDefault(); redeem(code.value)">

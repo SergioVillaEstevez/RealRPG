@@ -158,7 +158,8 @@ export class Actor {
   /** Moves made by animators, with the weight of the body on top. */
   private mover: Mover | null = null;
   private takes: Takes = {};
-  private bare = false;
+  /** The move with which it waits for a fight; without one, the pose drawn for it. */
+  private guard?: string;
   /** How far it trembles, stuck on the blow it has just taken. */
   private shiver = 0;
   /** How closely the legs follow their steps: they would lag behind if eased like the rest. */
@@ -183,9 +184,9 @@ export class Actor {
   }
 
   /** From now on it moves like someone with muscles and weight, if those moves are here. */
-  fit(takes: Takes, bare = false) {
+  fit(takes: Takes, guard?: string) {
     if (!Mover.ready) return;
-    this.bare = bare;
+    this.guard = guard;
     this.takes = takes;
     this.mover = new Mover(this.rig);
   }
@@ -367,7 +368,7 @@ export class Actor {
       busy: !!this.clip,
       own: !!this.horse || this.air === 'vuela',
       alert: this.alert || !this.away,
-      bare: this.bare && !this.brace,
+      guard: this.brace ? undefined : this.guard,
       armed: {
         L: !this.away && (this.laden || this.carry?.L !== undefined),
         R: !this.away && this.carry?.R !== undefined,
@@ -624,7 +625,7 @@ export class Actor {
     a.floor = this.floor;
     a.manner = this.manner;
     a.puppet = this.puppet?.twin(rig);
-    if (this.mover) a.fit(this.takes, this.bare);
+    if (this.mover) a.fit(this.takes, this.guard);
     return a;
   }
   dispose() {

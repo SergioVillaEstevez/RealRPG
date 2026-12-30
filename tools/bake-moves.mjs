@@ -6,35 +6,11 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { BONES } from './bones.mjs';
 
 await MeshoptDecoder.ready;
 
 const FPS = 30;
-/** Our bone, that of the library, and the one it hangs from. */
-export const BONES = [
-  ['hips', 'pelvis', -1],
-  ['spine', 'spine_01', 0],
-  ['chest', 'spine_02', 1],
-  ['top', 'spine_03', 2],
-  ['neck', 'neck_01', 3],
-  ['head', 'Head', 4],
-  ['collarL', 'clavicle_l', 3],
-  ['armL', 'upperarm_l', 6],
-  ['foreL', 'lowerarm_l', 7],
-  ['handL', 'hand_l', 8],
-  ['collarR', 'clavicle_r', 3],
-  ['armR', 'upperarm_r', 10],
-  ['foreR', 'lowerarm_r', 11],
-  ['handR', 'hand_r', 12],
-  ['thighL', 'thigh_l', 0],
-  ['shinL', 'calf_l', 14],
-  ['footL', 'foot_l', 15],
-  ['toesL', 'ball_l', 16],
-  ['thighR', 'thigh_r', 0],
-  ['shinR', 'calf_r', 18],
-  ['footR', 'foot_r', 19],
-  ['toesR', 'ball_r', 20],
-];
 
 const walk = (d) =>
   readdirSync(d).flatMap((f) => {

@@ -22,59 +22,130 @@ const TWO = { both: true };
 
 /** Each way of fighting twice, as its blows are given one way and then the other. */
 const BLOWS: Record<Hold, (Part | null)[]> = {
+  // One foot ahead all along: the hands take turns, and the hip is behind each of them.
   punos: [
-    part('fighting-left-jab', 0.2, 0.36, 0.87, 1.5),
-    part('fighting-right-jab', 0.14, 0.33, 0.83, 1.5),
-    part('kick-side', 0.17, 0.43, 1.2, 1.5),
-    part('hook', 0.1, 0.26, 1.05, 1),
-    part('kick-spin', 0.12, 0.47, 1.6, 1.4),
-    part('fighting-left-jab', 0.2, 0.36, 0.87, 1.5, { flip: true }),
-    null,
-    part('kick-front', 0.2, 0.44, 1.2, 1.6),
-    part('hook', 0.1, 0.26, 1.05, 1, { flip: true }),
-    part('kick-roundhouse', 0.1, 0.45, 1.2, 1.4),
+    part('jab', 0.2, 0.4, 0.9, 1.3, { flip: true }),
+    part('cross', 0.17, 0.4, 1.4, 1.3, { flip: true }),
+    part('hook-right', 0.14, 0.4, 1.25, 1.3),
+    part('uppercut-left', 0.1, 0.4, 1.35, 1.2),
+    part('spin-back-kick', 0.04, 0.5, 1.35, 1.25),
+    part('jab', 0.2, 0.4, 0.9, 1.3, { flip: true }),
+    part('body-hook', 0.16, 0.4, 1.35, 1.3),
+    part('front-kick', 0.12, 0.4, 1.25, 1.35),
+    part('uppercut-right', 0.08, 0.42, 1.3, 1.2),
+    part('capoeira', 0.02, 0.48, 1.4, 1.25),
   ],
   guerrero: [
-    part('slash-a', 0.1, 0.25, 1.3, 1, TWO),
-    part('slash-b', 0.1, 0.26, 1.5, 1, TWO),
-    part('Sword_Regular_C', 0.12, 0.63, 1.9, 1.1),
-    null,
-    part('two-handed-overhead-slam', 0.4, 0.7, 1.6, 1.1, TWO),
-    part('jump-attack', 0.62, 1.24, 2.2, 1.1, TWO),
+    part('great-across', 0.2, 0.6, 1.9, 1.3, TWO),
+    part('great-cleave', 0.38, 0.74, 1.8, 1.25),
+    part('great-spin', 0.22, 0.72, 2, 1.3, TWO),
+    part('great-cleave', 0.38, 0.74, 1.8, 1.25),
+    part('great-across', 0.2, 0.6, 1.9, 1.3, TWO),
+    part('great-leap', 0.5, 1.02, 2.4, 1.3),
   ],
   tanque: [
+    part('shield-slash', 0.22, 0.58, 1.8, 1.3),
+    part('shield-fury', 0.1, 0.4, 0.9, 1.3),
+    part('shield-bash', 0.12, 0.42, 1.4, 1.3),
+    part('shield-fury', 0.75, 1.15, 2.2, 1.3),
     part('slash-a', 0.1, 0.25, 1.3, 0.8),
     part('slash-b', 0.1, 0.26, 1.5, 0.85),
-    part('Shield_OneShot', 0.0, 0.17, 0.83, 1),
-    part('Sword_Regular_C', 0.2, 0.63, 1.9, 1.1),
-    null,
-    null,
-    part('Shield_Dash_RM', 0.05, 0.22, 1, 1),
-    part('sword-attack', 0.3, 0.55, 1.7, 1.2),
+    part('shield-bash', 0.12, 0.42, 1.4, 1.3),
+    part('shield-fury', 0.75, 1.15, 2.2, 1.3),
   ],
   asesino: [
-    part('slash-a', 0.12, 0.25, 1.3, 0.9),
-    part('slash-a', 0.12, 0.25, 1.3, 0.9, { flip: true }),
-    part('slash-b', 0.12, 0.26, 1.5, 0.9),
-    part('Sword_Regular_C', 0.24, 0.4, 1.9, 1.15),
-    null,
-    null,
-    part('slash-b', 0.12, 0.26, 1.5, 0.9, { flip: true }),
-    part('dual-wield-cross-slash', 0.36, 0.53, 1.4, 1.1),
-    part('Sword_Regular_C', 0.24, 0.4, 1.9, 1.15, { flip: true }),
-    null,
+    part('dual-lunge', 0.18, 0.38, 1.2, 1.5),
+    part('dual-cross', 0.12, 0.33, 1.2, 1.5),
+    part('dual-fury', 0.12, 0.36, 1, 1.6),
+    part('dual-spin', 0.05, 0.32, 1.9, 3.3),
+    part('dual-leap', 0.8, 1.5, 2.4, 1.5, { free: true, way: 0.12 }),
+    part('dual-lunge', 0.18, 0.38, 1.2, 1.5),
+    part('dual-fury', 0.12, 0.36, 1, 1.6),
+    part('dual-fury', 0.85, 1.1, 2.2, 1.5),
+    part('dual-spin', 0.05, 0.32, 1.9, 3.3),
+    part('dual-leap', 0.8, 1.5, 2.4, 1.5, { free: true, way: 0.12 }),
   ],
-  mago: [null, part('spear-thrust', 0.33, 0.55, 1.25, 1.3, TWO), null, null, null, null],
-  sanador: [null, null, null, null, null, null],
+  mago: [
+    part('staff-swing', 0.3, 0.74, 1.6, 1.3),
+    part('spear-thrust', 0.33, 0.55, 1.25, 1.3, TWO),
+    part('great-leap', 0.5, 1.02, 2.4, 1.3),
+    part('throw', 0.15, 0.48, 1.4, 1.3, { flip: true }),
+    part('staff-swing', 0.3, 0.74, 1.6, 1.3),
+    part('great-leap', 0.5, 1.02, 2.4, 1.3),
+  ],
+  sanador: [
+    part('throw', 0.15, 0.48, 1.4, 1.3),
+    part('palm', 0.12, 0.46, 1.4, 1.3),
+    part('great-leap', 0.4, 1.02, 2.4, 1.3),
+    part('staff-swing', 0.3, 0.74, 1.6, 1.3),
+    part('palm', 0.12, 0.46, 1.4, 1.3),
+    part('great-leap', 0.4, 1.02, 2.4, 1.3),
+  ],
   arquero: [null, null, null, null, null, null, null, null],
+};
+
+/** The powers land all at the same time, and until then the whole body goes into them. */
+const POWER = { at: 0.3 };
+/** The free hand goes ahead, the ground is told to rise, and the weapon falls on it. */
+const [CAST, RISE, FALL] = [
+  part('palm', 0.05, 0.46, 1.4, 1.1, POWER),
+  part('rise', 0.2, 0.86, 1.55, 0.9, POWER),
+  part('great-leap', 0.4, 1.02, 2.4, 1.2, POWER),
+];
+const POWERS: Record<Hold, Takes> = {
+  punos: {
+    cast: part('wave', 0.2, 0.6, 1.7, 1.2, POWER),
+    thrust: part('palm', 0.05, 0.46, 1.4, 1.2, POWER),
+    slam: part('pound', 0.32, 1.36, 2.4, 1.3, { ...POWER, free: true, way: 0.1 }),
+    nova: RISE,
+  },
+  guerrero: {
+    cast: CAST,
+    thrust: part('great-cleave', 0.3, 0.74, 1.8, 1.2, POWER),
+    slam: FALL,
+    spin: part('great-spin', 0.1, 0.72, 2, 1.3, { ...POWER, ...TWO }),
+    nova: RISE,
+  },
+  tanque: {
+    cast: CAST,
+    thrust: part('shield-bash', 0.05, 0.42, 1.4, 1.2, POWER),
+    slam: part('shield-fury', 0.7, 1.15, 2.2, 1.2, POWER),
+    spin: part('shield-fury', 0.1, 0.4, 2.2, 1.7, POWER),
+    nova: RISE,
+  },
+  asesino: {
+    cast: CAST,
+    thrust: part('dual-cross', 0.08, 0.38, 1.2, 1.2, POWER),
+    slam: part('dual-leap', 0.7, 1.5, 2.4, 1.4, { ...POWER, free: true, way: 0.1 }),
+    spin: part('dual-spin', 0.05, 0.32, 1.9, 2.8, { at: 0.15 }),
+    nova: RISE,
+  },
+  mago: {
+    cast: CAST,
+    thrust: part('spear-thrust', 0.28, 0.55, 1.25, 1.1, { ...POWER, ...TWO }),
+    slam: FALL,
+    nova: RISE,
+  },
+  sanador: { cast: CAST, slam: FALL, nova: RISE },
+  arquero: { cast: CAST, nova: RISE },
+};
+
+/** How each one waits for a fight. */
+export const GUARDS: Partial<Record<Hold, string>> = {
+  punos: 'boxer',
+  guerrero: 'great-guard',
+  asesino: 'dual-guard',
+  tanque: 'shield-guard',
 };
 
 export const takesOf = (hold: Hold): Takes => {
   const steps = weighty(hold);
   return {
+    ...POWERS[hold],
     attack: BLOWS[hold].map((p, i) => p && { ...p, at: steps[i % steps.length].at! }),
-    roll: part('roll', 0.16, 0.75, 1.75, 1.6, { free: true, at: 0.37 }),
+    roll: part('dodge-roll', 0.08, 0.84, 2.2, 2.1, { free: true, at: 0.36, way: 0 }),
     backstep: part('dodge-back', 0.1, 0.3, 1, 1.6, { at: 0.13 }),
+    knock: part('stagger', 0.08, 0.36, 1.25, 1.5, { at: 0.12 }),
     land: part('jump-land', 0.1, 0.25, 1.5, 1.9, { at: 0.09 }),
     chop: part('chop-wood', 0, 0.27, 1.63, 2.2, { both: true }),
     mine: part('mining', 0.32, 0.62, 1.47, 1.8, { both: true }),

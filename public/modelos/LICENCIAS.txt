@@ -19,3 +19,10 @@ movimientos.bin lo hace tools/bake-moves.mjs con la lista tools/moves.json, a pa
 
 Universal Animation Library 2, de Quaternius   CC0   https://quaternius.com/packs/universalanimationlibrary2.html
 Animaciones humanas de Mesh2Motion             CC0   https://github.com/Mesh2Motion/mesh2motion-app
+
+Y le añade tools/bake-mocap.mjs, con la lista tools/mocap.json:
+
+Golpes sin armas: Open Motion Project, de ACCAD, The Ohio State University   CC BY 3.0   (recortados y adaptados)
+  https://accad.osu.edu/research/motion-lab/mocap-system-and-data
+Armas, voltereta y poderes: generados para este juego con Kimodo-SOMA-RP-v1, de NVIDIA (NVIDIA Open Model License)
+  https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1

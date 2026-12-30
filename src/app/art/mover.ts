@@ -71,8 +71,8 @@ export interface Now {
   alert: boolean;
   /** Hands with a weapon, that carry it their own way. */
   armed: Record<'L' | 'R', boolean>;
-  /** Fights with nothing but its body. */
-  bare: boolean;
+  /** The move with which it waits for a fight. */
+  guard?: string;
   both: boolean;
   air: 'sube' | 'baja' | null;
   loft: [number, number];
@@ -242,9 +242,11 @@ export class Mover {
   private aim(n: Now): string {
     const { goal, take } = this;
     if (take && !n.own) {
+      // Wherever it had got to in the recording, it sets off from here.
+      const { x, z } = sample(goal, take.move, take.from).p;
       sample(goal, take.move, this.clock(take));
-      goal.p.x *= take.way ?? 0.3;
-      goal.p.z *= take.way ?? 0.3;
+      goal.p.x = (goal.p.x - x) * (take.way ?? 0.3);
+      goal.p.z = (goal.p.z - z) * (take.way ?? 0.3);
       if (take.flip) mirror(goal);
       return 'take' + this.nth;
     }
@@ -261,8 +263,8 @@ export class Mover {
       this.go(n);
       return n.ready ? 'ready' : 'go';
     }
-    if (n.bare && n.ready && !n.own) {
-      this.spar(n);
+    if (n.guard && n.ready && knows(n.guard)) {
+      this.watch(n);
       return 'guard';
     }
     if (n.alert || n.ready) {
@@ -274,21 +276,12 @@ export class Mover {
     this.look(n);
     return 'idle';
   }
-  /** On guard with bare hands: a boxer never stands still. */
-  private spar(n: Now) {
+  /** On guard: nobody who is about to fight stands quite still. */
+  private watch(n: Now) {
     const { goal } = this;
-    sample(goal, 'fighting-idle', n.time * 1.35, true);
-    const beat = n.time * 8.2;
-    const [hop, side] = [Math.abs(Math.sin(beat / 2)), Math.sin(beat / 2)];
-    goal.p.y -= 0.075 - hop * 0.03;
-    goal.p.x += side * 0.028;
-    const bend = (b: BoneName, x: number, y = 0, z = 0) =>
-      goal.q[B[b]].multiply(exp(v1.set(x, y, z), q1));
-    bend('spine', 0.1 - hop * 0.03, side * 0.05, -side * 0.03);
-    bend('top', 0.06, side * 0.05);
-    bend('head', -0.1, -side * 0.08);
-    bend('foreL', 0, -hop * 0.1);
-    bend('foreR', 0, (1 - hop) * 0.1);
+    sample(goal, n.guard!, n.time, true);
+    goal.p.x *= 0.4;
+    goal.p.z *= 0.4;
     this.look(n);
   }
   /** The steps: gaits that land together, melted by how fast it goes. */
@@ -341,9 +334,9 @@ export class Mover {
   /** The legs of the steps, and from the waist up the pose drawn for the game. */
   private graft(n: Now) {
     const { goal, third } = this;
-    if (n.bare) {
+    if (n.guard && knows(n.guard)) {
       copy(this.fourth, goal);
-      this.spar(n);
+      this.watch(n);
       copy(third, goal);
       copy(goal, this.fourth);
     } else this.wear.read(third, n.wrist, n.full);
