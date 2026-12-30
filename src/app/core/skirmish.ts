@@ -792,7 +792,7 @@ export class Skirmish {
     if (!f) return;
     const { to: r, how } = f;
     // Getting out of the way goes before anything else, even this.
-    if (this.hero.rolled < 0.2 || r.hp <= 0 || this.down) {
+    if (this.hero.rolled < 0.34 || r.hp <= 0 || this.down) {
       this.finale = null;
       this.attackCd = Math.min(this.attackCd, 0.1);
       return;

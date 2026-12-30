@@ -307,14 +307,17 @@ describe('those who fight like the hunter', () => {
       expect(run(f, 0.4).some((e) => e.t === 'foeDead')).toBe(true);
     });
     it('are left there by whoever gets out of the way', () => {
-      const { f } = bare();
-      f.tick(1 / 60, still);
-      f.finish('k');
-      run(f, 0.5);
-      const log = run(f, 1.5, { ...still, rolled: 0.05 });
-      expect(log.some((e) => e.t === 'beat')).toBe(false);
-      expect(f.finale).toBeNull();
-      expect(f.attackCd).toBe(0);
+      // Rolling, and hopping back, that counts from a little later.
+      for (const rolled of [0.02, 0.21]) {
+        const { f } = bare();
+        f.tick(1 / 60, still);
+        f.finish('k');
+        run(f, 0.5);
+        const log = run(f, 1.5, { ...still, rolled });
+        expect(log.some((e) => e.t === 'beat')).toBe(false);
+        expect(f.finale).toBeNull();
+        expect(f.attackCd).toBe(0);
+      }
     });
     it('are not reached from afar, nor without having lost it', () => {
       const { f, foe } = bare();
