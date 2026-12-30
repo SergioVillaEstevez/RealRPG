@@ -24,6 +24,8 @@ import { paletteOf } from './gear';
 import { mix } from './ink';
 import { GRAIN, Rig } from './kit';
 import { GRIP } from './limbs';
+import type { Fine } from './wear';
+import { bringMoves } from './moves';
 import { DENT_GLSL, NATURE_GLSL } from './nature';
 import { armourFor, isFull, Mould, originOf, SEATS } from './plate';
 
@@ -199,9 +201,8 @@ function ask(name: string): Promise<Piece> {
 }
 /** Brings what a look needs. False when it could not. */
 export async function bring(look: Look): Promise<boolean> {
-  if (!look.kit) return true;
   try {
-    await Promise.all(needs(look).map(ask));
+    await Promise.all([bringMoves(), ...(look.kit ? needs(look).map(ask) : [])]);
     return true;
   } catch {
     return false;
@@ -489,7 +490,7 @@ export class Puppet {
   private toil = 0;
   private lung = 0;
   /** Which hands hold something. */
-  private readonly full = { L: false, R: false };
+  readonly full = { L: false, R: false };
   /** From the size of the model to the one of the game. */
   private readonly size: number;
   /** From the middle of the legs to the joint of the hips. */
@@ -819,7 +820,7 @@ export class Puppet {
     p.copy(bone.position).applyQuaternion(above).add(this.spot[up]);
   }
   /** Takes the pose of the other bones. */
-  follow(dt: number, fierce: boolean, wrist: { L?: Quaternion; R?: Quaternion } = {}) {
+  follow(dt: number, fierce: boolean, wrist: { L?: Quaternion; R?: Quaternion } = {}, fine?: Fine) {
     const b = this.rig.bones;
     const hip = q1.copy(b['body'].quaternion);
     const chest = q2.copy(hip).multiply(b['torso'].quaternion);
@@ -847,11 +848,11 @@ export class Puppet {
       .add(v2.copy(this.sit).applyQuaternion(hip));
     (this.spot['hips'] ??= new Vector3()).copy(root.position);
     // One bend of the old back is shared between three.
-    this.set('spine', 'hips', q4.copy(hip).slerp(chest, 0.34));
-    this.set('chest', 'spine', q4.copy(hip).slerp(chest, 0.7));
+    this.set('spine', 'hips', fine?.spine ?? q4.copy(hip).slerp(chest, 0.34));
+    this.set('chest', 'spine', fine?.chest ?? q4.copy(hip).slerp(chest, 0.7));
     const top = this.bones['upperChest'] ? 'upperChest' : 'chest';
     this.set(top, top === 'chest' ? 'spine' : 'chest', chest);
-    this.set('neck', top, q4.copy(chest).slerp(head, 0.45));
+    this.set('neck', top, fine?.neck ?? q4.copy(chest).slerp(head, 0.45));
     this.set('head', 'neck', head);
     for (const [s, n, side] of SIDES) {
       const arm = q4.copy(chest).multiply(b['arm' + s].quaternion);
@@ -864,7 +865,7 @@ export class Puppet {
       );
       q5.setFromAxisAngle(Y, -side * reach * 0.34);
       q5.multiply(NUDGE.setFromAxisAngle(Z, side * lift * 0.42)).premultiply(chest);
-      this.set(n + 'Shoulder', top, q5);
+      this.set(n + 'Shoulder', top, fine?.[`collar${s}`] ?? q5);
       this.set(n + 'UpperArm', n + 'Shoulder', q5.copy(arm).multiply(DROP[s]));
       // The weapon goes with the arm that is seen.
       b['arm' + s].position
@@ -879,13 +880,14 @@ export class Puppet {
       // A hand with nothing in it hardly bends.
       if (wrist[s]) q5.copy(wrist[s]);
       else q5.copy(b['hand' + s].quaternion).multiply(PALM);
-      if (!this.full[s]) q5.slerp(NONE, 0.7);
+      if (!this.full[s] && !fine) q5.slerp(NONE, 0.7);
       arm.multiply(q5);
       this.set(n + 'Hand', n + 'LowerArm', q5.copy(arm).multiply(DROP[s]));
       const leg = q4.copy(hip).multiply(b['thigh' + s].quaternion);
       this.set(n + 'UpperLeg', 'hips', leg);
       this.set(n + 'LowerLeg', n + 'UpperLeg', leg.multiply(b['shin' + s].quaternion));
       this.set(n + 'Foot', n + 'LowerLeg', leg.multiply(b['foot' + s].quaternion));
+      this.bones[n + 'Toes']?.quaternion.copy(fine?.[`toes${s}`] ?? NONE);
     }
     for (const [seat, bone, k] of this.loose) seat.quaternion.copy(NONE).slerp(bone.quaternion, k);
     this.sway(Math.min(dt, 0.034));

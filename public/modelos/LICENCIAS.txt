@@ -14,3 +14,8 @@ o          HairSample_Male                       CC0
 p          Base_Male                             CC0
 
 Los CC0 son de VRoid Project (pixiv), bajados de https://opengameart.org/content/vroid-studio-cc0-models
+
+movimientos.bin lo hace tools/bake-moves.mjs con la lista tools/moves.json, a partir de:
+
+Universal Animation Library 2, de Quaternius   CC0   https://quaternius.com/packs/universalanimationlibrary2.html
+Animaciones humanas de Mesh2Motion             CC0   https://github.com/Mesh2Motion/mesh2motion-app

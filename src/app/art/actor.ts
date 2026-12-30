@@ -6,6 +6,8 @@ import { tense } from './archery';
 import { Arms } from './limbs';
 import { Flow } from './flow';
 import { Rig, V3 } from './kit';
+import { Mover } from './mover';
+import { Takes, impactOf } from './takes';
 import type { Puppet } from './vroid';
 
 export type Anim =
@@ -149,6 +151,10 @@ export class Actor {
   private readonly flow: Flow;
   private readonly feet: Feet;
   private readonly arms: Arms;
+  /** Moves made by animators, with the weight of the body on top. */
+  private mover: Mover | null = null;
+  private takes: Takes = {};
+  private bare = false;
   /** How far it trembles, stuck on the blow it has just taken. */
   private shiver = 0;
   /** How closely the legs follow their steps: they would lag behind if eased like the rest. */
@@ -172,6 +178,17 @@ export class Actor {
     this.snap();
   }
 
+  /** From now on it moves like someone with muscles and weight, if those moves are here. */
+  fit(takes: Takes, bare = false) {
+    if (!Mover.ready) return;
+    this.bare = bare;
+    this.takes = takes;
+    this.mover = new Mover(this.rig);
+  }
+  /** Metres of two steps, going from walking (0) to sprinting (2). */
+  strideOf(run: number) {
+    return this.mover ? this.mover.stride(run) : strideOf(run);
+  }
   /** Metres from the feet to the head, as it is seen now. */
   get tall() {
     return (this.height * this.root.scale.y) / this.size;
@@ -208,6 +225,11 @@ export class Actor {
       this.since = 0;
       this.begin(this.slower(c[this.combo]));
     } else this.begin(c);
+    const own = this.takes[a];
+    if (own && this.mover) {
+      const take = Array.isArray(own) ? own[this.combo % own.length] : own;
+      this.mover.begin(take && { ...take, at: take.at ?? impactOf(this.clip!) });
+    }
     this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
     this.knack = this.knack.map(() => (this.swinging ? Math.random() * 2 - 1 : 0));
   }
@@ -235,8 +257,8 @@ export class Actor {
   /** No two blows of the same kind are quite the same: how this one is different. */
   private knack = [0, 0, 0];
   private begin(c: Clip) {
-    this.feet.undo();
-    this.arms.undo();
+    this.loosen();
+    this.mover?.begin(null);
     this.clip = c;
     this.t = 0;
     this.unwind();
@@ -302,9 +324,14 @@ export class Actor {
     this.clip = null;
   }
 
-  update(dt: number) {
+  /** The joints go back to where their springs had them. */
+  private loosen() {
     this.feet.undo();
+    this.mover?.undo();
     this.arms.undo();
+  }
+  update(dt: number) {
+    this.loosen();
     this.live(dt);
     if (!this.dead)
       this.arms.shape(dt, {
@@ -312,8 +339,49 @@ export class Actor {
         both: !!this.puppet?.both && !this.away,
       });
     this.puppet?.spar(this.alert || this.swinging);
-    this.puppet?.follow(dt, this.swinging || !!this.clip?.hold, this.arms.wrist);
+    const m = this.dead ? null : this.mover;
+    if (m) this.embody(m, dt);
+    const { wrist } = m?.wear ?? this.arms;
+    this.puppet?.follow(dt, this.swinging || !!this.clip?.hold, wrist, m?.fine);
     tense(this.rig);
+  }
+  private embody(m: Mover, dt: number) {
+    const { gait } = this;
+    const hold = m.shape({
+      dt,
+      time: this.time,
+      walking: Math.min(1, this.walking),
+      phase: gait?.phase ?? this.time * 8,
+      run: gait?.run ?? 0.3,
+      drift: gait?.drift ?? 0,
+      lean: this.lean,
+      surge: this.surge,
+      ready: this.alert || !!this.brace,
+      busy: !!this.clip,
+      own: !!this.horse || this.air === 'planea',
+      alert: this.alert || !this.away,
+      bare: this.bare && !this.brace,
+      armed: {
+        L: !this.away && (this.laden || this.carry?.L !== undefined),
+        R: !this.away && this.carry?.R !== undefined,
+      },
+      both: !!this.puppet?.both && !this.away,
+      air: this.air === 'planea' ? null : this.air,
+      loft: this.loft,
+      gaze: this.eyes,
+      wrist: this.arms.wrist,
+      full: this.puppet?.full ?? { L: true, R: true },
+    });
+    if (this.shiver) this.rig.bones['body'].position.x += this.shiver;
+    if (m.cutting !== null) this.cutting = this.swinging && m.cutting;
+    if (this.air || this.horse) this.feet.lose();
+    else
+      this.feet.plant(dt, {
+        solid: hold,
+        hold: hold && this.walking <= 0.05,
+        quick: !!this.clip && this.clip.loose !== 0,
+        floor: this.floor,
+      });
   }
   private live(dt: number) {
     this.time += dt;
@@ -405,6 +473,7 @@ export class Actor {
           !!this.clip?.tumble,
         ),
       );
+      if (this.mover) return;
       if (this.air || this.horse) this.feet.lose();
       else if (!this.flies)
         this.feet.plant(dt, {
@@ -449,7 +518,9 @@ export class Actor {
   jar(power = 1, way?: number) {
     if (this.dead) return;
     // From where it is hit, as it sees it.
-    this.flow.jar(power, way === undefined ? undefined : way - this.root.rotation.y);
+    const own = way === undefined ? undefined : way - this.root.rotation.y;
+    if (this.mover) this.mover.jar(power, own);
+    else this.flow.jar(power, own);
   }
   /** A little more of the hip, a little less of the arm: only in the middle, so that it begins and
    * ends like all the others. */
@@ -481,7 +552,12 @@ export class Actor {
       const k = /^(thigh|shin|foot)/.test(n) ? 1 : 0.55;
       stay[n] = [0, 1, 2].map((i) => r[i] + short(p[i] - r[i]) * k) as V3;
     }
-    this.begin({ ...back, keys: [[0.13, stay, 14], ...back.keys] });
+    const { mover } = this;
+    const next: Clip = { ...back, keys: [[0.13, stay, 14], ...back.keys] };
+    // The end of a move is its own: this waits behind it.
+    this.mover = mover?.acting ? null : mover;
+    this.begin(next);
+    this.mover = mover;
   }
   /** Stuck on a blow, it trembles. */
   tremble(power: number) {
@@ -509,6 +585,7 @@ export class Actor {
     a.floor = this.floor;
     a.manner = this.manner;
     a.puppet = this.puppet?.twin(rig);
+    if (this.mover) a.fit(this.takes, this.bare);
     return a;
   }
   dispose() {

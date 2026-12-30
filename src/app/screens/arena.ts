@@ -577,7 +577,7 @@ export abstract class Arena implements Playable {
     this.back = Math.abs(off) > (this.back ? 1.6 : 1.95);
     const drift = this.back ? off - Math.sign(off) * Math.PI : off;
     h.gait.drift = (h.gait.drift ?? 0) + (drift - (h.gait.drift ?? 0)) * Math.min(1, dt * 11);
-    h.gait.phase += ((this.back ? -1 : 1) * (v * dt * Math.PI * 2)) / strideOf(h.gait.run);
+    h.gait.phase += ((this.back ? -1 : 1) * (v * dt * Math.PI * 2)) / h.strideOf(h.gait.run);
     const spin = Math.atan2(Math.sin(this.face - before), Math.cos(this.face - before)) / dt;
     const lean = Math.max(-0.3, Math.min(0.3, -spin * v * 0.014));
     h.lean += (lean - h.lean) * Math.min(1, dt * 7);

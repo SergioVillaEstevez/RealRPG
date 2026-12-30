@@ -32,6 +32,8 @@ export interface Ask {
   hold: boolean;
   /** In the middle of a blow steps are short and quick. */
   quick: boolean;
+  /** What the pose sinks into the ground comes out of it. */
+  solid?: boolean;
   /** Height of the ground under a point of the world. */
   floor?: (x: number, z: number) => number;
 }
@@ -75,7 +77,7 @@ export class Feet {
     delete this.feet.L;
     delete this.feet.R;
   }
-  plant(dt: number, { hold, quick, floor }: Ask) {
+  plant(dt: number, { hold, quick, floor, solid }: Ask) {
     const { bones, rest } = this.rig;
     if (!this.on) return;
     dt = Math.max(dt, 1e-4);
@@ -95,7 +97,7 @@ export class Feet {
     this.rush = quick && gone < 60 ? gone / size : 0;
     if (this.rush > 3.6) hold = false;
     if (Math.abs(body.rotation.x) > 0.8 || turning > 9) hold = false;
-    if (!hold && !floor && !this.feet.L) return;
+    if (!hold && !floor && !solid && !this.feet.L) return;
 
     const sole =
       rest['bodyPos'][1] +
@@ -121,6 +123,8 @@ export class Feet {
       // What the ankle is above the ground beyond what its own tilt lifts it.
       const flat = sole * Math.cos(pitch) + BALL * Math.max(0, Math.sin(pitch));
       const up = Math.max(0, at.y - flat);
+      // Never through the floor.
+      if (solid) at.y = Math.max(at.y, flat);
       const seen = at.clone().applyMatrix4(m);
       goals.push({ s, at: seen, yaw, pitch, up, k: this.hold(s, seen, yaw, up, hold, dt) });
     }
