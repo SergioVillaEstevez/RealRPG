@@ -1908,6 +1908,7 @@ function arm(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>) {
   // Apart from the hands, so that they can hold a tool instead.
   rig.bone('armsR', 'handR', [0, 0, 0]);
   rig.bone('armsL', 'handL', [0, 0, 0]);
+  if (equip.arma && hero.cls === 'arquero') rig.bone('string', 'armsL', [0, 0, 0]);
   if (equip.arma) addWeapon(rig, hero.cls, equip.arma, 'armsR', 'armsL');
 }
 function finish(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>, bare = true): Actor {

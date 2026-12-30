@@ -16,6 +16,8 @@ export interface Brief {
   hl?: N3;
   at?: N3;
   body?: N3;
+  /** How far the string of the bow is drawn, from 0 to 1. */
+  pull?: number;
 }
 const BONES: Record<keyof Brief, string> = {
   t: 'torso',
@@ -28,6 +30,7 @@ const BONES: Record<keyof Brief, string> = {
   hl: 'handL',
   at: 'at',
   body: 'body',
+  pull: 'string',
 };
 export const pose = (b: Brief, legs: Pose = {}): Pose => ({
   ...legs,

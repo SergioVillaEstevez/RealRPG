@@ -16,6 +16,7 @@ const LATE: Record<string, number> = {
   fore: 0.038,
   hand: 0.05,
   shin: 0.008,
+  string: 0.04,
 };
 /** The same for those who are not people: what hangs from the body is left behind. */
 const TRAIL: Record<string, number> = {
@@ -38,6 +39,7 @@ const HEAVY: Record<string, number> = {
   tail: 0.6,
   tail2: 0.52,
   jaw: 0.7,
+  string: 0.16,
 };
 /** The springs are always a little behind, so everything looks ahead that much. */
 const LEAD = 0.032;
@@ -105,7 +107,9 @@ function glide(clip: Clip, name: string, t: number, from: V3, rest: V3): V3 {
   // Before it is over the body is already on its way back to its guard.
   const last = clip.keys[clip.keys.length - 1][0];
   const back = smooth(Math.max(0, Math.min(1, ((t - end + last) / last) * 1.7 - 0.7))) * 0.5;
-  return v.map((x, a) => x + (rest[a] - x) * back) as V3;
+  // A weapon that has spun in the fist rests a lap further on.
+  const lap = kin(name) === 'hand' ? Math.round((v[0] - rest[0]) / (Math.PI * 2)) * Math.PI * 2 : 0;
+  return v.map((x, a) => x + (rest[a] + (a ? 0 : lap) - x) * back) as V3;
 }
 
 /** Where a joint should be at `t` seconds of a clip that began at `from`. */

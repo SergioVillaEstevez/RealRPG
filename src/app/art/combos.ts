@@ -2,7 +2,9 @@ import { ClassId } from '../core/models';
 import { Hold } from '../core/styles';
 import { Clip, Clips, Pose } from './actor';
 import { CHARGE, FISTS, FIST_CLIPS, fluid, SECOND, spun } from './gestures';
-import { DRAW, EVADES, LOOSE, SHOTS, SHOTS2 } from './evasions';
+import { DUAL, DUAL2, GREAT, GREAT2, HELD } from './dances';
+import { EVADES } from './evasions';
+import { BOW, BOW2 } from './archery';
 import {
   BACK,
   Brief,
@@ -18,237 +20,7 @@ import {
   WIDE,
 } from './poses';
 
-/* ---------- one great sword: slow, wide, with the whole body ---------- */
-const GREAT: Clip[] = [
-  {
-    keys: [
-      [
-        0.17,
-        pose(
-          {
-            t: [0.02, -1.1, 0.12],
-            h: [0, 0.9],
-            ar: [-1.15, 0, -1.05],
-            fr: -0.95,
-            hr: [2.0, 0, -0.35],
-            al: [-1.35, 0, -0.8],
-            fl: -0.55,
-            at: [0, -0.09, -0.16],
-          },
-          BACK,
-        ),
-        20,
-      ],
-      [
-        0.1,
-        pose(
-          {
-            t: [0.36, 0.55, -0.12],
-            h: [-0.25, -0.4],
-            ar: [-1.42, 0, 0.12],
-            fr: -0.05,
-            hr: [2.95, 0, 0.1],
-            al: [-1.25, 0, -0.1],
-            fl: -0.45,
-            at: [0, -0.22, 0.5],
-          },
-          LUNGE,
-        ),
-        38,
-      ],
-      [
-        0.27,
-        pose(
-          {
-            t: [0.34, 1.15, -0.14],
-            h: [-0.25, -0.9],
-            ar: [-1.0, 0, 0.85],
-            fr: -0.35,
-            hr: [2.85, 0, 0.5],
-            al: [-0.75, 0, 0.35],
-            fl: -0.9,
-            at: [0, -0.24, 0.52],
-          },
-          LUNGE,
-        ),
-        13,
-      ],
-    ],
-  },
-  {
-    keys: [
-      [
-        0.15,
-        pose(
-          {
-            t: [0.42, 1.3, -0.1],
-            h: [-0.25, -1.0],
-            ar: [-0.6, 0, 0.95],
-            fr: -0.7,
-            hr: [2.9, 0, 0.6],
-            al: [-0.3, 0, 0.4],
-            fl: -1.2,
-            at: [0, -0.3, 0.3],
-          },
-          LOW,
-        ),
-        22,
-      ],
-      [
-        0.1,
-        pose(
-          {
-            t: [-0.12, -0.45, 0.2],
-            h: [0, 0.4],
-            ar: [-1.9, 0, -0.35],
-            fr: -0.05,
-            hr: [2.6, 0, -0.15],
-            al: [-1.5, 0, -0.55],
-            fl: -0.5,
-            at: [0, 0.02, 0.6],
-          },
-          STEP,
-        ),
-        38,
-      ],
-      [
-        0.27,
-        pose(
-          {
-            t: [-0.3, -1.0, 0.24],
-            h: [0.05, 0.85],
-            ar: [-2.5, 0, -0.95],
-            fr: -0.35,
-            hr: [2.1, 0, -0.5],
-            al: [-0.4, 0, 0.9],
-            fl: -0.4,
-            at: [0, 0.04, 0.6],
-          },
-          STEP,
-        ),
-        12,
-      ],
-    ],
-  },
-  {
-    // A whole turn in the air, and all its weight comes down.
-    keys: [
-      ...[1, 2, 3].map((i): [number, Pose, number] => [
-        0.085,
-        pose(
-          {
-            body: [0, (i * Math.PI * 2) / 3],
-            t: [-0.1, -0.35],
-            ar: [-1.5 - i * 0.45, 0, -0.9 + i * 0.3],
-            fr: -0.15,
-            hr: [2.7 - i * 0.4, 0, -0.2],
-            al: [-1.3 - i * 0.45, 0, -0.35],
-            fl: -0.4,
-            at: [0, 0.16 * i, 0.12 * i],
-          },
-          TUCK,
-        ),
-        34,
-      ]),
-      [
-        0.1,
-        pose(
-          {
-            body: [0.12, Math.PI * 2],
-            t: [0.85, 0.05],
-            h: [-0.6, 0],
-            ar: [-0.95, 0, 0.12],
-            fr: -0.03,
-            hr: 1.9,
-            al: [-0.95, 0, -0.15],
-            fl: -0.25,
-            at: [0, -0.34, 0.7],
-          },
-          PLANT,
-        ),
-        42,
-      ],
-      [
-        0.36,
-        pose(
-          {
-            body: [0.1, Math.PI * 2],
-            t: [0.95, 0.05],
-            h: [-0.65, 0],
-            ar: [-0.8, 0, 0.14],
-            fr: -0.1,
-            hr: 1.95,
-            al: [-0.85, 0, -0.15],
-            fl: -0.3,
-            at: [0, -0.4, 0.7],
-          },
-          PLANT,
-        ),
-        12,
-      ],
-    ],
-  },
-];
-
-/* ---------- two blades: low, fast, never still ---------- */
-const quick: Clip = {
-  keys: [
-    [
-      0.06,
-      pose(
-        {
-          t: [0.35, -0.75, 0],
-          h: [-0.3, 0.7],
-          ar: [-1.7, 0, -0.95],
-          fr: -1.0,
-          hr: [1.8, 0, -0.2],
-          al: [0.7, 0, 0.5],
-          fl: -0.9,
-          hl: 2.4,
-          at: [0, -0.2, 0.1],
-        },
-        LOW,
-      ),
-      24,
-    ],
-    [
-      0.08,
-      pose(
-        {
-          t: [0.55, 0.7, -0.1],
-          h: [-0.45, -0.6],
-          ar: [-1.15, 0, 0.6],
-          fr: -0.05,
-          hr: [2.7, 0, 0.3],
-          al: [0.9, 0, 0.55],
-          fl: -0.8,
-          hl: 2.4,
-          at: [0, -0.3, 0.55],
-        },
-        LUNGE,
-      ),
-      48,
-    ],
-    [
-      0.13,
-      pose(
-        {
-          t: [0.55, 0.95, -0.1],
-          h: [-0.45, -0.8],
-          ar: [-0.6, 0, 0.9],
-          fr: -0.4,
-          hr: [2.8, 0, 0.5],
-          al: [0.7, 0, 0.7],
-          fl: -1.2,
-          hl: 2.2,
-          at: [0, -0.3, 0.55],
-        },
-        LUNGE,
-      ),
-      18,
-    ],
-  ],
-};
+/* ---------- two blades, for the power that turns twice ---------- */
 const whirl = (turns: number, d: number): Clip => ({
   keys: Array.from({ length: turns * 4 }, (_, i): [number, Pose, number] => [
     d,
@@ -270,141 +42,6 @@ const whirl = (turns: number, d: number): Clip => ({
     34,
   ]),
 });
-const DUAL: Clip[] = [
-  quick,
-  flipped(quick),
-  {
-    keys: [
-      [
-        0.08,
-        pose(
-          {
-            t: [0.6, 0],
-            h: [-0.5, 0],
-            ar: [-1.35, 0, 0.95],
-            fr: -1.1,
-            hr: [2.5, 0, 0.5],
-            al: [-1.35, 0, -0.95],
-            fl: -1.1,
-            hl: [2.5, 0, -0.5],
-            at: [0, -0.28, 0.15],
-          },
-          LOW,
-        ),
-        24,
-      ],
-      [
-        0.1,
-        pose(
-          {
-            t: [-0.1, 0],
-            h: [-0.05, 0],
-            ar: [-1.35, 0, -1.2],
-            fr: -0.03,
-            hr: [2.8, 0, -0.35],
-            al: [-1.35, 0, 1.2],
-            fl: -0.03,
-            hl: [2.8, 0, 0.35],
-            at: [0, -0.1, 0.6],
-          },
-          LUNGE,
-        ),
-        46,
-      ],
-      [
-        0.15,
-        pose(
-          {
-            t: [-0.2, 0],
-            h: [0, 0],
-            ar: [-0.7, 0, -1.5],
-            fr: -0.2,
-            hr: [2.8, 0, -0.5],
-            al: [-0.7, 0, 1.5],
-            fl: -0.2,
-            hl: [2.8, 0, 0.5],
-            at: [0, -0.1, 0.6],
-          },
-          LUNGE,
-        ),
-        16,
-      ],
-    ],
-  },
-  spun(-0.22, {
-    t: [0.3, 0.25],
-    h: [-0.2, -0.2],
-    ar: [-1.35, 0, -1.15],
-    fr: -0.05,
-    hr: [2.9, 0, -0.2],
-    al: [-1.35, 0, 1.15],
-    fl: -0.05,
-    hl: [2.9, 0, 0.2],
-  }),
-  {
-    // Up, and down with both points first.
-    keys: [
-      [
-        0.18,
-        pose(
-          {
-            body: [-0.2, 0],
-            t: [-0.35, 0],
-            h: [0.3, 0],
-            ar: [-2.9, 0, -0.35],
-            fr: -0.9,
-            hr: [3.3, 0, 0],
-            al: [-2.9, 0, 0.35],
-            fl: -0.9,
-            hl: [3.3, 0, 0],
-            at: [0, 0.95, 0.3],
-          },
-          TUCK,
-        ),
-        22,
-      ],
-      [
-        0.09,
-        pose(
-          {
-            body: [0.3, 0],
-            t: [0.75, 0],
-            h: [-0.6, 0],
-            ar: [-1.05, 0, 0.1],
-            fr: -0.1,
-            hr: 3.1,
-            al: [-1.05, 0, -0.1],
-            fl: -0.1,
-            hl: 3.1,
-            at: [0, -0.4, 0.75],
-          },
-          PLANT,
-        ),
-        44,
-      ],
-      [
-        0.24,
-        pose(
-          {
-            body: [0.25, 0],
-            t: [0.75, 0],
-            h: [-0.65, 0],
-            ar: [-0.8, 0, 0.1],
-            fr: -0.3,
-            hr: 3.1,
-            al: [-0.8, 0, -0.1],
-            fl: -0.3,
-            hl: 3.1,
-            at: [0, -0.44, 0.75],
-          },
-          PLANT,
-        ),
-        14,
-      ],
-    ],
-  },
-];
-
 /* ---------- sword and shield: behind the plate, short and sure ---------- */
 const COVER: Brief = { al: [-1.05, 0.25, 0.1], fl: [-1.15, -0.55, 0] };
 const SHIELD: Clip[] = [
@@ -794,56 +431,6 @@ const STAFF: Clip[] = [
   },
 ];
 
-/* ---------- a bow ---------- */
-const BOW: Clip[] = [
-  ...SHOTS,
-  {
-    // A leap backwards, three arrows from the air, and a knee on the ground.
-    keys: [
-      [0.08, pose({ ...DRAW, t: [0.35, -0.8], at: [0, -0.3, 0.05] }, LOW), 34],
-      [0.16, pose({ ...DRAW, body: [-0.3, 0], at: [0, 0.75, -0.1] }, TUCK), 24],
-      [0.16, pose({ ...LOOSE, body: [-0.35, 0], at: [0, 0.85, -0.15] }, TUCK), 34],
-      [0.2, pose({ ...LOOSE, t: [0.3, -0.9], at: [0, -0.4, 0] }, LOW), 24],
-    ],
-  },
-];
-
-/** The other way of each shot; the last one, spinning on the heels. */
-const BOW2: Clip[] = [
-  ...SHOTS2,
-  {
-    // Turns with the arrow already on the string.
-    keys: [
-      [
-        0.09,
-        pose({ ...DRAW, body: [0, (Math.PI * 2) / 3], t: [0.2, -0.8], at: [0, -0.2, -0.05] }, STEP),
-        30,
-      ],
-      [
-        0.11,
-        pose({ ...DRAW, body: [0, (Math.PI * 4) / 3], t: [0, -0.9], at: [0, 0.18, -0.1] }, TUCK),
-        30,
-      ],
-      [
-        0.12,
-        pose(
-          { ...LOOSE, body: [0, Math.PI * 2], t: [0.05, -0.95, 0.12], at: [0, -0.2, -0.12] },
-          LUNGE,
-        ),
-        36,
-      ],
-      [
-        0.28,
-        pose(
-          { ...LOOSE, body: [0, Math.PI * 2], t: [0.15, -0.8, 0.08], at: [0, -0.28, -0.1] },
-          LUNGE,
-        ),
-        14,
-      ],
-    ],
-  },
-];
-
 /* ---------- a sceptre: open hands, unhurried ---------- */
 const HOLY: Clip[] = [
   {
@@ -1043,8 +630,8 @@ const FLOURISH: Clips = {
 /** Two ways of giving each step of a chain: they take turns. */
 const both = (one: Clip[], two?: Clip[]) => [...one, ...(two ?? one)].map(fluid);
 const COMBOS: Record<Hold, Clip[]> = {
-  guerrero: both(GREAT, SECOND.guerrero),
-  asesino: both(DUAL, SECOND.asesino),
+  guerrero: both(GREAT, GREAT2),
+  asesino: both(DUAL, DUAL2),
   tanque: both(SHIELD, SECOND.tanque),
   mago: both(STAFF, SECOND.mago),
   arquero: both(BOW, BOW2),
@@ -1053,17 +640,16 @@ const COMBOS: Record<Hold, Clip[]> = {
 };
 /** The great blow of each weapon, held back until it is let go: the feet stay on the ground. */
 export const charged = (hold: Hold): Clip => {
-  const drawn: Record<ClassId, Clip[]> = {
-    guerrero: GREAT,
-    asesino: DUAL,
-    tanque: SHIELD,
-    mago: STAFF,
-    arquero: BOW,
-    sanador: HOLY,
-  };
   // The first pose of the last one, as it was drawn; the great sword waits behind the shoulder.
-  const own = drawn[hold as ClassId];
-  const from = !own ? CHARGE : own[hold === 'guerrero' ? 0 : own.length - 1].keys[0][1];
+  const first = (l: Clip[]) => l[l.length - 1].keys[0][1];
+  const drawn: Record<Hold, Pose> = {
+    ...HELD,
+    tanque: first(SHIELD),
+    mago: first(STAFF),
+    sanador: first(HOLY),
+    punos: CHARGE,
+  };
+  const from = drawn[hold];
   const stance = legs([-1.08, 0.2, 0.24], 1.12, [0.08, -0.5, -0.3], 0.95);
   const low: Pose = { ...from, ...stance, at: [0, -0.14, -0.06] };
   delete low['body'];

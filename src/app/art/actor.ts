@@ -2,6 +2,7 @@ import { Group } from 'three';
 import type { Blow } from '../core/skirmish';
 import type { Manner } from './bearing';
 import { Feet } from './feet';
+import { tense } from './archery';
 import { Arms } from './limbs';
 import { Flow } from './flow';
 import { Rig, V3 } from './kit';
@@ -312,6 +313,7 @@ export class Actor {
       });
     this.puppet?.spar(this.alert || this.swinging);
     this.puppet?.follow(dt, this.swinging || !!this.clip?.hold, this.arms.wrist);
+    tense(this.rig);
   }
   private live(dt: number) {
     this.time += dt;
@@ -435,9 +437,13 @@ export class Actor {
   /** A full turn ends where it began, instead of going back. */
   private unwind() {
     const short = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
-    const [body, hand] = [this.rig.bones['body']?.rotation, this.rig.bones['handR']?.rotation];
+    const body = this.rig.bones['body']?.rotation;
     if (body) body.set(short(body.x), short(body.y), short(body.z));
-    if (hand) hand.set(hand.x, short(hand.y), short(hand.z));
+    for (const n of ['handL', 'handR']) {
+      const hand = this.rig.bones[n]?.rotation;
+      // Hands rest near half a turn: what is a lap for them is a little further.
+      if (hand) hand.set(short(hand.x - 1.6) + 1.6, short(hand.y), short(hand.z));
+    }
   }
   /** The joints feel a blow, given or taken. */
   jar(power = 1, way?: number) {

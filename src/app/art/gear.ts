@@ -1,3 +1,4 @@
+import { strung } from './archery';
 import { ELEMENTS, ElementId, elementOf } from '../core/elements';
 import { BoxGeometry, OctahedronGeometry, SphereGeometry, TorusGeometry } from 'three';
 import { ClassId, Item, Slot } from '../core/models';
@@ -524,9 +525,12 @@ export function addWeapon(rig: Rig, cls: ClassId, item: Item, right = 'handR', l
         wrap(rig, left, e, 0.14, L * 0.85, 0.022, 0.08);
         wrap(rig, left, e, -L * 0.85, -0.14, 0.022, 0.08);
       }
-      rig.add(left, new BoxGeometry(0.004, L * 2, 0.004), G(r >= 2 ? c.glow : '#d8d8e0'), {
-        p: [0, 0, -0.1],
-      });
+      // In the hands of a hunter it can be drawn.
+      if (rig.bones['string']) strung(rig, L, r >= 2 ? c.glow : '#d8d8e0');
+      else
+        rig.add(left, new BoxGeometry(0.004, L * 2, 0.004), G(r >= 2 ? c.glow : '#d8d8e0'), {
+          p: [0, 0, -0.1],
+        });
       break;
     }
     case 'mago':
