@@ -1,8 +1,8 @@
 import { ClassId } from '../core/models';
 import { Hold } from '../core/styles';
-import { Anim, Clip, Clips, Pose } from './actor';
-import { CHARGE, FISTS, FIST_CLIPS, fluid, SECOND } from './gestures';
-import { V3 } from './kit';
+import { Clip, Clips, Pose } from './actor';
+import { CHARGE, FISTS, FIST_CLIPS, fluid, SECOND, spun } from './gestures';
+import { DRAW, EVADES, LOOSE, SHOTS, SHOTS2 } from './evasions';
 import {
   BACK,
   Brief,
@@ -209,7 +209,7 @@ const quick: Clip = {
         },
         LOW,
       ),
-      42,
+      24,
     ],
     [
       0.08,
@@ -291,7 +291,7 @@ const DUAL: Clip[] = [
           },
           LOW,
         ),
-        40,
+        24,
       ],
       [
         0.1,
@@ -331,7 +331,16 @@ const DUAL: Clip[] = [
       ],
     ],
   },
-  whirl(1, 0.085),
+  spun(-0.22, {
+    t: [0.3, 0.25],
+    h: [-0.2, -0.2],
+    ar: [-1.35, 0, -1.15],
+    fr: -0.05,
+    hr: [2.9, 0, -0.2],
+    al: [-1.35, 0, 1.15],
+    fl: -0.05,
+    hl: [2.9, 0, 0.2],
+  }),
   {
     // Up, and down with both points first.
     keys: [
@@ -786,34 +795,8 @@ const STAFF: Clip[] = [
 ];
 
 /* ---------- a bow ---------- */
-const DRAW: Brief = {
-  t: [0, -1.1],
-  h: [0, 1.0],
-  al: [0, 0, 1.5],
-  fl: 0,
-  hl: [1.57, 0, -1.57],
-  ar: [-0.2, 0, -1.5],
-  fr: [-2.45, 0, 0],
-};
-const LOOSE: Brief = {
-  t: [-0.06, -1.18],
-  h: [0, 1.08],
-  al: [0, 0, 1.53],
-  fl: 0,
-  hl: [1.57, 0, -1.57],
-  ar: [0.35, 0, -1.4],
-  fr: [-1.3, 0, 0],
-};
-const shot = (stance: Pose, at: V3, tilt = 0, draw = 0.12): Clip => ({
-  keys: [
-    [draw, pose({ ...DRAW, t: [tilt, -1.1], at }, stance), 30],
-    [0.2, pose({ ...LOOSE, t: [tilt - 0.06, -1.18], at }, stance), 32],
-  ],
-});
 const BOW: Clip[] = [
-  shot(legs([-0.25, 0.1, 0.25], 0.15, [0.15, -0.1, -0.28], 0.1), [0, -0.03, 0]),
-  shot(LOW, [0, -0.38, 0.1]),
-  shot(legs([-0.75, 0.1, 0.2], 0.5, [0.55, -0.1, -0.25], 0.15), [0, -0.16, 0.2], 0.12),
+  ...SHOTS,
   {
     // A leap backwards, three arrows from the air, and a knee on the ground.
     keys: [
@@ -825,11 +808,9 @@ const BOW: Clip[] = [
   },
 ];
 
-/** The other way of each shot: the hip turned away, across the body, and spinning on the heels. */
+/** The other way of each shot; the last one, spinning on the heels. */
 const BOW2: Clip[] = [
-  shot(LUNGE, [0.05, -0.24, -0.1], -0.14),
-  shot(WIDE, [-0.06, -0.12, 0], 0.2),
-  shot(flip(LOW), [0, -0.34, -0.12], -0.1),
+  ...SHOTS2,
   {
     // Turns with the arrow already on the string.
     keys: [
@@ -868,7 +849,7 @@ const HOLY: Clip[] = [
   {
     keys: [
       [
-        0.13,
+        0.09,
         pose({
           t: [-0.15, -0.35, 0.1],
           h: [0.05, 0.3],
@@ -882,7 +863,7 @@ const HOLY: Clip[] = [
         22,
       ],
       [
-        0.12,
+        0.1,
         pose(
           {
             t: [0.15, 0.3],
@@ -896,10 +877,10 @@ const HOLY: Clip[] = [
           },
           STEP,
         ),
-        32,
+        34,
       ],
       [
-        0.2,
+        0.26,
         pose(
           {
             t: [0.12, 0.4],
@@ -920,7 +901,7 @@ const HOLY: Clip[] = [
   {
     keys: [
       [
-        0.13,
+        0.09,
         pose({
           t: [0.25, 0],
           h: [0.25, 0],
@@ -934,7 +915,7 @@ const HOLY: Clip[] = [
         22,
       ],
       [
-        0.12,
+        0.1,
         pose(
           {
             t: [-0.1, 0],
@@ -949,10 +930,10 @@ const HOLY: Clip[] = [
           },
           LUNGE,
         ),
-        32,
+        34,
       ],
       [
-        0.2,
+        0.26,
         pose(
           {
             t: [-0.15, 0],
@@ -1030,166 +1011,7 @@ const HOLY: Clip[] = [
   },
 ];
 
-/* ---------- getting out of the way ---------- */
-const EVADES: Partial<Record<Anim, Clip>> = {
-  /** Flat against the wind with the arms behind. */
-  shade: {
-    keys: [
-      [
-        0.24,
-        pose(
-          {
-            body: [0.35, 0],
-            t: [0.85, 0],
-            h: [-0.75, 0],
-            ar: [1.25, 0, -0.35],
-            fr: -0.1,
-            hr: 2.0,
-            al: [1.25, 0, 0.35],
-            fl: -0.1,
-            hl: 2.0,
-            at: [0, -0.36, 0.2],
-          },
-          LUNGE,
-        ),
-        40,
-      ],
-      [0.12, pose({ t: [0.5, -0.5], h: [-0.4, 0.45], at: [0, -0.3, 0] }, LOW), 20],
-    ],
-  },
-  blink: {
-    keys: [
-      [
-        0.17,
-        pose(
-          {
-            t: [-0.3, 0],
-            h: [0.2, 0],
-            ar: [-1.0, 0, 0.7],
-            fr: -1.6,
-            hr: 1.5,
-            al: [-1.0, 0, -0.7],
-            fl: -1.6,
-            at: [0, 0.22, 0],
-          },
-          TUCK,
-        ),
-        36,
-      ],
-      [
-        0.18,
-        pose(
-          {
-            t: [0.25, 0.3],
-            h: [-0.2, -0.25],
-            ar: [-0.6, 0, -0.9],
-            al: [-0.4, 0, 1.1],
-            at: [0, -0.2, 0],
-          },
-          WIDE,
-        ),
-        20,
-      ],
-    ],
-  },
-  parry: {
-    keys: [
-      [
-        0.3,
-        pose(
-          {
-            t: [0.15, -0.35],
-            h: [-0.1, 0.3],
-            al: [-1.55, 0.1, -0.15],
-            fl: [-0.75, -0.7, 0],
-            ar: [0.45, 0, -0.55],
-            fr: -1.1,
-            hr: 2.2,
-            at: [0, -0.18, 0.12],
-          },
-          WIDE,
-        ),
-        44,
-      ],
-    ],
-  },
-  /** The blow goes away with a sweep of the shield. */
-  deflect: {
-    keys: [
-      [
-        0.12,
-        pose(
-          {
-            t: [-0.1, 0.75, -0.1],
-            h: [0, -0.6],
-            al: [-1.7, 0.2, 1.25],
-            fl: [-0.45, -0.3, 0],
-            ar: [0.6, 0, -0.5],
-            fr: -1.7,
-            hr: 2.6,
-            at: [0, -0.1, 0.3],
-          },
-          LUNGE,
-        ),
-        48,
-      ],
-      [
-        0.26,
-        pose(
-          {
-            t: [-0.1, 0.85, -0.1],
-            h: [0, -0.7],
-            al: [-1.6, 0.2, 1.4],
-            fl: [-0.5, -0.3, 0],
-            ar: [0.6, 0, -0.5],
-            fr: -1.7,
-            hr: 2.6,
-            at: [0, -0.12, 0.3],
-          },
-          LUNGE,
-        ),
-        12,
-      ],
-    ],
-  },
-  nova: {
-    keys: [
-      [
-        0.1,
-        pose(
-          {
-            t: [0.55, 0],
-            h: [0.3, 0],
-            ar: [-0.9, 0, 0.5],
-            fr: -1.9,
-            al: [-0.9, 0, -0.5],
-            fl: -1.9,
-            at: [0, -0.32, 0],
-          },
-          PLANT,
-        ),
-        34,
-      ],
-      [
-        0.38,
-        pose(
-          {
-            t: [-0.35, 0],
-            h: [-0.45, 0],
-            ar: [-2.3, 0, -0.95],
-            fr: -0.1,
-            hr: 2.0,
-            al: [-2.3, 0, 0.95],
-            fl: -0.1,
-            hl: -0.6,
-            at: [0, 0.34, 0],
-          },
-          legs([0.15, 0, 0.08], 0.6, [0.3, 0, -0.08], 0.9),
-        ),
-        26,
-      ],
-    ],
-  },
+const FLOURISH: Clips = {
   /** A new weapon comes out with a flourish. */
   swap: {
     keys: [
@@ -1263,6 +1085,7 @@ export const charged = (hold: Hold): Clip => {
 /** What each one adds to what everybody knows how to do. */
 export const clipsOf = (hold: Hold): Clips => ({
   ...EVADES,
+  ...FLOURISH,
   attack: COMBOS[hold],
   ...(hold === 'asesino' && { spin: fluid(whirl(2, 0.055)) }),
   ...(hold === 'punos' && FIST_CLIPS),

@@ -3,6 +3,7 @@ import { ClassId, Hero, Item, Slot } from '../core/models';
 import { Hold, holdOf } from '../core/styles';
 import { bearingOf, MANNERS, ready } from './bearing';
 import { clipsOf } from './combos';
+import { EVADES } from './evasions';
 import { Actor, Clip, Clips, Pose, strideOf } from './actor';
 import { addWeapon, GEAR_SLOTS, paletteOf } from './gear';
 import { mix } from './ink';
@@ -1247,47 +1248,6 @@ const roll: Clip = {
     ],
   ],
 };
-/** A hop backwards without looking away. */
-const backstep: Clip = {
-  keys: [
-    [
-      0.2,
-      {
-        torso: [0.3, -0.3, 0],
-        head: [-0.24, 0.28, 0],
-        armR: [-0.35, 0, -0.55],
-        foreR: [-0.8, 0, 0],
-        handR: [2.2, 0, 0.1],
-        armL: [-0.7, 0, 0.6],
-        foreL: [-0.8, 0, 0],
-        thighL: [-0.95, 0, 0.1],
-        shinL: [0.7, 0, 0],
-        thighR: [0.05, 0, -0.12],
-        shinR: [1.05, 0, 0],
-        at: [0, 0.1, 0],
-      },
-      26,
-    ],
-    [
-      0.2,
-      {
-        torso: [0.36, -0.3, 0],
-        head: [-0.26, 0.28, 0],
-        armR: [-0.2, 0, -0.5],
-        foreR: [-0.8, 0, 0],
-        handR: [2.2, 0, 0.1],
-        armL: [-0.4, 0, 0.55],
-        foreL: [-0.8, 0, 0],
-        thighL: [-0.9, 0.1, 0.12],
-        shinL: [0.95, 0, 0],
-        thighR: [0.15, -0.2, -0.16],
-        shinR: [0.95, 0, 0],
-        at: [0, -0.2, 0],
-      },
-      18,
-    ],
-  ],
-};
 /** A blow too great to stand: down on a knee, and up again. */
 const knock: Clip = {
   keys: [
@@ -1485,7 +1445,7 @@ export const HUMAN_CLIPS: Clips = {
   skid,
   halt,
   sheathe,
-  backstep,
+  backstep: EVADES.backstep,
   knock,
   drink,
   leap,

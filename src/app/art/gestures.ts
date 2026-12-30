@@ -64,6 +64,8 @@ function drive(p: Pose): Pose {
  * far and comes back.
  */
 export function fluid(c: Clip): Clip {
+  // Written whole already.
+  if (c.fluid) return c;
   let { keys } = c;
   const cut = keys.findIndex(([, , s = 18], i) => i > 0 && s >= 34 && (keys[i - 1][2] ?? 18) < 34);
   if (cut < 0) return { ...c, fluid: true };
@@ -115,6 +117,38 @@ const whirl = (dy: number, over: Brief, d = 0.085): K[] =>
     i % 2 ? LUNGE : STEP,
     34,
   ]);
+/** A whole turn: winds up against it, goes round in quarters, and brakes past the end. */
+export const spun = (dy: number, over: Brief): Clip => ({
+  ...clip(
+    [
+      0.045,
+      {
+        ...{ body: [0.05, -0.3], t: [0.45, -0.55], h: [-0.3, 0.6] },
+        ...{ ar: [-1.2, 0, 0.45], fr: -1.2, hr: [2.5, 0, 0.3] },
+        ...{ al: [-0.9, 0, 0.35], fl: -1.4, hl: [2.5, 0, 0.2], at: [0, dy - 0.08, 0] },
+      },
+      LOW,
+      34,
+    ],
+    ...[1, 2, 3, 4].map((i): K => [
+      0.055,
+      { ...over, body: [0.11, (i * PI) / 2], at: [0, dy + (i % 2) * 0.09, 0.09 * i] },
+      i % 2 ? LUNGE : STEP,
+      36,
+    ]),
+    [
+      0.075,
+      {
+        ...over,
+        ...{ body: [0, PI * 2], t: [0.4, 0.75], h: [-0.3, -0.55], at: [0, dy - 0.1, 0.36] },
+        ...{ ar: [-0.8, 0, 0.35], fr: -0.7, al: [-0.5, 0, 1.0], fl: -0.7 },
+      },
+      LOW,
+      24,
+    ],
+  ),
+  fluid: true,
+});
 export const SECOND: Partial<Record<ClassId, Clip[]>> = {
   guerrero: [
     // From the left shoulder down to the right hip, crossing the feet.
@@ -417,18 +451,16 @@ export const SECOND: Partial<Record<ClassId, Clip[]>> = {
       ],
     ),
     // Turns on a bent knee, one blade high and the other low.
-    clip(
-      ...whirl(-0.36, {
-        t: [0.45, -0.25],
-        h: [-0.35, 0.2],
-        ar: [-2.0, 0, -0.95],
-        fr: -0.05,
-        hr: [2.8, 0, -0.2],
-        al: [-0.75, 0, 1.15],
-        fl: -0.05,
-        hl: [2.9, 0, 0.2],
-      }),
-    ),
+    spun(-0.36, {
+      t: [0.45, -0.25],
+      h: [-0.35, 0.2],
+      ar: [-2.0, 0, -0.95],
+      fr: -0.05,
+      hr: [2.8, 0, -0.2],
+      al: [-0.75, 0, 1.15],
+      fl: -0.05,
+      hl: [2.9, 0, 0.2],
+    }),
     // A turn in the air, on its side.
     clip(
       [
@@ -863,7 +895,7 @@ export const SECOND: Partial<Record<ClassId, Clip[]>> = {
     // A backhand of light, unhurried.
     clip(
       [
-        0.13,
+        0.09,
         {
           t: [0, 0.6, -0.08],
           h: [0, -0.5],
@@ -878,7 +910,7 @@ export const SECOND: Partial<Record<ClassId, Clip[]>> = {
         22,
       ],
       [
-        0.12,
+        0.1,
         {
           t: [0.05, -0.35],
           h: [-0.02, 0.3],
@@ -890,10 +922,10 @@ export const SECOND: Partial<Record<ClassId, Clip[]>> = {
           at: [0, -0.04, 0.2],
         },
         LUNGE,
-        32,
+        34,
       ],
       [
-        0.2,
+        0.26,
         {
           t: [0.0, -0.6],
           h: [0, 0.5],
@@ -911,7 +943,7 @@ export const SECOND: Partial<Record<ClassId, Clip[]>> = {
     // The free hand blesses from the lips.
     clip(
       [
-        0.13,
+        0.09,
         {
           t: [0.05, 0.45],
           h: [0.12, -0.35],
@@ -926,7 +958,7 @@ export const SECOND: Partial<Record<ClassId, Clip[]>> = {
         22,
       ],
       [
-        0.12,
+        0.1,
         {
           t: [0.08, -0.4],
           h: [-0.05, 0.35],
@@ -939,10 +971,10 @@ export const SECOND: Partial<Record<ClassId, Clip[]>> = {
           at: [0, -0.04, 0.22],
         },
         STEP,
-        32,
+        34,
       ],
       [
-        0.2,
+        0.26,
         {
           t: [0.02, -0.55],
           h: [0, 0.5],
