@@ -125,7 +125,7 @@ function unlockAll(s: Save): Save {
     realm: {
       x: 0,
       z: 3,
-      face: 0,
+      face: Math.PI,
       map: MAP,
       ...(s.realm?.map === MAP && s.realm),
       towns: TOWNS.map((_, i) => i),

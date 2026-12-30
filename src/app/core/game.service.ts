@@ -893,7 +893,8 @@ export class GameService {
     const r = this.save()?.realm;
     if (r?.map === MAP) return r;
     // The world has grown since: what stood there is now somewhere else.
-    return { ...plaza(TOWNS[0]), face: 0, towns: r?.towns ?? [0], map: MAP };
+    // It looks at the crystal: with it behind, there would be no room for the camera.
+    return { ...plaza(TOWNS[0]), face: Math.PI, towns: r?.towns ?? [0], map: MAP };
   });
   setMode(mode: 'real' | 'virtual') {
     if (this.save()?.mode !== mode) this.patch(() => ({ mode }));
@@ -915,7 +916,7 @@ export class GameService {
     const to =
       tent && far(tent) < gap(near)
         ? { x: tent.x + Math.sin(tent.a) * 2.4, z: tent.z + Math.cos(tent.a) * 2.4, face: tent.a }
-        : { ...plaza(TOWNS[near]), face: 0 };
+        : { ...plaza(TOWNS[near]), face: Math.PI };
     this.patch(() => ({ hp: 1, realm: { ...r, ...to } }));
   }
 
