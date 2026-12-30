@@ -82,10 +82,12 @@ import { wide } from '../ui/wide';
           [aim]="
             step() === 1
               ? wide()
-                ? 1.5
+                ? look().body === 'a'
+                  ? 1.61
+                  : 1.42
                 : look().body === 'a'
-                  ? 1.2
-                  : 1.06
+                  ? 1.31
+                  : 1.17
               : wide()
                 ? 0.86
                 : step()

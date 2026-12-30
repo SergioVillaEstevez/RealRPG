@@ -499,6 +499,21 @@ const OWN = new Set(
 );
 const NONE = new Quaternion();
 
+/** How much longer some bones are in who is played: tall because of the legs, with the same head. */
+const LONG: [RegExp, number][] = [
+  [/(Upper|Lower)Leg$/, 1.12],
+  [/^(spine|chest|upperChest)$/, 1.04],
+  [/(Upper|Lower)Arm$/, 1.05],
+];
+/** The cape grows with the back and the legs. */
+const LONG_CLOTH = 1.09;
+/** Makes something longer along the arm, or along the rest of the body. */
+const stretch = (v: Vector3, k: number, arm: boolean) => (arm ? (v.x *= k) : (v.y *= k), v);
+/** What takes the points of a bone to where it is, made longer from its joint on. */
+const homeOf = (at: Vector3, k = 1, arm = false) =>
+  new Matrix4()
+    .makeScale(arm ? k : 1, arm ? 1 : k, 1)
+    .multiply(new Matrix4().makeTranslation(-at.x, -at.y, -at.z));
 export class Puppet {
   readonly group = new Group();
   private readonly bones: Record<string, Bone> = {};
@@ -519,6 +534,10 @@ export class Puppet {
   private lung = 0;
   /** Which hands hold something. */
   readonly full = { L: false, R: false };
+  /** Where each joint is once it has grown; `rest` is where the model was drawn. */
+  private readonly grown: Record<string, Vector3> = {};
+  /** How many times taller it is than the ones that do not grow. */
+  readonly stature: number;
   /** From the size of the model to the one of the game. */
   private readonly size: number;
   /** From the middle of the legs to the joint of the hips. */
@@ -545,12 +564,19 @@ export class Puppet {
       if (b.p < 0) this.group.add(bone);
       else {
         const up = info.bones[b.p].n;
-        bone.position.sub(this.rest[up]);
+        this.reach(up, bone.position.sub(this.rest[up]));
         this.bones[up].add(bone);
       }
+      const at = (this.grown[b.n] = bone.position.clone());
+      if (b.p >= 0) at.add(this.grown[info.bones[b.p].n]);
     });
-    const { rest } = this;
-    this.size = (look.body === 'b' ? 1.7 : 1.82) / (info.head[1] + info.top);
+    const { rest, grown } = this;
+    // The feet stay on the ground, and all the rest goes up.
+    const rise = rest['leftFoot'].y - grown['leftFoot'].y;
+    Object.values(grown).forEach((v) => (v.y += rise));
+    const top = info.head[1] + info.top;
+    this.stature = 1 + (grown['head'].y - rest['head'].y) / top;
+    this.size = (look.body === 'b' ? 1.7 : 1.82) / top;
     this.group.scale.setScalar(this.size);
     const legs = rest['leftUpperLeg'].clone().add(rest['rightUpperLeg']).multiplyScalar(0.5);
     this.sit = rest['hips'].clone().sub(legs);
@@ -595,12 +621,23 @@ export class Puppet {
       this.dress(p, own, brim);
       this.hang(p, own, k);
     }
-    for (const [i, x, y, z, r] of info.balls)
-      this.balls.push({ bone: this.bones[info.bones[i].n], at: new Vector3(x, y, z), r });
+    for (const [i, x, y, z, r] of info.balls) {
+      const n = info.bones[i].n;
+      this.balls.push({ bone: this.bones[n], at: this.reach(n, new Vector3(x, y, z)), r });
+    }
     this.arm(names.body, body);
     this.lend();
     this.clench();
     rig.root.add(this.group);
+  }
+
+  /** How much longer a bone is: the neighbours do not grow. */
+  private long(name: string) {
+    return this.look.extra ? 1 : (LONG.find(([n]) => n.test(name))?.[1] ?? 1);
+  }
+  /** Where something that hangs from a bone goes, when that bone is longer. */
+  private reach(name: string, v: Vector3) {
+    return stretch(v, this.long(name), name.endsWith('Arm'));
   }
 
   private dress(p: Piece, bones: Bone[], brim: Vector2) {
@@ -670,8 +707,8 @@ export class Puppet {
       return m;
     };
     const bind = bones.map((_, i) => {
-      const [x, y, z] = p.info.bones[i].at;
-      return new Matrix4().makeTranslation(-x, -y, -z);
+      const { n, at } = p.info.bones[i];
+      return homeOf(new Vector3(...at), this.long(n), n.endsWith('Arm'));
     });
     const frame = new Skeleton(bones, bind);
     const add = (m: ShaderMaterial | ShaderMaterial[], ink: boolean) => {
@@ -701,22 +738,26 @@ export class Puppet {
     if (!set) return;
     const seats = SEATS.map((s) => {
       const seat = new Bone();
-      seat.position.copy(joint(originOf(s))).sub(joint(s.bone));
+      this.reach(s.bone, seat.position.copy(joint(originOf(s))).sub(joint(s.bone)));
       this.bones[s.bone].add(seat);
       if (s.half) this.loose.push([seat, this.bones[s.half[0]], s.half[1]]);
       return seat;
     });
     const threads: Bone[] = [];
+    const cloth = look.extra ? 1 : LONG_CLOTH;
     for (const { up, at, way } of set.joints) {
       const bone = new Bone();
       const over = typeof up === 'string';
       bone.position.copy(at).sub(over ? joint(up) : set.joints[up].at);
+      if (over) this.reach(up, bone.position);
+      else stretch(bone.position, cloth, false);
       (over ? this.bones[up] : threads[up]).add(bone);
       threads.push(bone);
+      const far = stretch(way.clone(), cloth, false);
       this.strands.push({
         bone,
-        axis: way.clone().normalize(),
-        long: way.length(),
+        axis: far.clone().normalize(),
+        long: far.length(),
         k: 1.1,
         g: 0.5,
         d: 0.36,
@@ -726,10 +767,12 @@ export class Puppet {
         old: new Vector3(),
       });
     }
-    const bind = [...set.homes, ...set.joints.map((j) => j.at)];
     const frame = new Skeleton(
       [...seats, ...threads],
-      bind.map((p) => new Matrix4().makeTranslation(-p.x, -p.y, -p.z)),
+      [
+        ...SEATS.map((s, i) => homeOf(set.homes[i], this.long(s.bone), s.bone.endsWith('Arm'))),
+        ...set.joints.map((j) => homeOf(j.at, cloth)),
+      ],
     );
     for (const like of [rig.skin.fill, rig.skin.ink]) {
       const m = new ShaderMaterial({
@@ -776,9 +819,9 @@ export class Puppet {
   }
   /** Gives its measures to the bones that move it, so that feet and weapons are where they are seen. */
   private lend() {
-    const { rest, size, rig } = this;
+    const { grown, size, rig } = this;
     const b = rig.bones;
-    const at = (n: string) => rest[n].clone().multiplyScalar(size);
+    const at = (n: string) => grown[n].clone().multiplyScalar(size);
     const y = at('leftUpperLeg').y + 0.02;
     rig.rest['bodyPos'] = [0, y, 0];
     b['body'].position.y = y;

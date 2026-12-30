@@ -1901,7 +1901,7 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
 function buildPuppet(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>): Actor {
   arm(rig, hero, equip);
   const puppet = new Puppet(rig, hero.look, !!equip.arma && hero.cls === 'guerrero', equip);
-  const a = finish(rig, hero, equip, false);
+  const a = finish(rig, hero, equip, puppet.stature);
   a.puppet = puppet;
   return a;
 }
@@ -1912,12 +1912,12 @@ function arm(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>) {
   if (equip.arma && hero.cls === 'arquero') rig.bone('string', 'armsL', [0, 0, 0]);
   if (equip.arma) addWeapon(rig, hero.cls, equip.arma, 'armsR', 'armsL');
 }
-function finish(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>, bare = true): Actor {
-  if (bare) arm(rig, hero, equip);
+function finish(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>, stature?: number): Actor {
+  if (!stature) arm(rig, hero, equip);
   const hold = holdOf({ hero, equip });
   const a = new Actor(
     rig.bake(),
-    1.88,
+    1.88 * (stature ?? 1),
     STAND[hold],
     { ...HUMAN_CLIPS, ...clipsOf(hold), ...bearingOf(hold) },
     humanMotion,

@@ -1169,9 +1169,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const seat = back.localToWorld(new Vector3(0, up / k - high, on / k));
       const tip = back.getWorldQuaternion(new Quaternion());
       const lie = new Euler().setFromQuaternion(tip, 'YXZ');
-      const { root } = this.hero;
+      const { root, rig } = this.hero;
+      const sit = rig.rest['bodyPos'][1] - 0.09;
       root.rotation.set(lie.x * 0.45, this.face, lie.z * 0.8, 'YXZ');
-      root.position.copy(seat).sub(new Vector3(0, 0.92, 0).applyEuler(root.rotation));
+      root.position.copy(seat).sub(new Vector3(0, sit, 0).applyEuler(root.rotation));
     }
     if (this.flight) return this.fly(k);
     if (this.talk()) return this.close(k);

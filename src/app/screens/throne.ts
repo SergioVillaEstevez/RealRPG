@@ -37,8 +37,8 @@ import { HunterView } from '../ui/hunter-view';
         <app-hunter-view
           [hero]="s.hero"
           [equip]="s.equip"
-          [distance]="5.3"
-          [aim]="1.02"
+          [distance]="5.6"
+          [aim]="1.07"
           [monarch]="shown().id"
         />
         <div class="picks" role="radiogroup" aria-label="Monarcas">

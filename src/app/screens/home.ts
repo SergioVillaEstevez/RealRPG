@@ -33,8 +33,8 @@ import { wide } from '../ui/wide';
           <app-hunter-view
             [hero]="s.hero"
             [equip]="s.equip"
-            [distance]="wide() ? 5.3 : 6.7"
-            [aim]="wide() ? 0.94 : 0.72"
+            [distance]="wide() ? 5.6 : 7.1"
+            [aim]="wide() ? 0.99 : 0.76"
           />
         }
         @if (hasFlat) {
