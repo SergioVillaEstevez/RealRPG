@@ -1,6 +1,7 @@
 import { CLASSES } from './data';
 import type { Skill } from './data';
 import { ClassId, Item, Save } from './models';
+import { MOVES } from './strings';
 
 /** What one fights with: the weapon of a role, or nothing but the hands. */
 export type Hold = ClassId | 'punos';
@@ -26,6 +27,8 @@ export interface Step {
   /** Damage of each hit, as a part of the attack. */
   mult: number;
   hits?: number;
+  /** Seconds between those hits. */
+  gap?: number;
   /** Metres it reaches and half the angle it opens, for blades. */
   reach?: number;
   half?: number;
@@ -161,15 +164,9 @@ export const STYLES: Record<Hold, Style> = {
   punos: {
     icon: 'fist',
     arm: 'Puños',
-    text: 'Puñetazos, codos, rodillas y patadas. Cinco golpes por cadena, y el gancho aturde.',
+    text: 'Puños con un botón y patadas con otro. Según cómo los mezcles, el combo acaba de una manera.',
     color: '#ff9d4a',
-    steps: [
-      { cd: 0.25, mult: 0.44, reach: 2, half: 0.8, at: 0.09 },
-      { cd: 0.27, mult: 0.52, reach: 2, half: 0.8, at: 0.1 },
-      { cd: 0.33, mult: 0.66, reach: 2, half: 1, at: 0.12 },
-      { cd: 0.42, mult: 0.86, reach: 2, half: 0.9, stun: 0.4, at: 0.15 },
-      { cd: 0.66, mult: 1.5, reach: 2.4, half: 1.5, at: 0.24 },
-    ],
+    steps: MOVES,
     dodge: 'rueda',
   },
 };
@@ -249,6 +246,7 @@ export function weighty(cls: Hold): Step[] {
       cd: s.cd * k,
       mult: s.mult * k * 1.05,
       at: (s.at ?? 0.15) * k,
+      ...(s.gap && { gap: s.gap * k }),
     }));
     slowed.set(cls, l);
   }

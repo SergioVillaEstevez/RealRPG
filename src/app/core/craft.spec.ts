@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { felled, MAT_IDS, RECIPES } from './craft';
+import { felled, madeAt, MAT_IDS, RECIPES } from './craft';
+import { ARMS } from './data';
 import { GameService } from './game.service';
 import { Item } from './models';
 import { propsNear, sources, stuffOf } from './realm';
@@ -49,14 +50,12 @@ describe('Recolectar y fabricar', () => {
   });
 
   it('con diamantes se forja equipo de rango A o mejor', () => {
-    for (const [id, slot] of [
-      ['filo', 'arma'],
-      ['coraza', 'pecho'],
-    ]) {
-      const item = game.craft(id) as Item;
-      expect(item.slot).toBe(slot);
-      expect(item.rank).toBeGreaterThanOrEqual(4);
-    }
+    const item = game.craft('coraza') as Item;
+    expect(item.slot).toBe('pecho');
+    expect(item.rank).toBeGreaterThanOrEqual(4);
+    // The recipe of the blade is not in the list; asked for all the same, it gives no weapon.
+    expect(madeAt('herrero').some((r) => r.id === 'filo')).toBe(ARMS);
+    expect((game.craft('filo') as Item).slot === 'arma').toBe(ARMS);
   });
 
   it('sin materiales no se fabrica nada', () => {

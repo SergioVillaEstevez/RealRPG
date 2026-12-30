@@ -1,6 +1,7 @@
 import { Component, input } from '@angular/core';
 import type { Arena } from '../screens/arena';
 import { spellOf } from '../art/spells';
+import { ChainView } from './chain';
 import { CueKey } from './cue';
 import { Icon } from './icon';
 import { SkillGlyph } from './skill-glyph';
@@ -243,7 +244,7 @@ export class DuelBars {
 @Component({
   selector: 'app-duel-pad',
   host: { 'data-mute': '' },
-  imports: [CueKey, Icon, SkillGlyph],
+  imports: [ChainView, CueKey, Icon, SkillGlyph],
   template: `
     @let a = of();
     @let e = a.evasion();
@@ -290,6 +291,19 @@ export class DuelBars {
         <b class="wait num">{{ secs(a.duel()!.dodgeCd) }}</b>
       }
     </button>
+    @if (!a.flying()) {
+      <button
+        class="move kick"
+        (pointerdown)="a.hold($event, 'k')"
+        (pointerup)="a.unhold()"
+        (pointercancel)="a.unhold()"
+        (lostpointercapture)="a.unhold()"
+        (keydown.enter)="a.strike('k')"
+      >
+        <app-icon name="kick" [size]="34" /><span>Patada</span><app-cue k="kick" />
+      </button>
+    }
+    <app-chain [of]="a.duel()" />
     @if (!a.shape() && a.rack().length > 1) {
       <div class="rack" [class.open]="a.choosing()">
         @if (a.choosing()) {
@@ -313,7 +327,7 @@ export class DuelBars {
               (click)="a.choosing.set(true)"
               [attr.aria-label]="'Cambiar de arma. Llevas ' + w.arm"
             >
-              <app-icon [name]="w.icon" [size]="24" /><app-cue k="arms" />
+              <app-icon [name]="w.icon" [size]="24" />
             </button>
           }
         }

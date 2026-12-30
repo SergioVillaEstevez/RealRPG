@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Location } from '@angular/common';
-import { RANK_COLORS, SLOTS } from '../core/data';
+import { ARMS, RANK_COLORS, WORN } from '../core/data';
 import { ELEMENT_IDS, ELEMENTS, ElementId, elementOf } from '../core/elements';
 import { GameService } from '../core/game.service';
 import { Item, Slot } from '../core/models';
@@ -57,9 +57,15 @@ const REST = 10 * 60_000;
                 <button class="cut" [class.on]="tab() === 'forjar'" (click)="tab.set('forjar')">
                   Forjar
                 </button>
-                <button class="cut" [class.on]="tab() === 'encantar'" (click)="tab.set('encantar')">
-                  Encantar
-                </button>
+                @if (armed) {
+                  <button
+                    class="cut"
+                    [class.on]="tab() === 'encantar'"
+                    (click)="tab.set('encantar')"
+                  >
+                    Encantar
+                  </button>
+                }
               </div>
               @if (tab() === 'mejorar') {
                 <div class="grid">
@@ -388,14 +394,15 @@ export class Shop {
   protected readonly sign = { herrero: '鍛冶', alquimista: '薬', taberna: '酒場' }[
     this.spot.kind as 'herrero' | 'alquimista' | 'taberna'
   ];
-  protected readonly slots = SLOTS;
+  protected readonly slots = WORN;
+  protected readonly armed = ARMS;
   protected readonly colors = RANK_COLORS;
   protected readonly max = MAX_PLUS;
   protected readonly cost = upgradeCost;
   protected readonly chance = upgradeChance;
   protected readonly tab = signal<'mejorar' | 'forjar' | 'encantar'>('mejorar');
   protected readonly id = signal(this.game.save()?.equip.arma?.id ?? '');
-  protected readonly slot = signal<Slot>('arma');
+  protected readonly slot = signal<Slot>(WORN[0].id);
   protected readonly made = signal<Item | null>(null);
   protected readonly flash = signal<'ok' | 'fail' | null>(null);
   protected readonly items = computed(() => {

@@ -3,7 +3,8 @@ import { ClassId, Derived, Encounter, Foe } from './models';
 import { Rng } from './rng';
 import { AFFINITY, ElementId, ELEMENTS } from './elements';
 import { Kit, noBonus } from './skills';
-import { Evasion, EVASIONS, STYLES } from './styles';
+import { follow, Limb } from './strings';
+import { Evasion, EVASIONS, Hold, STYLES } from './styles';
 
 export type CombatEvent =
   /** Negative numbers are the player's creatures, from -1 down. */
@@ -129,6 +130,9 @@ export class Combat {
   }[] = [];
   private dot = 0;
   private revived = false;
+  /** The way out of a blow, and the string that is being given, press by press. */
+  readonly evasion: Evasion;
+  trail = '';
   private readonly rng: Rng;
   /** Time until each creature attacks again. They take no damage. */
   private readonly pets: { atk: number; cd: number }[];
@@ -142,7 +146,10 @@ export class Combat {
     allies: (Derived & { cls: ClassId })[] = [],
     public potions = 0,
     readonly kit: Kit = { bonus: noBonus(), skills: CLASSES[cls].skills },
+    /** What the player fights with: the weapon of the class, or nothing. */
+    readonly hold: Hold = cls,
   ) {
+    this.evasion = kit.dodge ?? STYLES[hold].dodge;
     this.rng = new Rng(enc.seed ^ 0x5bd1e995);
     const fighter = (d: Derived, c: ClassId, f = 1): Fighter => ({
       hp: Math.max(1, Math.round(d.hp * f)),
@@ -176,17 +183,21 @@ export class Combat {
     return this.pause > 0 || !!this.over;
   }
 
-  attack(): boolean {
+  attack(limb: Limb = 'p'): boolean {
     if (this.busy || this.attackCd > 0 || this.dodging > 0) return false;
-    const chain = STYLES[this.cls].steps;
-    this.link = this.time - this.last < 1.15 ? (this.link + 1) % chain.length : 0;
+    const chain = STYLES[this.hold].steps;
+    const on = this.time - this.last < 1.15;
+    if (this.hold === 'punos') {
+      const next = follow(on ? this.trail : '', limb);
+      [this.trail, this.link] = [next.path, next.step];
+    } else this.link = on ? (this.link + 1) % chain.length : 0;
     this.last = this.time;
     const s = chain[this.link];
     this.attackCd = s.cd / this.me.haste;
     this.events.push({ t: 'attack', who: 0, step: this.link });
     for (let i = 0; i < (s.hits ?? 1); i++)
       this.queue.push({
-        at: this.time + (s.at ?? 0.12) + i * 0.09,
+        at: this.time + (s.at ?? 0.12) + i * (s.gap ?? 0.09),
         // Standing still, some of the time goes in nothing: here all blows land.
         amount: s.mult * 0.94,
         color: '',
@@ -202,7 +213,7 @@ export class Combat {
     this.dodgeCd = DODGE_CD;
     this.dodging = DODGE_TIME;
     this.perfect = this.windup > 0 && this.windup < 0.3;
-    const kind = STYLES[this.cls].dodge;
+    const kind = this.evasion;
     const { rest } = EVASIONS[kind];
     const trick = (kind === 'clon' || kind === 'destello') && this.trickCd <= 0;
     this.events.push({ t: 'dodge', perfect: this.perfect, kind, trick });
@@ -419,7 +430,7 @@ export class Combat {
         this.counter = true;
         this.mana = Math.min(100, this.mana + 18);
         this.ult = Math.min(100, this.ult + 14);
-        if (STYLES[this.cls].dodge === 'parada') {
+        if (this.evasion === 'parada') {
           this.daze(1.2);
           this.events.push({ t: 'parry' });
         }

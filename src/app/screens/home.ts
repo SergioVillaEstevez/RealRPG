@@ -7,15 +7,18 @@ import { choose, level, LEVELS, wanted } from '../art/quality';
 import { GameService } from '../core/game.service';
 import { HunterView } from '../ui/hunter-view';
 import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
+import { ComboList } from '../ui/chain';
 import { Controls, Cue, CUES } from '../ui/controls';
 import { Icon } from '../ui/icon';
 
-type Panel = 'atributos' | 'opciones' | 'sonido' | 'controles' | 'codigo' | 'borrar' | null;
+type Panel =
+  'atributos' | 'opciones' | 'sonido' | 'controles' | 'combos' | 'codigo' | 'borrar' | null;
 const PANELS = {
   atributos: 'Atributos',
   opciones: 'Opciones',
   sonido: 'Sonido',
   controles: 'Teclado y mando',
+  combos: 'Combos',
   codigo: 'Código',
   borrar: 'Eliminar personaje',
 };
@@ -23,7 +26,7 @@ import { wide } from '../ui/wide';
 
 @Component({
   selector: 'app-home',
-  imports: [HunterView, Splash, Icon, RouterLink],
+  imports: [ComboList, HunterView, Splash, Icon, RouterLink],
   template: `
     @if (game.save(); as s) {
       <div class="screen">
@@ -188,9 +191,12 @@ import { wide } from '../ui/wide';
                     <tr>
                       <td>Soltar el ratón, volver</td>
                       <td>Esc</td>
-                      <td>{{ controls.padName('dodge') }}</td>
+                      <td>{{ controls.padName('kick') }}</td>
                     </tr>
                   </table>
+                }
+                @case ('combos') {
+                  <app-combos />
                 }
                 @case ('sonido') {
                   @for (l of mixer; track l.id) {
@@ -234,6 +240,14 @@ import { wide } from '../ui/wide';
                     </span>
                     <app-icon name="next" />
                   </a>
+                  <button class="opt" (click)="panel.set('combos')">
+                    <app-icon name="fist" [size]="28" />
+                    <span class="grow">
+                      <b>Combos</b>
+                      <span>Puños y patadas, y en qué acaba cada mezcla</span>
+                    </span>
+                    <app-icon name="next" />
+                  </button>
                   <button class="opt" (click)="panel.set('controles')">
                     <app-icon name="pad" [size]="28" />
                     <span class="grow">
@@ -342,9 +356,8 @@ import { wide } from '../ui/wide';
                 }
                 @case ('borrar') {
                   <p>
-                    Se borra a {{ s.hero.name }} y todo lo que tiene: armas, armaduras, mochila,
-                    oro, esencia, nivel, habilidades, misiones, logros y códice. No se puede
-                    deshacer.
+                    Se borra a {{ s.hero.name }} y todo lo que tiene: armaduras, mochila, oro,
+                    esencia, nivel, habilidades, misiones, logros y códice. No se puede deshacer.
                   </p>
                   <div class="row">
                     <button class="btn ghost grow" (click)="panel.set('opciones')">

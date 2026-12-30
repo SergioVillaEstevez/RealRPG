@@ -142,7 +142,7 @@ const MOOD = { piece: 'torre' as const, air: { viento: 0.8, crujidos: 0.4 } };
           (lostpointercapture)="unhold()"
           (keydown.enter)="strike()"
         >
-          <app-icon name="sword" [size]="34" /><span>Atacar</span><app-cue k="hit" />
+          <app-icon name="fist" [size]="34" /><span>Puño</span><app-cue k="hit" />
         </button>
       }
       <app-duel-pad [of]="this" />

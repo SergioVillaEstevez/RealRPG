@@ -46,29 +46,30 @@ describe('controls', () => {
     expect(beyond(box(0, 0), all, -1, 0)).toBe(-1);
   });
   it('gives each thing its own key and button', () => {
-    const all = Object.values(CUES);
-    expect(new Set(all.map((c) => c.key)).size).toBe(all.length);
-    // The one that fixes a foe turns the view when there is none.
-    expect(CUES.camera.pad).toBe(CUES.lock.pad);
-    // And the power of the Seven waits while one flies: its button comes down.
-    expect(CUES.sink.pad).toBe(CUES.boon.pad);
-    expect(new Set(all.map((c) => `${c.hold}${c.pad}`)).size).toBe(all.length - 2);
+    const all = Object.entries(CUES);
+    expect(new Set(all.map(([, c]) => c.key)).size).toBe(all.length);
+    // Those that share a button are never there at the same time.
+    const shared = [...new Set(all.map(([, c]) => c.pad))]
+      .map((p) => all.filter(([, c]) => c.pad === p).map(([k]) => k))
+      .filter((l) => l.length > 1);
+    expect(shared).toEqual([
+      ['kick', 'sink', 'spin'],
+      ['use', 'boon'],
+      ['lock', 'camera'],
+    ]);
   });
-  it('casts with L1 and any of the four, and does nothing else with them', () => {
+  it('punches with the square, kicks with the circle and casts with R1, R2 and L1', () => {
     const none = { x: 0, y: 0 };
     const done = (...on: (keyof typeof PAD)[]) => {
       const now = Object.keys(PAD).map((k) => on.includes(k as keyof typeof PAD));
       const p = new PadState(none, none, now, []);
       return (Object.keys(CUES) as Cue[]).filter((c) => p.did(c));
     };
-    expect([done('lb', 'x'), done('lb', 'y'), done('lb', 'b')]).toEqual([
-      ['one'],
-      ['two'],
-      ['ult'],
-    ]);
-    expect([done('x'), done('y'), done('b')]).toEqual([['potion'], ['use'], ['dodge']]);
-    expect(done('lb')).toEqual([]);
-    expect(done('lb', 'a')).toEqual(['art']);
-    expect(done('a')).toEqual(['jump']);
+    expect(done('x')).toEqual(['hit']);
+    expect(done('b')).toContain('kick');
+    expect([done('rb'), done('rt'), done('lb')]).toEqual([['one'], ['two'], ['ult']]);
+    expect([done('lt'), done('a')]).toEqual([['dodge'], ['jump']]);
+    // They do not wait for each other: one can cast with the fist still down.
+    expect(done('x', 'rb')).toEqual(['hit', 'one']);
   });
 });

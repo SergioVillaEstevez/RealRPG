@@ -11,6 +11,11 @@ export const RANK_COLORS = [
   '#ff4f6d',
 ] as const;
 
+/**
+ * Whether there are weapons in the game. Without them everybody fights with the body and the gift:
+ * those that a save had wait in its rack, and nothing shows, drops or makes any.
+ */
+export const ARMS: boolean = false;
 export const SLOTS: { id: Slot; label: string }[] = [
   { id: 'arma', label: 'Arma' },
   { id: 'casco', label: 'Casco' },
@@ -20,12 +25,14 @@ export const SLOTS: { id: Slot; label: string }[] = [
   { id: 'capa', label: 'Capa' },
   { id: 'reliquia', label: 'Reliquia' },
 ];
+/** Those that can be worn now. */
+export const WORN = SLOTS.filter((s) => ARMS || s.id !== 'arma');
 
 export const STATS: { id: StatId; label: string; hint: string }[] = [
-  { id: 'fuerza', label: 'Fuerza', hint: 'Ataque con espada, sola o con escudo' },
-  { id: 'agilidad', label: 'Agilidad', hint: 'Velocidad. Ataque con duales y arco' },
+  { id: 'fuerza', label: 'Fuerza', hint: 'Ataque. Cuenta tu mejor atributo de los tres' },
+  { id: 'agilidad', label: 'Agilidad', hint: 'Velocidad de los golpes y ataque' },
   { id: 'vitalidad', label: 'Vitalidad', hint: 'Vida y defensa' },
-  { id: 'inteligencia', label: 'Inteligencia', hint: 'Ataque con báculo y cetro' },
+  { id: 'inteligencia', label: 'Inteligencia', hint: 'Ataque, para quien pelea con la cabeza' },
   { id: 'percepcion', label: 'Percepción', hint: 'Golpes críticos' },
 ];
 

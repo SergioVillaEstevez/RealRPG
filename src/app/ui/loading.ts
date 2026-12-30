@@ -36,7 +36,8 @@ const POSTERS: Poster[] = [
   },
 ];
 const TIPS = [
-  'Cada cinco niveles despiertas otra clase y te llevas su arma.',
+  'Puño, puño, patada. Patada, puño, patada. Cada mezcla acaba de una manera distinta.',
+  'Levanta a un monstruo con un gancho y sigue pegándole antes de que caiga.',
   'Esquivar siempre gana: puedes rodar en mitad de un golpe y elegir hacia dónde.',
   'Los cofres de los campamentos no se abren hasta que cae el último guardián.',
   'De noche salen otros monstruos. Pegan más y dan más.',

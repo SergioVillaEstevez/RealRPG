@@ -1,4 +1,5 @@
 import { ClassId } from '../core/models';
+import { MOVES } from '../core/strings';
 import { Hold } from '../core/styles';
 import { Clip, Clips, Pose } from './actor';
 import { CHARGE, FISTS, FIST_CLIPS, fluid, SECOND, spun } from './gestures';
@@ -636,7 +637,7 @@ const COMBOS: Record<Hold, Clip[]> = {
   mago: both(STAFF, SECOND.mago),
   arquero: both(BOW, BOW2),
   sanador: both(HOLY, SECOND.sanador),
-  punos: FISTS.map(fluid),
+  punos: MOVES.map((m) => fluid(FISTS[m.clip])),
 };
 /** The great blow of each weapon, held back until it is let go: the feet stay on the ground. */
 export const charged = (hold: Hold): Clip => {

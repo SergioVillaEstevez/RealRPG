@@ -1,3 +1,4 @@
+import { MOVES } from '../core/strings';
 import { Hold, weighty } from '../core/styles';
 import type { Anim, Clip } from './actor';
 import type { Take } from './mover';
@@ -19,22 +20,35 @@ export function impactOf(c: Clip): number {
 /** The move, where it begins, where it lands, where it is over, and how fast it goes on after that. */
 const part = (move: string, from: number, hit: number, to: number, rate = 1, more: Partial<Take> = {}): Part => ({ move, from, hit, to, rate, ...more }); // prettier-ignore
 const TWO = { both: true };
+const FREE = { free: true, way: 0.25 };
 
+/** Every blow of the fists and of the legs. One foot ahead all along, and the hip behind each. */
+const HANDS: Record<string, Part> = {
+  directo: part('jab', 0.2, 0.4, 0.9, 1.3, { flip: true }),
+  cruzado: part('cross', 0.17, 0.4, 1.4, 1.3, { flip: true }),
+  gancho: part('hook-right', 0.14, 0.4, 1.25, 1.3),
+  reves: part('backfist', 0.12, 0.42, 1.25, 1.3),
+  rafaga: part('flurry', 0.12, 0.42, 2, 2.05),
+  ascenso: part('comet', 0.2, 0.5, 1.8, 1.75, FREE),
+  codo: part('spin-elbow', 0.16, 0.53, 1.45, 1.2),
+  palmas: part('wave', 0.24, 0.6, 1.7, 1.3),
+  meteoro: part('comet', 0.26, 1.21, 1.9, 1.7, FREE),
+  frontal: part('front-kick', 0.12, 0.4, 1.25, 1.35),
+  circular: part('roundhouse', 0.04, 0.29, 1.2, 1.3),
+  lateral: part('side-kick', 0.1, 0.42, 1.25, 1.35),
+  tornado: part('tornado-kick', 0.16, 0.66, 1.55, 1.3, FREE),
+  hacha: part('axe-kick', 0.16, 0.6, 1.4, 1.3),
+  doble: part('air-kicks', 0.16, 0.43, 1.6, 2.1, FREE),
+  huracan: part('crescent-spin', 0.06, 0.5, 1.45, 1.25),
+  rodilla: part('flying-knee', 0.14, 0.58, 1.4, 1.35, FREE),
+  superman: part('superman-punch', 0.14, 0.58, 1.5, 1.35, FREE),
+  volador: part('flying-kick', 0.12, 0.66, 1.45, 1.35, FREE),
+  demoledor: part('haymaker', 0.2, 0.6, 1.4, 1.2),
+  guillotina: part('flip-heel', 0.14, 0.8, 1.55, 1.3, FREE),
+};
 /** Each way of fighting twice, as its blows are given one way and then the other. */
 const BLOWS: Record<Hold, (Part | null)[]> = {
-  // One foot ahead all along: the hands take turns, and the hip is behind each of them.
-  punos: [
-    part('jab', 0.2, 0.4, 0.9, 1.3, { flip: true }),
-    part('cross', 0.17, 0.4, 1.4, 1.3, { flip: true }),
-    part('hook-right', 0.14, 0.4, 1.25, 1.3),
-    part('uppercut-left', 0.1, 0.4, 1.35, 1.2),
-    part('spin-back-kick', 0.04, 0.5, 1.35, 1.25),
-    part('jab', 0.2, 0.4, 0.9, 1.3, { flip: true }),
-    part('body-hook', 0.16, 0.4, 1.35, 1.3),
-    part('front-kick', 0.12, 0.4, 1.25, 1.35),
-    part('uppercut-right', 0.08, 0.42, 1.3, 1.2),
-    part('capoeira', 0.02, 0.48, 1.4, 1.25),
-  ],
+  punos: MOVES.map((m) => HANDS[m.id]),
   guerrero: [
     part('great-across', 0.2, 0.6, 1.9, 1.3, TWO),
     part('great-cleave', 0.38, 0.74, 1.8, 1.25),

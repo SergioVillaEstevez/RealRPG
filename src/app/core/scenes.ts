@@ -61,7 +61,7 @@ export const SCENES: Scene[] = [
       {
         at: 'prado',
         hit: 'luz',
-        text: 'Despiertas en un prado. A tu alrededor, clavadas en la hierba, hay armas de otros. Solo una te obedece.',
+        text: 'Despiertas en un prado. A tu alrededor, clavadas en la hierba, hay espadas de otros. Ninguna te hace falta: cierras los puños y algo dentro contesta.',
       },
       {
         at: 'prado',
@@ -218,7 +218,7 @@ export const SCENES: Scene[] = [
       {
         at: 'prado',
         view: 1,
-        text: 'Todos los que oyeron las puertas empezaron igual. Un prado, una mañana, un arma en la hierba.',
+        text: 'Todos los que oyeron las puertas empezaron igual. Un prado, una mañana, las manos vacías.',
       },
       { at: 'doble', view: 1, text: 'Vuelves al tuyo. Ya hay alguien esperándote.' },
     ],
@@ -297,7 +297,7 @@ export const SCENES: Scene[] = [
       {
         at: 'puerta',
         view: 1,
-        text: 'También entrarán monstruos. Lo sabes. Por eso no sueltas el arma.',
+        text: 'También entrarán monstruos. Lo sabes. Por eso no bajas los puños.',
       },
       LAST,
     ],

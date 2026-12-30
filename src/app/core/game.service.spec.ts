@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { ARMS } from './data';
 import { GameService } from './game.service';
 import { itemKey, TOTAL_ITEMS, TOTAL_MONSTERS } from './lore';
 import { Encounter, Hero } from './models';
@@ -90,7 +91,7 @@ describe('GameService', () => {
     expect(s.codex!.items.length).toBe(TOTAL_ITEMS);
     expect(Object.keys(s.codex!.kills).length).toBe(TOTAL_MONSTERS);
     expect(Object.values(s.equip).every((i) => i.rank === 5)).toBe(true);
-    expect(s.bag.some((i) => i.id === 'inicio-arma')).toBe(true);
+    expect(s.rack!.some((i) => i.id === 'inicio-arma')).toBe(true);
     expect(game.chapter()).toBe(STORY.length);
     expect(game.feats().filter((f) => f.tier < 3)).toEqual([]);
     const nodes = TREES.guerrero.flatMap((b) => b.nodes);
@@ -129,7 +130,7 @@ describe('GameService', () => {
       undefined,
       undefined,
     ]);
-    expect(Object.keys(s.equip).sort()).toEqual(['arma', 'botas', 'pecho']);
+    expect(Object.keys(s.equip).sort()).toEqual(['botas', 'pecho']);
     expect(s.codex).toMatchObject({ kills: {} });
     expect(s.codex!.items.length).toBe(3);
   });
@@ -156,7 +157,7 @@ describe('Todas las armas', () => {
     TestBed.resetTestingModule();
     return TestBed.inject(GameService);
   };
-  it('one starts with a single weapon, and chooses another every five levels', () => {
+  it.runIf(ARMS)('one starts with a single weapon, and chooses another every five levels', () => {
     const game = fresh();
     game.create(hero);
     expect(Object.keys(game.arms())).toEqual(['guerrero']);
@@ -215,9 +216,12 @@ describe('Todas las armas', () => {
     expect(s.skills).toEqual({ 'guerrero-0-a': 3 });
     expect(game.spec()?.cls).toBe('guerrero');
     expect(s.loadouts?.guerrero).toEqual(['base-1', 'base-0']);
-    expect(Object.keys(game.arms())).toHaveLength(6);
+    // With the weapons put away, one of each waits in the rack.
+    expect(Object.keys(game.arms())).toHaveLength(ARMS ? 6 : 0);
+    const kept = [s.equip.arma, ...s.bag, ...(s.rack ?? [])].filter((i) => i?.slot === 'arma');
+    expect(new Set(kept.map((i) => i!.cls)).size).toBe(6);
     // The gift comes only once.
-    game.restore(JSON.stringify({ ...s, bag: [] }));
-    expect(Object.keys(game.arms())).toHaveLength(1);
+    game.restore(JSON.stringify({ ...s, bag: [], rack: [] }));
+    expect(Object.keys(game.arms())).toHaveLength(ARMS ? 1 : 0);
   });
 });

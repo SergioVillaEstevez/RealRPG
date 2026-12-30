@@ -20,7 +20,7 @@ import { ItemTile } from './item-tile';
             @case ('comprar') {
               <h2>Se vende</h2>
               <p>
-                Una casa en Ciudad de Albor. Cuelga tus armas en la pared, guarda
+                Una casa en Ciudad de Albor. Pon tus mejores piezas en la pared, guarda
                 {{ room }} piezas en el baúl y duerme gratis. Cada único que venzas tendrá aquí su
                 estatua.
               </p>

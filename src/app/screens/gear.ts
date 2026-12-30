@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { EVASIONS, STYLES } from '../core/styles';
-import { className, RANK_COLORS, RANKS, SLOTS } from '../core/data';
+import { className, RANK_COLORS, RANKS, WORN } from '../core/data';
 import { ELEMENTS, elementOf } from '../core/elements';
 import { BAG_SIZE, GameService } from '../core/game.service';
 import { SAGAS } from '../core/lore';
@@ -311,7 +311,7 @@ export class Gear {
   }
   protected lore = (i: Item) => SAGAS[i.rank][Math.floor(i.variant / 3) % 3];
   protected readonly game = inject(GameService);
-  protected readonly slots = SLOTS;
+  protected readonly slots = WORN;
   protected readonly ranks = RANKS;
   protected readonly colors = RANK_COLORS;
   protected readonly styles = STYLES;

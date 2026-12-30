@@ -1,4 +1,4 @@
-import { itemName, MONSTERS } from './data';
+import { ARMS, itemName, MONSTERS } from './data';
 import { piecesFor } from './figure';
 import { itemKey } from './lore';
 import { Item, MonsterId, Round, Save } from './models';
@@ -264,7 +264,7 @@ export const STORY: Chapter[] = [
   {
     name: 'La primera grieta',
     kanji: '起',
-    text: 'Anoche se abrió una grieta al final de tu calle. El gremio te ha mandado una licencia de rango E, un arma usada y una nota: «Sal a mirar. No te hagas el héroe todavía».',
+    text: 'Anoche se abrió una grieta al final de tu calle. El gremio te ha mandado una licencia de rango E, unas botas usadas y una nota: «Sal a mirar. No te hagas el héroe todavía».',
     end: 'La grieta se cierra. En el suelo queda una huella demasiado grande para ser de un lobo.',
     quests: [
       step('1a', 'walk', 500, 'walk', 'Camina 500 m', 'Empieza por reconocer tu barrio.'),
@@ -306,7 +306,23 @@ export const STORY: Chapter[] = [
       step('3b', 'golem', 5, 'skull', 'Vence a 5 gólems', 'Se han puesto en marcha a la vez.'),
       step('3c', 'level', 10, 'up', 'Llega al nivel 10', 'La red también se hace fuerte.'),
       step('3d', 'bosses', 3, 'crown', 'Derriba a 3 jefes', 'Cada uno sostiene un nudo.'),
-      step('3e', 'infused', 1, 'flame', 'Infunde un elemento a tu arma', 'El acero solo no basta.'),
+      ARMS
+        ? step(
+            '3e',
+            'infused',
+            1,
+            'flame',
+            'Infunde un elemento a tu arma',
+            'El acero solo no basta.',
+          )
+        : step(
+            '3e',
+            'forged',
+            1,
+            'hammer',
+            'Forja una pieza de armadura',
+            'El valor solo no basta.',
+          ),
       step('3f', 'codex', 25, 'book', 'Registra 25 piezas en el códice', 'El saber también corta.'),
     ],
   },
@@ -397,6 +413,7 @@ const f = (
   title: string,
 ): Feat => ({ id, name, icon, metric, goals, text, title });
 
+/** Without weapons nobody can put an element in one. */
 export const FEATS: Feat[] = [
   f('nivel', 'Despertar', 'up', 'level', [7, 22, 45], 'Llega al nivel #', 'Alma de monarca'),
   f(
@@ -563,7 +580,7 @@ export const FEATS: Feat[] = [
     'Bibliófilo',
     'book',
     'codex',
-    [15, 120, 400],
+    [15, 120, ARMS ? 400 : 300],
     'Registra # piezas en el códice',
     'Memoria del gremio',
   ),
@@ -696,7 +713,7 @@ export const FEATS: Feat[] = [
     'Vence a # dragones',
     'Fin de los dragones',
   ),
-];
+].filter((x) => ARMS || x.metric !== 'infused');
 export const TIERS = [
   { name: 'bronce', color: '#e0955a' },
   { name: 'plata', color: '#cfdcf2' },

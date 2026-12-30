@@ -16,6 +16,7 @@ import { Combat } from './combat';
 import { ClassId, Encounter, Save, Spot } from './models';
 import {
   derive,
+  disarmed,
   monsterFoe,
   raidEncounter,
   rollItem,
@@ -403,7 +404,7 @@ describe('codex, missions and achievements', () => {
     const rng = new Rng(3);
     for (const c of CLASS_LIST)
       for (let i = 0; i < 300; i++)
-        expect(inBook).toContain(itemKey(rollItem(rng, 40, c.id), c.id));
+        expect(inBook).toContain(itemKey(disarmed(rollItem(rng, 40, c.id)), c.id));
   });
 
   it('has different names for every piece of a kind', () => {

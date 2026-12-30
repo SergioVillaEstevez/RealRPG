@@ -1,4 +1,5 @@
 import {
+  ARMS,
   CLASSES,
   HUNTER_NAMES,
   HUNTER_TITLES,
@@ -267,6 +268,7 @@ export function randomHunter(rng: Rng, level: number, cls?: ClassId) {
   for (const { id } of SLOTS)
     if (id === 'arma' || rng.next() < 0.45 + level * 0.02)
       equip[id] = rollItem(rng, level, c, 0, id);
+  if (!ARMS) delete equip.arma;
   hero.look.jaw = rng.int(0, 7);
   return { hero, equip };
 }
@@ -452,8 +454,8 @@ export function chestLoot(
 export type ZoneId = 'armas' | 'tesoro' | 'caza' | 'calma';
 export const ZONES: Record<ZoneId, { name: string; text: string; color: string }> = {
   armas: {
-    name: 'Cementerio de espadas',
-    text: 'Todo el equipo que encuentres aquí será un arma',
+    name: 'Cementerio de guerreros',
+    text: 'Solo quedaron sus armaduras, y son para ti',
     color: '#ff7a5c',
   },
   tesoro: { name: 'Ruinas doradas', text: 'El doble de oro y más cofres', color: '#ffc94d' },

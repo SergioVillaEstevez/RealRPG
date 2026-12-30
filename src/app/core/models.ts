@@ -156,6 +156,8 @@ export interface Save {
   loadouts?: Partial<Record<ClassId, string[]>>;
   /** One weapon of each kind has already been handed out. */
   arsenal?: boolean;
+  /** Weapons put away while the game has none. */
+  rack?: Item[];
   /** Roles one has awakened. Characters from before had them all, and have none written. */
   roles?: ClassId[];
   gold: number;

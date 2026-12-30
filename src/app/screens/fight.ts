@@ -28,7 +28,8 @@ import { CLASSES, RANK_COLORS, RANKS } from '../core/data';
 import { AFFINITY, blowColor, ELEMENTS } from '../core/elements';
 import { monarchOf } from '../core/monarch';
 import { kitOf } from '../core/skills';
-import { Evasion, EVASIONS, STYLES } from '../core/styles';
+import { comboAt, Limb } from '../core/strings';
+import { Evasion, EVASIONS, holdOf, STYLES } from '../core/styles';
 import { GameService } from '../core/game.service';
 import { GeoService } from '../core/geo.service';
 import { bindChance, prey, TRIES } from '../core/specs';
@@ -225,17 +226,20 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
             >
               <app-icon [name]="evasion.icon" [size]="26" /><span>{{ evasion.label }}</span>
             </button>
-            <button
-              class="act hit"
-              (pointerdown)="hold($event)"
-              (pointerup)="holding = false"
-              (pointercancel)="holding = false"
-              (lostpointercapture)="holding = false"
-              (keydown.enter)="fight.attack()"
-              (keydown.space)="fight.attack()"
-            >
-              <app-icon name="sword" [size]="34" /><span>Atacar</span>
-            </button>
+            @for (l of limbs; track l.of) {
+              <button
+                class="act hit"
+                [class.leg]="l.of === 'k'"
+                (pointerdown)="hold($event, l.of)"
+                (pointerup)="holding = null"
+                (pointercancel)="holding = null"
+                (lostpointercapture)="holding = null"
+                (keydown.enter)="fight.attack(l.of)"
+                (keydown.space)="fight.attack(l.of)"
+              >
+                <app-icon [name]="l.icon" [size]="34" /><span>{{ l.name }}</span>
+              </button>
+            }
           </div>
         </footer>
       }
@@ -592,10 +596,15 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
       margin-top: 12px;
       display: grid;
       gap: 10px 3px;
-      grid-template: 'p a b u' auto 'd d h h' 84px / 0.86fr 1fr 1fr 1.14fr;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-template-rows: auto 84px;
+      grid-template-areas:
+        '. . . . . . . . . . . .'
+        'd d d k k k k h h h h h';
     }
-    .pad .act {
-      grid-column: span 2;
+    /* Potion, the two skills and the last one, in a row. */
+    .pad > .orb {
+      grid-column: span 3;
     }
     .act {
       --c: var(--system);
@@ -684,6 +693,13 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
           transparent 74.5%
         ),
         linear-gradient(180deg, #ff5c78, #a8122f);
+    }
+    .hit.leg {
+      grid-area: k;
+      --c: #2c93cc;
+    }
+    .hit.leg::before {
+      background: linear-gradient(180deg, #6fd3ff, #14679c);
     }
     .hit app-icon {
       color: #fff;
@@ -784,7 +800,7 @@ export class Fight implements AfterViewInit, OnDestroy {
   private readonly save = this.game.save()!;
   protected readonly shadowy = this.game.spec()?.pets?.kind === 'sombra';
   protected readonly def = CLASSES[this.save.hero.cls];
-  protected readonly evasion = EVASIONS[STYLES[this.save.hero.cls].dodge];
+  protected readonly evasion = EVASIONS[kitOf(this.save).dodge ?? STYLES[holdOf(this.save)].dodge];
   protected readonly kit = (() => {
     const kit = kitOf(this.save);
     // Out in the street there is no transformation, but the power is the same.
@@ -819,6 +835,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     })),
     this.save.potions,
     this.kit,
+    holdOf(this.save),
   );
 
   private readonly frame = signal(0);
@@ -859,7 +876,11 @@ export class Fight implements AfterViewInit, OnDestroy {
   protected readonly cut = signal<{ text: string; color: string } | null>(null);
   /** Presentation of a rival before the fight. */
   protected readonly versus = signal<Encounter['foes'][number]['hunter']>(undefined);
-  protected holding = false;
+  protected holding: Limb | null = null;
+  protected readonly limbs = [
+    { of: 'k', icon: 'kick', name: 'Patada' },
+    { of: 'p', icon: 'fist', name: 'Puño' },
+  ] as const;
   protected readonly spell = spellOf;
   protected readonly secs = (t: number) => (t < 1 ? t.toFixed(1).replace('.', ',') : Math.ceil(t));
   protected readonly percent = Math.floor;
@@ -973,7 +994,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     const g = this.slow > 0 ? dt * 0.3 : dt;
     if (this.freeze > 0) this.freeze -= dt;
     else if (!this.versus()) {
-      if (this.holding) this.fight.attack();
+      if (this.holding) this.fight.attack(this.holding);
       this.pending.push(...this.fight.tick(g));
       // The ultimate stops the queue, so its damage lands after the close-up.
       while (this.pending.length && this.freeze <= 0) this.show(this.pending.shift()!);
@@ -1056,11 +1077,14 @@ export class Fight implements AfterViewInit, OnDestroy {
         }
         const a = this.team[e.who];
         const cls = e.who ? this.enc.allies[e.who - 1].hero : this.save.hero;
-        const style = STYLES[cls.cls];
+        const hold = holdOf(e.who ? this.enc.allies[e.who - 1] : this.save);
+        const style = STYLES[hold];
         a.play('attack', e.step);
-        sound.fx(SWING[cls.cls], { k: e.who ? 0.4 : 1 });
+        sound.fx(SWING[hold], { k: e.who ? 0.4 : 1 });
+        const named = e.who || hold !== 'punos' ? undefined : comboAt(this.fight.trail);
+        if (named) this.say(named.name, '#ffd98a');
         const hue = e.who ? blowColor() : this.mine;
-        if (CLASSES[cls.cls].basic === 'slash') {
+        if (hold === 'punos' || CLASSES[cls.cls].basic === 'slash') {
           this.charge(e.who, 0.85);
           break;
         }
@@ -1310,7 +1334,7 @@ export class Fight implements AfterViewInit, OnDestroy {
   private finish(win: boolean) {
     // Saved right away, so closing the app during the animation loses nothing.
     const f = this.fight;
-    this.holding = false;
+    this.holding = null;
     sound.fx(win ? 'logro' : 'caes', { late: 0.6 });
     sound.score('historia');
     this.game.finishFight(this.enc, win, f.party[0].hp / f.party[0].max, f.potions);
@@ -1375,9 +1399,9 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.result.set(this.spoils!);
   }
 
-  protected hold(e: PointerEvent) {
+  protected hold(e: PointerEvent, limb: Limb) {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    this.holding = true;
+    this.holding = limb;
   }
   protected flee() {
     if (this.fight.over) return;

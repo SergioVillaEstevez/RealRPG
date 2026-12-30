@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { paletteOf } from '../art/gear';
 import { itemArt } from '../art/portrait';
 import { itemImage, monsterImage } from '../art/thumbs';
-import { CLASSES, itemName, MONSTERS, RANK_COLORS, RANKS } from '../core/data';
+import { ARMS, CLASSES, itemName, MONSTERS, RANK_COLORS, RANKS } from '../core/data';
 import { AFFINITY, ELEMENTS } from '../core/elements';
 import { GameService } from '../core/game.service';
 import {
@@ -1100,7 +1100,7 @@ export class Codex {
   protected readonly chapters = [
     { id: 'indice', label: 'Índice', icon: 'book', color: '#8b5fc7' },
     { id: 'monstruos', label: 'Monstruos', icon: 'skull', color: '#c22b3f' },
-    { id: 'armas', label: 'Armas', icon: 'swords', color: '#2c6fb8' },
+    ...(ARMS ? ([{ id: 'armas', label: 'Armas', icon: 'swords', color: '#2c6fb8' }] as const) : []),
     { id: 'armaduras', label: 'Armaduras', icon: 'shield', color: '#b9791c' },
   ] as const;
 
@@ -1114,7 +1114,7 @@ export class Codex {
     const i = this.at();
     return i >= START.armaduras
       ? 'armaduras'
-      : i >= START.armas
+      : ARMS && i >= START.armas
         ? 'armas'
         : i >= START.monstruos
           ? 'monstruos'
@@ -1138,21 +1138,25 @@ export class Codex {
         have: Object.values(this.kills()).filter((n) => n > 0).length,
         total: TOTAL_MONSTERS,
       },
-      {
-        id: 'armas' as const,
-        label: 'Armas',
-        kanji: '剣',
-        color: '#245c9c',
-        have: weapons,
-        total: TOTAL_ITEMS / 2,
-      },
+      ...(ARMS
+        ? [
+            {
+              id: 'armas' as const,
+              label: 'Armas',
+              kanji: '剣',
+              color: '#245c9c',
+              have: weapons,
+              total: TOTAL_ITEMS / 2,
+            },
+          ]
+        : []),
       {
         id: 'armaduras' as const,
         label: 'Armaduras y reliquias',
         kanji: '鎧',
         color: '#96600f',
         have: all.length - weapons,
-        total: TOTAL_ITEMS / 2,
+        total: ARMS ? TOTAL_ITEMS / 2 : TOTAL_ITEMS,
       },
     ];
   });

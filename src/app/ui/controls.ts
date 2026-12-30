@@ -54,24 +54,24 @@ const SONY: Record<PadKey, string> = {
   select: 'Panel táctil',
   start: 'Options',
 };
-/** What one does, with its key and its button, and the one to be held meanwhile. */
-type Way = { key: string; pad: PadKey; hold?: PadKey; text: string };
+/** What one does, with its key and its button. */
+type Way = { key: string; pad: PadKey; text: string };
 const WAYS = {
-  hit: { key: 'Clic', pad: 'rb', text: 'Atacar; mantenido, golpe cargado o apuntar con el arco' },
-  heavy: { key: 'Clic der.', pad: 'rt', text: 'Golpe fuerte; con el arco, apuntar' },
-  dodge: { key: 'Mayús', pad: 'b', text: 'Esquivar; mantenido, correr o volar a toda velocidad' },
+  hit: { key: 'Clic', pad: 'x', text: 'Puñetazo; mantenido, puñetazo cargado' },
+  kick: { key: 'Clic der.', pad: 'b', text: 'Patada; mantenida, patada cargada' },
+  dodge: { key: 'Mayús', pad: 'lt', text: 'Esquivar; mantenido, correr o volar a toda velocidad' },
   jump: { key: 'Espacio', pad: 'a', text: 'Saltar; en el aire o mantenido, volar y subir' },
-  sink: { key: 'X', pad: 'lt', text: 'Volando: bajar hasta posarse' },
+  sink: { key: 'X', pad: 'b', text: 'Volando: bajar hasta posarse' },
   use: { key: 'E', pad: 'y', text: 'Hablar, abrir, recoger' },
   lock: { key: 'Q', pad: 'r3', text: 'Fijar al enemigo' },
-  one: { key: '1', hold: 'lb', pad: 'x', text: 'Primera habilidad' },
-  two: { key: '2', hold: 'lb', pad: 'y', text: 'Segunda habilidad' },
-  ult: { key: '3', hold: 'lb', pad: 'b', text: 'Definitiva' },
-  art: { key: '5', hold: 'lb', pad: 'a', text: 'Arte de sellos' },
-  boon: { key: '4', pad: 'lt', text: 'Poder de los Siete' },
-  arms: { key: 'R', pad: 'down', text: 'Cambiar de arma' },
+  one: { key: '1', pad: 'rb', text: 'Primera habilidad' },
+  two: { key: '2', pad: 'rt', text: 'Segunda habilidad' },
+  ult: { key: '3', pad: 'lb', text: 'Definitiva' },
+  art: { key: '5', pad: 'l3', text: 'Arte de sellos' },
+  boon: { key: '4', pad: 'y', text: 'Poder de los Siete, en plena pelea' },
+  spin: { key: 'R', pad: 'b', text: 'Construyendo: girar la pieza' },
   form: { key: 'F', pad: 'left', text: 'Transformarse' },
-  potion: { key: 'H', pad: 'x', text: 'Beber poción' },
+  potion: { key: 'H', pad: 'down', text: 'Beber poción' },
   mount: { key: 'G', pad: 'right', text: 'Montura' },
   map: { key: 'M', pad: 'select', text: 'Mapa del mundo' },
   menu: { key: 'Tab', pad: 'start', text: 'Menú' },
@@ -80,7 +80,6 @@ const WAYS = {
 } satisfies Record<string, Way>;
 export type Cue = keyof typeof WAYS;
 export const CUES: Record<Cue, Way> = WAYS;
-const CHORDS = Object.values(CUES).filter((c) => c.hold);
 
 /** A stick as it was read: nothing near the middle, and full before the edge. */
 export function stick(x: number, y: number): { x: number; y: number } {
@@ -154,11 +153,9 @@ export class PadState {
   hit(k: PadKey) {
     return !!this.now[PAD[k]] && !this.old[PAD[k]];
   }
-  /** Whether that was asked for. With the other button held, a button does only what the pair does. */
+  /** Whether that was asked for. */
   did(c: Cue) {
-    const { pad, hold } = CUES[c];
-    if (!this.hit(pad)) return false;
-    return hold ? this.held(hold) : !CHORDS.some((o) => o.pad === pad && this.held(o.hold!));
+    return this.hit(CUES[c].pad);
   }
   freed(k: PadKey) {
     return !this.now[PAD[k]] && !!this.old[PAD[k]];
@@ -228,8 +225,7 @@ export class Controls {
     return c === 'menu' ? '≡' : this.padName(c);
   }
   padName(c: Cue): string {
-    const { hold, pad } = CUES[c];
-    return (hold ? this.names()[hold] + '+' : '') + this.names()[pad];
+    return this.names()[CUES[c].pad];
   }
   private use(d: Device) {
     document.documentElement.dataset['by'] = d;

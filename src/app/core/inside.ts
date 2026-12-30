@@ -530,7 +530,7 @@ const WORDS: Record<Room, string[]> = {
     'El de la mesa del fondo paga con dientes de lobo. Nadie le dice nada.',
   ],
   herrero: [
-    'Si buscas filo, ven al mostrador. Si buscas conversación, habla más alto que el yunque.',
+    'Si buscas una buena pechera, ven al mostrador. Si buscas conversación, habla más alto que el yunque.',
     'Estoy aprendiendo. Llevo cien clavos y el maestro solo ha aprobado seis.',
   ],
   alquimista: [

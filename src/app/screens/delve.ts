@@ -153,7 +153,7 @@ const MOOD = { piece: 'mazmorra' as const, air: { cueva: 1, gotas: 0.8, crujidos
           (lostpointercapture)="unhold()"
           (keydown.enter)="strike()"
         >
-          <app-icon name="sword" [size]="34" /><span>Atacar</span><app-cue k="hit" />
+          <app-icon name="fist" [size]="34" /><span>Puño</span><app-cue k="hit" />
         </button>
       }
 

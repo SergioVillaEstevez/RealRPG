@@ -510,7 +510,7 @@ const FOLK: { name: string; lines: string[] }[][] = [
   [
     {
       name: 'Leñador Oso',
-      lines: ['Las arañas de aquí tejen con hielo. Un arma de fuego te hará la vida más fácil.'],
+      lines: ['Las arañas de aquí tejen con hielo. Un poder de fuego te hará la vida más fácil.'],
     },
     {
       name: 'Hermana Nieve',

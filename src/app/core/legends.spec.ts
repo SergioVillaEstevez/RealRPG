@@ -18,6 +18,7 @@ import { derive, dungeonPiece, MIRACLE, rollItem } from './rules';
 import { At } from './realm';
 import { bonusOf, canLearn, kitOf, Learned, TREES } from './skills';
 import { Skirmish } from './skirmish';
+import { MOVES } from './strings';
 
 const open = { level: 30, finds: [] as string[] };
 const flat = {
@@ -152,7 +153,7 @@ describe('the Seven', () => {
       const f = new Skirmish('mago', bare.me, level, 1, kitOf(bare.save), 1, flat);
       expect(f.hold).toBe('punos');
       expect(f.melee).toBe(true);
-      expect(f.steps.length).toBe(5);
+      expect(f.steps.length).toBe(MOVES.length);
       expect(f.kit.skills[0].name).toBe('Mil puños');
       // Taking a weapon out changes the way of fighting, and nothing else.
       f.renew(armed.me, level, 1, kitOf(armed.save), 'guerrero');

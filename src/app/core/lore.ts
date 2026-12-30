@@ -1,4 +1,4 @@
-import { NOUN, RANKS, WEAPON_NOUN } from './data';
+import { ARMS, NOUN, RANKS, WEAPON_NOUN } from './data';
 import { ClassId, Item, MonsterId, Rank, Slot } from './models';
 
 export interface Tale {
@@ -532,11 +532,11 @@ export const PAGES: Page[] = [
   ...(Object.keys(TALES) as MonsterId[]).flatMap((id) =>
     [false, true].map((boss): Page => ({ kind: 'monstruo', id, boss })),
   ),
-  ...WEAPON_PAGES.flatMap(({ cls }) =>
+  ...(ARMS ? WEAPON_PAGES : []).flatMap(({ cls }) =>
     ranks.map((rank): Page => ({ kind: 'equipo', slot: 'arma', cls, rank })),
   ),
   ...ARMOR_PAGES.flatMap(({ slot }) => ranks.map((rank): Page => ({ kind: 'equipo', slot, rank }))),
 ];
-/** Pieces in the whole game: 12 kinds, 6 ranks, 3 shapes and 3 materials. */
-export const TOTAL_ITEMS = 12 * 6 * 9;
+/** Pieces in the whole game: 6 kinds, or 12 with the weapons, 6 ranks, 3 shapes and 3 materials. */
+export const TOTAL_ITEMS = (ARMS ? 12 : 6) * 6 * 9;
 export const TOTAL_MONSTERS = Object.keys(TALES).length * 2;

@@ -1,5 +1,5 @@
 import { MAP, TOWNS, UNIQUES } from './realm';
-import { itemName, MONSTERS, RANKS, SLOTS } from './data';
+import { itemName, MONSTERS, RANKS, WORN } from './data';
 import { LEGENDS, SECRET } from './legends';
 import { itemKey, PAGES } from './lore';
 import { CountId, Item, Save, Slot, StatId } from './models';
@@ -42,7 +42,7 @@ function unlockAll(s: Save): Save {
   });
   const own = [...Object.values(s.equip), ...s.bag].filter((i) => !i.id.startsWith('dev-'));
   // The three shapes of every weapon and of each piece of armour.
-  const spare = SLOTS.flatMap(({ id }) =>
+  const spare = WORN.flatMap(({ id }) =>
     id === 'arma'
       ? ROLES.flatMap((c) => [0, 4, 8].map((v) => piece(id, v, c))).filter(
           (i) => i.variant || i.cls !== s.hero.cls,
@@ -108,7 +108,7 @@ function unlockAll(s: Save): Save {
     hp: 1,
     // A weapon in hand would send the gift to sleep.
     equip: Object.fromEntries(
-      SLOTS.filter(({ id }) => id !== 'arma' || !s.quirk || s.equip.arma).map(({ id }) => [
+      WORN.filter(({ id }) => id !== 'arma' || !s.quirk || s.equip.arma).map(({ id }) => [
         id,
         piece(id, 0),
       ]),

@@ -38,6 +38,21 @@
   right: 134px;
   bottom: calc(118px + env(safe-area-inset-bottom));
 }
+.move.kick {
+  width: 82px;
+  height: 82px;
+  color: #04202c;
+  background:
+    radial-gradient(60% 34% at 50% 14%, rgba(255, 255, 255, 0.6), transparent),
+    linear-gradient(180deg, #7fdcff, #1c7fb4);
+  box-shadow:
+    0 0 0 3px #05060f,
+    0 0 0 5px rgba(140, 226, 255, 0.6);
+}
+.move.kick {
+  right: 134px;
+  bottom: calc(26px + env(safe-area-inset-bottom));
+}
 .move.sink {
   right: 142px;
   bottom: calc(42px + env(safe-area-inset-bottom));
@@ -52,16 +67,16 @@
   --s: 58px;
 }
 .orb.one {
-  right: 142px;
-  bottom: calc(44px + env(safe-area-inset-bottom));
-}
-.orb.two {
   right: 106px;
   bottom: calc(194px + env(safe-area-inset-bottom));
 }
+.orb.two {
+  right: 176px;
+  bottom: calc(196px + env(safe-area-inset-bottom));
+}
 .orb.art {
-  right: 184px;
-  bottom: calc(180px + env(safe-area-inset-bottom));
+  right: 214px;
+  bottom: calc(122px + env(safe-area-inset-bottom));
 }
 .orb.art .gem {
   --s: 52px;
@@ -75,15 +90,15 @@
 }
 .orb.form {
   right: 106px;
-  bottom: calc(272px + env(safe-area-inset-bottom));
+  bottom: calc(268px + env(safe-area-inset-bottom));
 }
 .orb.form .gem,
 .orb.boon .gem {
   color: #fff;
 }
 .orb.boon {
-  right: 105px;
-  bottom: calc(266px + env(safe-area-inset-bottom));
+  right: 176px;
+  bottom: calc(268px + env(safe-area-inset-bottom));
 }
 .move.dash.urge {
   color: #06101c;
@@ -184,36 +199,40 @@
     bottom: calc(142px + env(safe-area-inset-bottom));
   }
   .move.jump {
-    right: calc(110px + env(safe-area-inset-right));
+    right: calc(114px + env(safe-area-inset-right));
     bottom: calc(114px + env(safe-area-inset-bottom));
   }
   .move.sink {
     right: calc(130px + env(safe-area-inset-right));
     bottom: calc(34px + env(safe-area-inset-bottom));
   }
+  .move.kick {
+    right: calc(134px + env(safe-area-inset-right));
+    bottom: calc(20px + env(safe-area-inset-bottom));
+  }
   .orb.one {
-    right: calc(138px + env(safe-area-inset-right));
-    bottom: calc(30px + env(safe-area-inset-bottom));
+    right: calc(230px + env(safe-area-inset-right));
+    bottom: calc(22px + env(safe-area-inset-bottom));
   }
   .orb.two {
-    right: calc(214px + env(safe-area-inset-right));
-    bottom: calc(30px + env(safe-area-inset-bottom));
+    right: calc(302px + env(safe-area-inset-right));
+    bottom: calc(22px + env(safe-area-inset-bottom));
   }
   .orb.art {
-    right: calc(280px + env(safe-area-inset-right));
-    bottom: calc(26px + env(safe-area-inset-bottom));
+    right: calc(374px + env(safe-area-inset-right));
+    bottom: calc(24px + env(safe-area-inset-bottom));
   }
   .orb.ult {
     right: calc(192px + env(safe-area-inset-right));
-    bottom: calc(108px + env(safe-area-inset-bottom));
+    bottom: calc(110px + env(safe-area-inset-bottom));
   }
   .orb.form {
-    right: calc(276px + env(safe-area-inset-right));
-    bottom: calc(100px + env(safe-area-inset-bottom));
+    right: calc(272px + env(safe-area-inset-right));
+    bottom: calc(96px + env(safe-area-inset-bottom));
   }
   .orb.boon {
-    right: calc(290px + env(safe-area-inset-right));
-    bottom: calc(24px + env(safe-area-inset-bottom));
+    right: calc(344px + env(safe-area-inset-right));
+    bottom: calc(96px + env(safe-area-inset-bottom));
   }
   .rack {
     right: calc(30px + env(safe-area-inset-right));

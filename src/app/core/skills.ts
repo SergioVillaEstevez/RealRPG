@@ -795,7 +795,8 @@ export function kitOf(s: {
   if (q)
     return {
       ...{ bonus, ...movesOf(s), element: q.element, fists: true },
-      ...{ quirk: q.id, far: q.far, dodge: q.dodge, trait: q.trait.kind },
+      // All of them fight hand to hand: what reaches far are the techniques.
+      ...{ quirk: q.id, dodge: q.dodge, trait: q.trait.kind },
       art: artOf({ ...s, level: s.level ?? 1 }),
     };
   return {

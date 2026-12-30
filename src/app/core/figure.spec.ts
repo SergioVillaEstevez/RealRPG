@@ -1,4 +1,5 @@
 import { FACES, HAIRS, SUITS } from '../art/vroid';
+import { ARMS } from './data';
 import { piecesFor } from './figure';
 import { Save } from './models';
 import { modernize } from './quests';
@@ -31,8 +32,10 @@ describe('figure', () => {
     const mine = { ...old, hero: { ...hero, look: { ...hero.look, kit } } };
     expect(modernize(mine).hero.look.kit).toEqual(kit);
   });
-  it('lets the neighbours go in plain clothes, and arms those who guard the town', () => {
+  it('lets the neighbours go in plain clothes, and dresses those who guard the town', () => {
     expect(neighbour('Abuelo Tomé', 12).equip).toEqual({});
-    expect(neighbour('Capitana Ruth', 12).equip.arma).toBeDefined();
+    const { equip } = neighbour('Capitana Ruth', 12);
+    expect(Object.values(equip).filter((i) => i).length).toBeGreaterThan(0);
+    expect(!!equip.arma).toBe(ARMS);
   });
 });

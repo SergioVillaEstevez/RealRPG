@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { spellOf } from '../art/spells';
-import { Skill } from '../core/data';
+import { ARMS, Skill } from '../core/data';
 import { GameService } from '../core/game.service';
 import {
   artOf,
@@ -27,6 +27,7 @@ import {
   STEPS,
 } from '../core/quirks';
 import { EVASIONS } from '../core/styles';
+import { ComboList } from '../ui/chain';
 import { Icon } from '../ui/icon';
 import { QuirkPicker } from '../ui/quirk-picker';
 import { SkillGlyph } from '../ui/skill-glyph';
@@ -34,7 +35,7 @@ import { SkillGlyph } from '../ui/skill-glyph';
 /** What one was born with, and what practice makes of it. */
 @Component({
   selector: 'app-powers',
-  imports: [Icon, SkillGlyph, QuirkPicker],
+  imports: [ComboList, Icon, SkillGlyph, QuirkPicker],
   template: `
     @if (game.save(); as s) {
       <div class="screen page">
@@ -45,7 +46,7 @@ import { SkillGlyph } from '../ui/skill-glyph';
               {{
                 quirk()
                   ? 'Vuelves a empezar de cero: recuperas los puntos de dominio.'
-                  : 'Llevas un poder dormido. Al despertarlo guardas las armas en la mochila y empieza tu doble vida.'
+                  : 'Llevas un poder dormido. Al despertarlo empieza tu doble vida.'
               }}
             </p>
           </header>
@@ -215,6 +216,10 @@ import { SkillGlyph } from '../ui/skill-glyph';
               </article>
             </section>
             <section>
+              <h2>Combos</h2>
+              <app-combos />
+            </section>
+            <section>
               <h2>Cuerpo</h2>
               @for (b of body(); track b.id) {
                 <article>
@@ -246,7 +251,9 @@ import { SkillGlyph } from '../ui/skill-glyph';
               </article>
               <div class="row">
                 <button class="btn ghost grow" (click)="another()">Cambiar de poder</button>
-                <button class="btn ghost grow" (click)="arms()">Luchar con armas</button>
+                @if (armed) {
+                  <button class="btn ghost grow" (click)="arms()">Luchar con armas</button>
+                }
               </div>
             </section>
           </main>
@@ -421,6 +428,7 @@ export class Powers {
   protected readonly choosing = signal(false);
   protected readonly draft = signal<QuirkId>(this.quirk()?.id ?? 'titan');
   protected readonly steps = STEPS;
+  protected readonly armed = ARMS;
   protected readonly five = Array.from({ length: STEPS }, (_, i) => i);
   protected readonly points = computed(() => {
     const s = this.game.save()!;

@@ -128,7 +128,8 @@ import {
 import { randomSeed, Rng } from '../core/rng';
 import { chestLoot, neighbour, pale, rollLoot } from '../core/rules';
 import { CueKey } from '../ui/cue';
-import { Cue, PadState } from '../ui/controls';
+import { Cue } from '../ui/controls';
+import type { Limb } from '../core/strings';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
 import { DuelBars, DuelPad } from '../ui/duel';
@@ -407,7 +408,7 @@ const CHART = 1024;
           ><app-cue k="use" />
         </button>
         <button class="aside spin" (click)="twist()" [disabled]="k === 'quitar'">
-          <app-icon name="next" [size]="22" /><span>Girar</span><app-cue k="arms" />
+          <app-icon name="next" [size]="22" /><span>Girar</span><app-cue k="spin" />
         </button>
         <button class="aside leave" (click)="settleDown()">
           <app-icon name="check" [size]="22" /><span>Listo</span><app-cue k="menu" />
@@ -428,7 +429,7 @@ const CHART = 1024;
           (lostpointercapture)="unhold()"
           (keydown.enter)="strike()"
         >
-          <app-icon name="sword" [size]="34" /><span>Atacar</span><app-cue k="hit" />
+          <app-icon name="fist" [size]="34" /><span>Puño</span><app-cue k="hit" />
         </button>
       }
 
@@ -2727,20 +2728,14 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected override swings() {
     return !this.building();
   }
-  override strike() {
-    if (this.building()) this.put();
-    else super.strike();
-  }
-  override pad(p: PadState, dt: number) {
-    super.pad(p, dt);
-    // The shoulder and the trigger of the left go through the pieces.
-    const by = +p.hit('lt') - +p.hit('lb');
-    if (by && this.building() && !this.busy()) this.step(by);
+  override strike(limb: Limb = 'p') {
+    if (!this.building()) super.strike(limb);
+    else if (limb === 'p') this.put();
   }
   protected override perform(c: Cue) {
     if (!this.building() || this.busy()) return super.perform(c);
     if (c === 'use') this.put();
-    else if (c === 'arms') this.twist();
+    else if (c === 'spin') this.twist();
     else if (c === 'one' || c === 'two') this.step(c === 'one' ? -1 : 1);
     else if (c === 'menu') this.settleDown();
     else if (c === 'jump' || c === 'potion' || c === 'bag') super.perform(c);

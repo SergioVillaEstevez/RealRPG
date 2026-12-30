@@ -53,6 +53,7 @@ import { LOOSE_LEVEL, quirkOf } from '../core/quirks';
 import { kitOf } from '../core/skills';
 import { REACH, Rival, Skirmish } from '../core/skirmish';
 import { LEGENDS } from '../core/legends';
+import { Limb } from '../core/strings';
 import { EVASIONS, Hold, holdOf, ROLES, STYLES, TEMPO } from '../core/styles';
 import { bindChance, prey, TRIES } from '../core/specs';
 import { Brawl } from './brawl';
@@ -923,7 +924,8 @@ export abstract class Arena implements Playable {
       const { x, z } = r ?? this.beside(b, k);
       const old = a.root.position;
       const went3 = Math.hypot(x - old.x, z - old.z);
-      a.root.position.set(x, this.ground.height(x, z), z);
+      a.toss(r && r.hp > 0 ? r : null, dt);
+      a.root.position.set(x, this.ground.height(x, z) + a.lift, z);
       a.root.rotation.y = r?.face ?? b.face;
       const rush = hunting && r.state === 'golpe' && r.blow === 'embestida';
       const walks = !busy && (rush || (hunting ? r.moved : went) > 0.001);
@@ -1004,30 +1006,30 @@ export abstract class Arena implements Playable {
   }
 
   /* ---------- the player ---------- */
-  strike() {
+  strike(limb: Limb = 'p') {
     if (this.busy()) return;
     this.dismount();
-    this.brawl()!.strike();
+    this.brawl()!.strike(limb);
   }
   /** Held down, the blows follow one another. */
-  protected hold(e: PointerEvent) {
+  hold(e: PointerEvent, limb: Limb = 'p') {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const [x, y] = [e.clientX, e.clientY];
     this.drawn = { x, y, x0: x, y0: y };
-    this.lay();
+    this.lay(limb);
   }
-  /** The button of attacking goes down. */
-  private lay(great = false) {
+  /** The button of the fists or that of the legs goes down. */
+  private lay(limb: Limb = 'p') {
     if (this.busy()) return;
-    if (!this.swings()) return this.strike();
+    if (!this.swings()) return this.strike(limb);
     this.dismount();
-    this.brawl()!.press(great);
+    this.brawl()!.press(limb);
   }
   /** Whether the button of attacking attacks: the hands may be busy with something else. */
   protected swings() {
     return true;
   }
-  protected unhold() {
+  unhold() {
     this.drawn = null;
     this.brawl()!.holding = false;
   }
@@ -1158,11 +1160,6 @@ export abstract class Arena implements Playable {
     const how = hold === 'arquero' ? 'Mantén atacar para apuntar' : EVASIONS[dodge].label;
     this.game.notify(name + ' · ' + how, color);
   }
-  /** The one after the one in hand. */
-  private next() {
-    const all = this.rack();
-    this.swap(all[(all.findIndex((w) => w.on) + 1) % all.length].c);
-  }
   protected move(e: PointerEvent, start = false) {
     const el = e.currentTarget as HTMLElement;
     if (start) el.setPointerCapture(e.pointerId);
@@ -1228,21 +1225,24 @@ export abstract class Arena implements Playable {
     this.flicked = flick < (this.flicked ? 0.75 : 0.3);
     if (p.view.x || p.view.y) this.turnView?.(-p.view.x * dt * 3, p.view.y * dt * 1.7);
     if (keen && Math.hypot(p.view.x, p.view.y) > 0.4) this.direct(p.view.x, p.view.y);
-    if (p.hit(CUES.hit.pad)) this.lay();
-    else if (p.hit(CUES.heavy.pad)) this.lay(true);
-    else if (p.freed(CUES.hit.pad) || p.freed(CUES.heavy.pad)) this.unhold();
-    if (p.did('dodge')) this.dodge(true);
-    else if (p.freed('b')) this.dodge(false);
-    if (p.freed(CUES.jump.pad)) this.jump(false);
-    // In the air there are no powers to call: the same button takes one down.
+    // In the sky the legs have nothing to kick: their button takes one down.
     const wing = this.body.flying;
+    if (p.did('hit')) this.lay('p');
+    else if (p.did('kick') && !wing) this.lay('k');
+    else if (p.freed(CUES.hit.pad) || p.freed(CUES.kick.pad)) this.unhold();
+    if (p.did('dodge')) this.dodge(true);
+    else if (p.freed(CUES.dodge.pad)) this.dodge(false);
+    if (p.freed(CUES.jump.pad)) this.jump(false);
     this.sink(wing && p.held(CUES.sink.pad));
     for (const c of Object.keys(CUES) as Cue[])
       if (
-        !['hit', 'heavy', 'dodge', 'lock', 'camera', wing ? 'boon' : 'sink'].includes(c) &&
+        !['hit', 'kick', 'dodge', 'lock', 'camera', 'sink', 'use', 'boon'].includes(c) &&
         p.did(c)
       )
         this.perform(c);
+    // In a fight there is nothing to talk to or to open: the power of the Seven, once it has rested.
+    if (p.did('use'))
+      this.perform(this.fight.active && this.boon() && !this.fight.boonCd ? 'boon' : 'use');
     // With nobody to fix, the same button turns the view to one's own.
     if (p.hit(CUES.lock.pad))
       this.perform(this.fight.lock || this.brawl()!.close().length ? 'lock' : 'camera');
@@ -1257,7 +1257,6 @@ export abstract class Arena implements Playable {
     else if (c === 'art') this.cast(2);
     else if (c === 'boon') this.grace();
     else if (c === 'form') this.shift();
-    else if (c === 'arms') this.next();
     else if (c === 'potion') this.drink();
     else if (c === 'bag') this.openBag();
     else if (c === 'menu') this.pause();
@@ -1303,7 +1302,7 @@ export abstract class Arena implements Playable {
     else if (e.button === 1) {
       e.preventDefault();
       this.brawl()!.toggle();
-    } else this.lay(e.button === 2);
+    } else this.lay(e.button === 2 ? 'k' : 'p');
   };
   private readonly key = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
@@ -1330,7 +1329,7 @@ export abstract class Arena implements Playable {
       return;
     }
     if (k === 'shift' && !e.repeat) this.dodge(true);
-    if (k === 'j') this.strike();
+    if (k === 'j' || k === 'k') this.strike(k === 'j' ? 'p' : 'k');
     if (k === 'tab') e.preventDefault();
     const cue = (Object.keys(CUES) as Cue[]).find((c) => CUES[c].key.toLowerCase() === k);
     if (cue && !e.repeat) this.perform(cue);

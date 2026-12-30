@@ -1,3 +1,4 @@
+import { ARMS } from './data';
 import { MatId, Save } from './models';
 import { type Prop, type Source, stuffOf, rankOf } from './realm';
 import { Rng } from './rng';
@@ -197,7 +198,9 @@ export const RECIPES: Recipe[] = [
   },
 ];
 export const madeAt = (shop: string) =>
-  RECIPES.filter((r) => r.shop === shop || (shop === 'campo' && r.hand));
+  RECIPES.filter((r) => r.shop === shop || (shop === 'campo' && r.hand)).filter(
+    (r) => ARMS || (r.id !== 'hoja' && r.id !== 'filo'),
+  );
 export const canMake = (s: Pick<Save, 'mats'>, needs: Bill) =>
   MAT_IDS.every((m) => (s.mats?.[m] ?? 0) >= (needs[m] ?? 0));
 export const added = (have: Bill | undefined, more: Bill, sign = 1): Bill => {

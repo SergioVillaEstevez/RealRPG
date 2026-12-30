@@ -3,7 +3,7 @@ import { sound } from '../audio/sound';
 import { Arts, artsOf } from './arts';
 import { boonOf, LOST, MARK, REST, sevenOf } from './legends';
 import { computed, effect, Injectable, signal } from '@angular/core';
-import { CLASSES, itemName, START } from './data';
+import { ARMS, CLASSES, itemName, START } from './data';
 import {
   ClassId,
   CountId,
@@ -132,7 +132,7 @@ function parse(raw: string | null): Save | null {
       s.totals &&
       Array.isArray(s.bag) &&
       [s.level, s.xp, s.gold, s.essence, s.potions, s.hp].every(Number.isFinite);
-    return ok ? modernize(s) : null;
+    return ok ? shed(modernize(s)) : null;
   } catch {
     return null;
   }
@@ -143,6 +143,30 @@ function load(): Save | null {
   } catch {
     return null;
   }
+}
+
+/** Puts every weapon in the rack, wherever it was, while the game has none. */
+export function shed(s: Save): Save {
+  if (ARMS) return s;
+  const { arma, ...equip } = s.equip;
+  const not = (i: Item | null | undefined) => i?.slot !== 'arma';
+  const { home } = s;
+  const all = [arma, ...s.bag, ...(home?.store ?? []), ...(home?.stands ?? [])];
+  const arms = all.filter((i): i is Item => !!i && !not(i));
+  if (!arms.length) return s;
+  return {
+    ...s,
+    equip,
+    bag: s.bag.filter(not),
+    rack: [...(s.rack ?? []), ...arms],
+    ...(home && {
+      home: {
+        ...home,
+        store: home.store.filter(not),
+        stands: home.stands.map((i) => (not(i) ? i : null)),
+      },
+    }),
+  };
 }
 
 /** With the piece on. A weapon brings its role with it. */
@@ -243,7 +267,7 @@ export class GameService {
     };
     clock.ahead = 0;
     if (quirk) delete save.equip.arma;
-    this.save.set(modernize(save));
+    this.save.set(shed(modernize(save)));
     this.newborn = true;
     this.cue();
   }
@@ -278,7 +302,7 @@ export class GameService {
     const code = s && Object.hasOwn(CODES, word) && CODES[word];
     if (!code) return false;
     // Set at once: a banner for each achievement would take minutes.
-    this.save.set(code.apply(s));
+    this.save.set(shed(code.apply(s)));
     this.news.set([]);
     this.notify(code.text, '#f2c14e');
     return true;
@@ -516,7 +540,7 @@ export class GameService {
   /** `own` is the rank of the dungeon it comes from: a piece of the highest from any other is news. */
   collect(loot: Loot, own: Rank = 5): number {
     // Weapons are of no use to a gift.
-    if (this.quirk() && !this.save()!.equip.arma) loot.items = loot.items.map(disarmed);
+    if (!ARMS || (this.quirk() && !this.save()!.equip.arma)) loot.items = loot.items.map(disarmed);
     let overflow = 0;
     const before = this.save()?.level ?? 1;
     const crown = this.save()?.monarch?.level ?? 0;
@@ -1091,7 +1115,8 @@ export class GameService {
     const until = Date.now() + BREW;
     if (piece) {
       const rng = new Rng(randomSeed());
-      const item = rollItem(rng, s.level, s.hero.cls, ...piece);
+      const rolled = rollItem(rng, s.level, s.hero.cls, ...piece);
+      const item = ARMS ? rolled : disarmed(rolled);
       this.patch((v) => ({
         mats,
         bag: [item, ...v.bag],
@@ -1374,7 +1399,11 @@ export class GameService {
     const items =
       minRank === undefined
         ? []
-        : [rollLoot(new Rng(randomSeed()), s.level, s.hero.cls, Math.min(5, minRank))];
+        : [
+            (ARMS ? (i: Item) => i : disarmed)(
+              rollLoot(new Rng(randomSeed()), s.level, s.hero.cls, Math.min(5, minRank)),
+            ),
+          ];
     const full = { xp: 0, gold: 0, essence: 0, potions: 0, items, ...loot };
     const lost = this.collect(full);
     this.notify(

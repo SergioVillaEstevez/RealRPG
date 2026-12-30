@@ -163,5 +163,90 @@
     "of": "h1",
     "cut": [0.7, 2.0],
     "more": 1.25
+  },
+  "roundhouse": {
+    "of": "Male2_G9_RoundhouseRight",
+    "cut": [0.02, 1.32],
+    "aim": ["footR", 0.32]
+  },
+  "side-kick": {
+    "of": "Male2_G1_SidekickLeadingLeft",
+    "cut": [0.65, 1.95],
+    "aim": ["footL", 1.05]
+  },
+  "axe-kick": {
+    "of": "Male2_G6_AxeKick",
+    "cut": [1.2, 2.7],
+    "aim": ["footR", 1.7]
+  },
+  "crescent-spin": {
+    "of": "Male2_G20_ReverseSpinCrescentRight",
+    "cut": [0.4, 1.9],
+    "aim": ["footR", 0.9]
+  },
+  "backfist": {
+    "of": "Male2_E12_BackfistRight",
+    "cut": [0.48, 1.78],
+    "aim": ["handR", 0.88]
+  },
+  "flying-kick": {
+    "of": "q5",
+    "cut": [0.45, 2.0],
+    "aim": ["footL", 1.12],
+    "more": 1.1
+  },
+  "tornado-kick": {
+    "of": "k7",
+    "cut": [0.45, 2.1],
+    "aim": ["footL", 1.1],
+    "more": 1.1
+  },
+  "spin-elbow": {
+    "of": "k8",
+    "cut": [0.4, 1.9],
+    "aim": ["handL", 0.93],
+    "more": 1.1
+  },
+  "flying-knee": {
+    "of": "k9",
+    "cut": [0.45, 1.95],
+    "aim": ["footL", 1.05],
+    "more": 1.1
+  },
+  "flurry": {
+    "of": "q4",
+    "cut": [0.1, 2.2],
+    "aim": ["handR", 0.52],
+    "more": 1.1
+  },
+  "superman-punch": {
+    "of": "x3",
+    "cut": [0.35, 1.9],
+    "aim": ["handL", 0.93],
+    "more": 1.1
+  },
+  "flip-heel": {
+    "of": "x5",
+    "cut": [0.4, 1.95],
+    "aim": ["footL", 1.2],
+    "more": 1.1
+  },
+  "haymaker": {
+    "of": "x6",
+    "cut": [0.05, 1.5],
+    "aim": ["handR", 0.65],
+    "more": 1.1
+  },
+  "air-kicks": {
+    "of": "x7",
+    "cut": [0.3, 1.95],
+    "aim": ["footL", 1.2],
+    "more": 1.1
+  },
+  "comet": {
+    "of": "x9",
+    "cut": [0.4, 2.3],
+    "aim": ["handL", 1.53],
+    "more": 1.1
   }
 }

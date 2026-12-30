@@ -329,6 +329,22 @@ export class Actor {
     this.clip = null;
   }
 
+  /** Metres that a blow has it over the ground, and how far it has tipped over. */
+  lift = 0;
+  private tip = 0;
+  /** Follows the body that was thrown up, or gets back on its feet. Dead, it just comes down. */
+  toss(by: { air: number; rise: number; lying: number } | null, dt: number) {
+    const over = !!by && (by.air > 0.25 || by.lying > 0.18);
+    const goal = over ? -1.42 : 0;
+    if (!goal && !this.tip && !this.lift && !by?.air) return;
+    this.tip += (goal - this.tip) * (1 - Math.exp(-dt * (over ? 11 : 9)));
+    if (!goal && this.tip > -0.01) this.tip = 0;
+    const up = by ? by.air : Math.max(0, this.lift - dt * 7);
+    // Lying down, half of its bulk stays under the back.
+    this.lift = up || this.tip ? up - Math.sin(this.tip) * this.tall * 0.11 * +!!by : 0;
+    this.root.rotation.order = 'YXZ';
+    this.root.rotation.x = this.tip;
+  }
   /** The joints go back to where their springs had them. */
   private loosen() {
     this.feet.undo();

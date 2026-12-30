@@ -7,6 +7,7 @@ import {
   Routes,
 } from '@angular/router';
 import { FIRST_LOOK } from './core/figure';
+import { ARMS } from './core/data';
 import { GameService } from './core/game.service';
 
 const hasHero: CanActivateFn = async () => {
@@ -23,7 +24,8 @@ const noHero: CanActivateFn = async () => {
 };
 const gifted = () => {
   const s = inject(GameService).save();
-  return !!s?.quirk && !s.equip.arma;
+  // Without weapons there is no tree of weapons to climb.
+  return !ARMS || (!!s?.quirk && !s.equip.arma);
 };
 const hasFight: CanActivateFn = async () => {
   const enc = inject(GameService).encounter();

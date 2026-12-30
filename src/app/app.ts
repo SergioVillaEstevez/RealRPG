@@ -10,7 +10,7 @@ import {
   RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
-import { RANK_COLORS, RANKS } from './core/data';
+import { ARMS, RANK_COLORS, RANKS } from './core/data';
 import { GameService } from './core/game.service';
 import { GeoService } from './core/geo.service';
 import { zoneAt } from './core/world';
@@ -552,7 +552,8 @@ export class App {
   });
 
   protected readonly due = computed(
-    () => rolesDue(this.game.save()!) && !(this.game.quirk() && !this.game.save()!.equip.arma),
+    () =>
+      ARMS && rolesDue(this.game.save()!) && !(this.game.quirk() && !this.game.save()!.equip.arma),
   );
   protected readonly rewards = computed(() =>
     Object.values(this.game.waiting()).reduce((a, n) => a + n, 0),
