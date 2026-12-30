@@ -37,6 +37,8 @@ export interface Look {
   kit?: Kit;
   /** One among many: its paintings are smaller. */
   extra?: boolean;
+  /** As tall as who is played, although it is one among many. */
+  tall?: boolean;
   /** Colour of its clothes, when it is not their own. */
   cloth?: string;
   /** Colours of the other suit, the one for being someone else. */

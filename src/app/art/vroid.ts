@@ -545,6 +545,8 @@ const LONG: [RegExp, number][] = [
 ];
 /** The cape grows with the back and the legs. */
 const LONG_CLOTH = 1.09;
+/** Passers-by have the build that they came with. */
+const grows = (look: Look) => !look.extra || !!look.tall;
 /** Makes something longer along the arm, or along the rest of the body. */
 const stretch = (v: Vector3, k: number, arm: boolean) => (arm ? (v.x *= k) : (v.y *= k), v);
 /** What takes the points of a bone to where it is, made longer from its joint on. */
@@ -672,7 +674,7 @@ export class Puppet {
 
   /** How much longer a bone is: the neighbours do not grow. */
   private long(name: string) {
-    return this.look.extra ? 1 : (LONG.find(([n]) => n.test(name))?.[1] ?? 1);
+    return (grows(this.look) && LONG.find(([n]) => n.test(name))?.[1]) || 1;
   }
   /** Where something that hangs from a bone goes, when that bone is longer. */
   private reach(name: string, v: Vector3) {
@@ -788,7 +790,7 @@ export class Puppet {
       return seat;
     });
     const threads: Bone[] = [];
-    const cloth = look.extra ? 1 : LONG_CLOTH;
+    const cloth = grows(look) ? LONG_CLOTH : 1;
     for (const { up, at, way } of set.joints) {
       const bone = new Bone();
       const over = typeof up === 'string';

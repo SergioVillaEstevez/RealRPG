@@ -128,6 +128,7 @@ export function fighterFoe(rng: Rng, school: SchoolId, level: number, master?: M
     hero.look.hairColor = master.hair;
     hero.look.hairTip = undefined;
   }
+  hero.look.tall = true;
   hero.look.cloth = s.cloth;
   hero.look.aura = s.color;
   return {
