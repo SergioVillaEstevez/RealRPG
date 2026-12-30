@@ -120,12 +120,12 @@ export class HunterView implements AfterViewInit, OnDestroy {
   }
   private rebuild(hero: Hero, equip: Partial<Record<Slot, Item>>) {
     if (!this.stage) return;
-    if (hero.look.kit && !isHere(hero.look)) {
+    if (!isHere(hero.look)) {
       // The one before stays until the pieces arrive.
       void bring(hero.look).then((ok) => {
         if (ok && !this.gone && this.hero() === hero) this.rebuild(hero, this.equip());
       });
-      if (this.actor) return;
+      return;
     }
     this.robe?.loosen();
     this.actor?.dispose();

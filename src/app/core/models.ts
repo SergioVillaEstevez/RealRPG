@@ -29,8 +29,10 @@ export interface Look {
   /** Expression and mark of the face. */
   mood?: number;
   mark?: number;
-  /** Made of ready pieces instead of drawn: which face, clothes and hair. */
+  /** Which face, clothes and hair it is made of. Missing in the first saves: see `piecesFor`. */
   kit?: Kit;
+  /** One among many: its paintings are smaller. */
+  extra?: boolean;
   /** Colour of its clothes, when it is not their own. */
   cloth?: string;
 }

@@ -17,6 +17,7 @@ import { bound } from '../art/bound';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
 import { bringMonsters } from '../art/sculpt';
+import { snapshot } from '../art/snapshot';
 import { arrow, double, echo, vanish } from '../art/doubles';
 import { castSpell, hurl, POSE, spellOf, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
@@ -31,13 +32,12 @@ import { Evasion, EVASIONS, STYLES } from '../core/styles';
 import { GameService } from '../core/game.service';
 import { GeoService } from '../core/geo.service';
 import { bindChance, prey, TRIES } from '../core/specs';
-import { Encounter, Loot, Shadow } from '../core/models';
+import { Encounter, Loot, Shadow, Save } from '../core/models';
 import { derive, rewards } from '../core/rules';
 import { randomSeed } from '../core/rng';
 import { zoneAt } from '../core/world';
 import { Icon } from '../ui/icon';
 import { SkillGlyph } from '../ui/skill-glyph';
-import { PortraitView } from '../ui/portrait-view';
 import { LootList } from '../ui/loot-list';
 
 const FOE = new Vector3(0.4, 0, -2.3);
@@ -55,7 +55,7 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
 
 @Component({
   selector: 'app-fight',
-  imports: [Icon, LootList, PortraitView, SkillGlyph],
+  imports: [Icon, LootList, SkillGlyph],
   template: `
     <div class="screen">
       <div class="scene"><canvas #c></canvas></div>
@@ -102,11 +102,12 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
         <p class="banner impact" [style.--c]="b.color">{{ b.text }}</p>
       }
 
-      <!-- Always there, so the drawing is ready when the ultimate is used. -->
       <div class="cutin" [class.on]="cut()" [style.--c]="cut()?.color" aria-hidden="true">
         <div class="band">
           <i class="speed"></i>
-          <app-portrait [hero]="me.hero" [equip]="me.equip" frame="eyes" />
+          @if (faces().eyes; as face) {
+            <img class="face" [src]="face" alt="" />
+          }
         </div>
         <p class="impact">{{ cut()?.text }}</p>
       </div>
@@ -114,12 +115,12 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
         <div class="vs" (click)="versus.set(undefined)">
           <div class="half foe" [style.--c]="r.hero.look.aura">
             <i class="speed"></i>
-            <app-portrait [hero]="r.hero" [equip]="r.equip" frame="bust" />
+            <img class="face" [src]="faces().foe" alt="" />
             <p class="impact">{{ r.hero.name }}</p>
           </div>
           <div class="half mine" [style.--c]="me.hero.look.aura">
             <i class="speed"></i>
-            <app-portrait [hero]="me.hero" [equip]="me.equip" frame="bust" />
+            <img class="face" [src]="faces().me" alt="" />
             <p class="impact">{{ me.hero.name }}</p>
           </div>
           <b class="impact">VS</b>
@@ -440,7 +441,7 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
       background: linear-gradient(90deg, #07070f, var(--c) 45%, #07070f);
       clip-path: polygon(0 16%, 100% 0, 100% 84%, 0 100%);
     }
-    .band app-portrait {
+    .band .face {
       position: absolute;
       left: 50%;
       top: 50%;
@@ -451,7 +452,7 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
     .cutin.on .band {
       animation: cut-open 0.16s ease-out;
     }
-    .cutin.on app-portrait {
+    .cutin.on .face {
       animation: rush-in 0.9s cubic-bezier(0.1, 0.9, 0.3, 1);
     }
     .cutin p {
@@ -502,15 +503,15 @@ const DENS = [new Vector3(0.75, 0, 0.75), new Vector3(1.6, 0, -0.75), new Vector
       clip-path: polygon(0 57%, 100% 44%, 100% 100%, 0 100%);
       animation: from-left 0.3s ease-out;
     }
-    .half app-portrait {
+    .half .face {
       position: absolute;
       width: min(112%, 58dvh);
     }
-    .half.foe app-portrait {
+    .half.foe .face {
       right: -8%;
       top: 6%;
     }
-    .half.mine app-portrait {
+    .half.mine .face {
       left: -8%;
       top: 48%;
     }
@@ -903,11 +904,31 @@ export class Fight implements AfterViewInit, OnDestroy {
     ]).then(() => !this.gone && this.start());
   }
   private gone = false;
+  /** Pictures of who fights, taken when it begins. */
+  protected readonly faces = signal<{ eyes?: string; me?: string; foe?: string }>({});
+  private pose() {
+    const { renderer } = this.stage;
+    // Without what would cover the face; in the closest one, nothing else is seen.
+    const take = (h: Pick<Save, 'hero' | 'equip'>, frame: 'bust' | 'eyes') => {
+      const worn = { ...h.equip, casco: undefined, arma: undefined };
+      const a = buildHunter(h.hero, frame === 'eyes' ? {} : worn);
+      for (let i = 0; i < 20; i++) a.update(1 / 30);
+      const url = snapshot(renderer, a, frame);
+      a.dispose();
+      return url;
+    };
+    const foe = this.enc.kind === 'rival' && this.enc.foes[0].hunter;
+    this.faces.set({
+      eyes: take(this.save, 'eyes'),
+      ...(foe && { me: take(this.save, 'bust'), foe: take(foe, 'bust') }),
+    });
+  }
   /** With everybody's figure at hand. */
   private start() {
     const s = this.stage;
     this.squad.forEach((p, i) => this.pets.push(this.call(p, DENS[i])));
     this.nextFoe();
+    this.pose();
     s.onFrame = (dt) => this.update(dt);
     if (this.enc.kind === 'incursion') this.say('Empieza la incursión', this.color);
     if (this.enc.kind === 'rival') {

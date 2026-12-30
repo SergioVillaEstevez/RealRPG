@@ -1,4 +1,5 @@
 import { itemName, MONSTERS } from './data';
+import { piecesFor } from './figure';
 import { itemKey } from './lore';
 import { Item, MonsterId, Round, Save } from './models';
 import { hash, Rng } from './rng';
@@ -773,8 +774,10 @@ export function modernize(s: Save, now = new Date()): Save {
     ...i,
     name: itemName(i.slot, i.rank, i.variant, i.cls ?? s.hero.cls),
   });
+  const { look } = s.hero;
   let next: Save = {
     ...rest,
+    hero: { ...s.hero, look: { ...look, kit: piecesFor(look) } },
     codex: noted(s, owned),
     bag: s.bag.map(named),
     equip: Object.fromEntries(Object.entries(s.equip).map(([k, i]) => [k, named(i)])),

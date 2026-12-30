@@ -1,81 +1,27 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import {
-  EYE_SHAPES,
-  faceOf,
-  JAW_SHAPES,
-  MARKS,
-  MOODS,
-  MOUTH_SHAPES,
-  NOSE_SHAPES,
-} from '../art/face-shapes';
-import { CUTS, FRINGE_CUTS } from '../art/hair';
 import { FACES, HAIRS, SUITS } from '../art/vroid';
 import { className } from '../core/data';
+import { FIRST_LOOK, piecesFor } from '../core/figure';
 import { GameService } from '../core/game.service';
 import { ClassId, Hero, Kit, Look } from '../core/models';
-import { AURAS, EYES, HAIR_COLORS, HAIR_FOR, SKINS, starterGear } from '../core/rules';
+import { AURAS, EYES, HAIR_COLORS, SKINS, starterGear } from '../core/rules';
 import { EVASIONS, ROLES, STYLES } from '../core/styles';
 import { HunterView } from '../ui/hunter-view';
 import { Icon } from '../ui/icon';
 import { flat, HAS_FLAT, Splash, toggleFlat } from '../ui/portrait-view';
 
-type RowKey =
-  | 'eyeShape'
-  | 'eyes'
-  | 'jaw'
-  | 'nose'
-  | 'mouth'
-  | 'mood'
-  | 'mark'
-  | 'skin'
-  | 'hair'
-  | 'fringe'
-  | 'hairColor'
-  | 'hairTip'
-  | 'cloth'
-  | 'aura';
+/** What is only a colour. */
+type RowKey = 'eyes' | 'skin' | 'hairColor' | 'hairTip' | 'cloth' | 'aura';
 interface Row {
-  key: RowKey;
-  /** For figures made of pieces, which one it changes. */
+  key?: RowKey;
+  /** Which piece it changes. */
   part?: keyof Kit;
   label: string;
   names?: readonly string[];
-  /** Place of each name in the whole list, when the row shows only some. */
-  ids?: number[];
   colors?: readonly string[];
 }
-const isLong = (i: number) => CUTS[i].flow === 'tie' || CUTS[i].hem[2] < -0.1;
-const cuts = (label: string, ok: (i: number) => boolean): Row => {
-  const ids = CUTS.map((_, i) => i)
-    .filter(ok)
-    // Quiffs and mullets first.
-    .sort((a, b) => +(b > 9) - +(a > 9) || a - b);
-  return { key: 'hair', label, ids, names: ids.map((i) => CUTS[i].name) };
-};
 type Tab = 'cara' | 'gesto' | 'pelo';
-const ROWS: Record<Tab, Row[]> = {
-  cara: [
-    { key: 'jaw', label: 'Mandíbula', names: JAW_SHAPES.map((j) => j.name) },
-    { key: 'eyeShape', label: 'Ojos', names: EYE_SHAPES.map((e) => e.name) },
-    { key: 'eyes', label: 'Iris', colors: EYES },
-    { key: 'nose', label: 'Nariz', names: NOSE_SHAPES.map((n) => n.name) },
-    { key: 'skin', label: 'Piel', colors: SKINS },
-  ],
-  gesto: [
-    { key: 'mood', label: 'Mirada', names: MOODS.map((m) => m.name) },
-    { key: 'mouth', label: 'Boca', names: MOUTH_SHAPES },
-    { key: 'mark', label: 'Rasgo', names: MARKS },
-    { key: 'aura', label: 'Aura', colors: AURAS },
-  ],
-  pelo: [
-    cuts('Corto', (i) => !isLong(i)),
-    cuts('Largo', isLong),
-    { key: 'fringe', label: 'Flequillo', names: FRINGE_CUTS.map((f) => f.name) },
-    { key: 'hairColor', label: 'Pelo', colors: HAIR_COLORS },
-    { key: 'hairTip', label: 'Puntas', colors: HAIR_COLORS },
-  ],
-};
 const CLOTHS = [
   '#f4f4f8',
   '#2a2c36',
@@ -86,10 +32,9 @@ const CLOTHS = [
   '#d8a63a',
   '#8a5a3c',
 ];
-/** What can be chosen in a figure made of pieces. */
-const kitRows = (body: Look['body']): Record<Tab, Row[]> => {
+/** What can be chosen. */
+const rowsOf = (body: Look['body']): Record<Tab, Row[]> => {
   const part = (part: keyof Kit, label: string, list: { name: string }[]): Row => ({
-    key: 'hair',
     part,
     label,
     names: list.map((p) => p.name),
@@ -138,13 +83,9 @@ import { wide } from '../ui/wide';
             step() === 1
               ? wide()
                 ? 1.5
-                : look().kit
-                  ? look().body === 'a'
-                    ? 1.2
-                    : 1.06
-                  : tab() !== 'pelo'
-                    ? 1.3
-                    : 1.27
+                : look().body === 'a'
+                  ? 1.2
+                  : 1.06
               : wide()
                 ? 0.86
                 : step()
@@ -168,15 +109,7 @@ import { wide } from '../ui/wide';
           <p>Elige tu primera arma. Las otras cinco despiertan al subir de nivel.</p>
         } @else if (step() === 1) {
           <h1>Tu aspecto</h1>
-          <p>
-            {{
-              look().kit
-                ? 'Estilo en pruebas. Aquí vas sin armadura; en el juego la llevas puesta.'
-                : flat()
-                  ? 'Así te verán los demás cazadores.'
-                  : 'Gira al personaje con el dedo.'
-            }}
-          </p>
+          <p>Aquí vas sin armadura; en el juego la llevas puesta.</p>
         } @else {
           <h1>Tu nombre</h1>
           <p>Así te conocerán los demás cazadores.</p>
@@ -228,7 +161,7 @@ import { wide } from '../ui/wide';
             </div>
           }
           @case (1) {
-            <div class="sex three">
+            <div class="sex">
               @for (b of bodies; track b) {
                 <button
                   class="cut"
@@ -239,24 +172,16 @@ import { wide } from '../ui/wide';
                   {{ b === 'a' ? 'Chico' : 'Chica' }}
                 </button>
               }
-              <button
-                class="cut"
-                [class.on]="look().kit"
-                (click)="swapStyle()"
-                [attr.aria-pressed]="!!look().kit"
-              >
-                Estilo nuevo
-              </button>
             </div>
             <div class="tabs">
               @for (t of tabs; track t.id) {
                 <button class="cut" [class.on]="tab() === t.id" (click)="tab.set(t.id)">
-                  {{ look().kit && t.id === 'gesto' ? 'Ropa' : t.label }}
+                  {{ t.label }}
                 </button>
               }
               <button class="cut" (click)="random()">Al azar</button>
             </div>
-            <div class="rows" [class.few]="look().kit">
+            <div class="rows">
               @for (row of rows(); track row.label) {
                 <div class="pick">
                   <span>{{ row.label }}</span>
@@ -265,9 +190,9 @@ import { wide } from '../ui/wide';
                       @for (n of row.names; track n; let i = $index) {
                         <button
                           class="cut"
-                          [class.on]="value(row) === id(row, i)"
-                          (click)="put(row, id(row, i))"
-                          [attr.aria-pressed]="value(row) === id(row, i)"
+                          [class.on]="value(row) === i"
+                          (click)="put(row, i)"
+                          [attr.aria-pressed]="value(row) === i"
                         >
                           {{ n }}
                         </button>
@@ -276,7 +201,7 @@ import { wide } from '../ui/wide';
                       @if (row.key === 'hairTip' || row.key === 'cloth') {
                         <button
                           class="cut"
-                          [class.on]="!look()[row.key]"
+                          [class.on]="!look()[row.key!]"
                           (click)="put(row, undefined)"
                         >
                           {{ row.key === 'cloth' ? 'Original' : 'Igual' }}
@@ -290,7 +215,7 @@ import { wide } from '../ui/wide';
                         >
                           <input
                             type="color"
-                            [value]="look()[row.key] ?? '#ffffff'"
+                            [value]="look()[row.key!] ?? '#ffffff'"
                             (change)="put(row, $any($event.target).value)"
                             [attr.aria-label]="row.label + ', otro color'"
                           />
@@ -299,7 +224,7 @@ import { wide } from '../ui/wide';
                       @for (c of row.colors; track c; let i = $index) {
                         <button
                           class="dot"
-                          [class.on]="look()[row.key] === c"
+                          [class.on]="look()[row.key!] === c"
                           [style.background]="c"
                           (click)="put(row, c)"
                           [attr.aria-label]="row.label + ' ' + (i + 1)"
@@ -392,20 +317,10 @@ import { wide } from '../ui/wide';
       grid-template-columns: 1fr 1fr;
       gap: 8px;
     }
-    .three {
-      grid-template-columns: 1fr 1fr 1.3fr;
-    }
-    .three .cut {
-      padding-inline: 6px;
-      white-space: nowrap;
-    }
     .rows {
       display: grid;
       gap: 8px;
       align-content: start;
-      min-height: 252px;
-    }
-    .rows.few {
       min-height: 150px;
     }
     .arm {
@@ -577,35 +492,16 @@ export class Create {
   protected readonly edit = !!inject(ActivatedRoute).snapshot.data['edit'];
   protected readonly tabs = [
     { id: 'cara', label: 'Cara' },
-    { id: 'gesto', label: 'Gesto' },
+    { id: 'gesto', label: 'Ropa' },
     { id: 'pelo', label: 'Pelo' },
   ] as const;
   protected readonly tab = signal<Tab>('cara');
-  protected readonly rows = computed(() => {
-    const { kit, body, hair } = this.look();
-    if (kit) return kitRows(body)[this.tab()];
-    // Hair combed back or standing leaves nothing over the forehead.
-    return ROWS[this.tab()].filter(
-      (r) => r.key !== 'fringe' || ['fall', 'tie'].includes(CUTS[hair].flow),
-    );
-  });
+  protected readonly rows = computed(() => rowsOf(this.look().body)[this.tab()]);
 
   protected readonly step = signal(this.edit ? 1 : 0);
   protected readonly cls = signal<ClassId>(this.game.save()?.hero.cls ?? 'asesino');
   protected readonly name = signal('');
-  protected readonly look = signal<Look>(
-    this.game.save()?.hero.look ?? {
-      body: 'a',
-      hair: 0,
-      hairColor: HAIR_COLORS[0],
-      skin: SKINS[0],
-      aura: AURAS[0],
-      eyes: EYES[0],
-      eyeShape: 0,
-      nose: 0,
-      mouth: 0,
-    },
-  );
+  protected readonly look = signal<Look>(this.game.save()?.hero.look ?? FIRST_LOOK);
   protected readonly evasion = computed(() => EVASIONS[STYLES[this.cls()].dodge]);
   private readonly view = viewChild(HunterView);
   /** Takes it in the hand and shows how it strikes. */
@@ -613,15 +509,10 @@ export class Create {
     this.cls.set(c);
     setTimeout(() => this.view()?.show(), 60);
   }
-  protected readonly gear = computed(() => {
-    // Nothing over the clothes that are being chosen.
-    if (this.look().kit) return { arma: this.edit ? undefined : starterGear(this.cls()).arma };
-    const worn = this.edit ? this.game.save()?.equip : undefined;
-    // Whatever could cover the face while it is being edited.
-    return worn
-      ? { ...worn, casco: undefined, capa: undefined, arma: undefined, reliquia: undefined }
-      : starterGear(this.cls());
-  });
+  /** Nothing over the clothes that are being chosen. */
+  protected readonly gear = computed(() => ({
+    arma: this.edit ? undefined : starterGear(this.cls()).arma,
+  }));
   // The name is left out so typing does not rebuild the model.
   protected readonly hero = computed<Hero>(() => ({
     name: '',
@@ -631,53 +522,33 @@ export class Create {
 
   protected body(b: 'a' | 'b') {
     if (this.look().body === b) return;
-    const kit = this.look().kit && kitFor(b);
-    this.set({ body: b, hair: HAIR_FOR[b][0], fringe: undefined, kit });
+    this.set({ body: b, kit: kitFor(b) });
   }
-  /** Between the drawn figure and the one made of pieces. Each keeps what was chosen in it. */
-  protected swapStyle() {
-    const { kit, body } = this.look();
-    if (kit) this.lastKit = { body, kit };
-    const back = this.lastKit?.body === body ? this.lastKit.kit : kitFor(body);
-    this.set({ kit: kit ? undefined : back });
-  }
-  private lastKit?: { body: Look['body']; kit: Kit };
   protected set(l: Partial<Look>) {
     this.look.update((v) => ({ ...v, ...l }));
   }
-  protected id = (row: Row, i: number) => row.ids?.[i] ?? i;
   protected value({ key, part }: Row) {
-    if (part) return this.look().kit![part];
-    const l = faceOf(this.hero());
-    return l[key] ?? (key === 'fringe' ? CUTS[l.hair].fringe : 0);
+    return part ? piecesFor(this.look())[part] : this.look()[key!];
   }
   /** The chosen colour when it is not one of the swatches. */
   protected custom(row: Row): string {
-    const v = this.look()[row.key];
+    const v = this.look()[row.key!];
     return typeof v === 'string' && !row.colors!.includes(v) ? v : '';
   }
   protected put({ key, part }: Row, value: string | number | undefined) {
-    if (part) return this.set({ kit: { ...this.look().kit!, [part]: +value! } });
-    // Each cut brings the fringe it was designed with; another can be chosen afterwards.
-    this.set(key === 'hair' ? { hair: +value!, fringe: undefined } : { [key]: value });
+    this.set(part ? { kit: { ...piecesFor(this.look()), [part]: +value! } } : { [key!]: value });
   }
   protected random() {
-    const next: Partial<Record<RowKey, string | number | undefined>> = {};
-    const kit = this.look().kit && { ...this.look().kit! };
-    for (const r of (kit ? kitRows(this.look().body) : ROWS)[this.tab()]) {
-      if (r.part) {
-        kit![r.part] = Math.floor(Math.random() * r.names!.length);
-        continue;
-      }
-      if (r.key in next && Math.random() < 0.3) continue;
-      const list = r.names ?? r.colors!;
-      const i = Math.floor(Math.random() * list.length);
-      next[r.key] = r.names ? this.id(r, i) : list[i];
+    const next: Partial<Record<RowKey, string | undefined>> = {};
+    const kit = { ...piecesFor(this.look()) };
+    for (const r of this.rows()) {
+      if (r.part) kit[r.part] = Math.floor(Math.random() * r.names!.length);
+      else next[r.key!] = r.colors![Math.floor(Math.random() * r.colors!.length)];
     }
     if ('cloth' in next && Math.random() < 0.4) next.cloth = undefined;
     // Two colours at once would be too common otherwise.
     if ('hairTip' in next && Math.random() < 0.6) next.hairTip = undefined;
-    this.set({ ...(next as Partial<Look>), kit });
+    this.set({ ...next, kit });
   }
   protected async restore(input: HTMLInputElement) {
     if (await this.game.restoreFile(input)) this.router.navigateByUrl('/');

@@ -15,9 +15,10 @@ import {
 import type { Fx } from '../audio/effects';
 import { type Hear, sound } from '../audio/sound';
 import { takeOf } from '../audio/takes';
-import { beastsOf, Diorama } from '../art/diorama';
+import { beastsOf, Diorama, folkOf } from '../art/diorama';
 import { bringMonsters } from '../art/sculpt';
 import { Stage } from '../art/stage';
+import { bring } from '../art/vroid';
 import { GameService } from '../core/game.service';
 import { Scene, sceneOf } from '../core/scenes';
 import { SIGNS } from '../core/tales';
@@ -301,7 +302,10 @@ export class SceneView implements AfterViewInit, OnDestroy {
     this.stage = new Stage(this.canvas().nativeElement, { open: true, bloom: 0.3 });
     this.set = new Diorama(this.stage, hero, equip);
     const { shots } = this.scene();
-    void bringMonsters(shots.flatMap((s) => beastsOf(s.at))).then(() => !this.gone && this.raise());
+    void Promise.all([
+      bringMonsters(shots.flatMap((s) => beastsOf(s.at))),
+      ...[hero.look, ...shots.flatMap((s) => folkOf(s.at))].map(bring),
+    ]).then(() => !this.gone && this.raise());
   }
   private gone = false;
   private raise() {

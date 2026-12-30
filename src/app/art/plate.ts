@@ -881,7 +881,11 @@ export function armourFor(
   }
   const m = moulds.get(body) ?? mould();
   moulds.set(body, m);
+  // What it is made of is needed right now, even if the one who wears it can wait.
+  const { patient } = Rig;
+  Rig.patient = false;
   const rig = new Rig(new Skin());
+  Rig.patient = patient;
   for (const s of SEATS) rig.bone(s.name, null, [0, 0, 0]);
   forgeSet(rig, m, equip, girl);
   const joints: Joint[] = [];

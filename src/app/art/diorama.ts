@@ -105,6 +105,23 @@ const BEASTS: Partial<Record<Place, MonsterId[]>> = {
   rey: ['caballero'],
   colosos: ['minotauro', 'ent', 'demonio', 'jabali', 'fenix'],
 };
+/** People of the town, plain clothes and each one with its hair. */
+const FOLK: (Look & { cls: Hero['cls'] })[] = [
+  {
+    ...{ body: 'b', hair: 2, hairColor: '#5a3524', skin: '#f2c9a4', cls: 'sanador' },
+    ...{ aura: '#7a5cff', eyes: '#6b4a2f', kit: { face: 3, suit: 4, hair: 5 }, extra: true },
+  },
+  {
+    ...{ body: 'a', hair: 1, hairColor: '#2a2422', skin: '#d9a67c', cls: 'arquero' },
+    ...{ aura: '#7a5cff', eyes: '#4a3524', kit: { face: 1, suit: 2, hair: 4 }, extra: true },
+  },
+  {
+    ...{ body: 'b', hair: 5, hairColor: '#b98a4a', skin: '#ffe0cc', cls: 'mago' },
+    ...{ aura: '#7a5cff', eyes: '#3f6f8a', kit: { face: 0, suit: 0, hair: 8 }, extra: true },
+  },
+];
+/** Those who have to be sent for before a scene is seen. */
+export const folkOf = (p: Place): Look[] => (p === 'puerta' || p === 'vuelta' ? FOLK : []);
 export const beastsOf = (p: Place) => (BEASTS[p] ?? []).map((id) => [id, true] as const);
 
 /** Places where the tale is told: built with the same matter as the world, and lit for each scene. */
@@ -741,23 +758,12 @@ export class Diorama {
     a.rig.skin.u.uHue.value.set(color);
     return a;
   }
-  /** People of the town, plain clothes and each one with its hair. */
   private folk(n: number): Actor[] {
-    const some: Partial<Look & { cls: Hero['cls'] }>[] = [
-      { body: 'b', hair: 2, hairColor: '#5a3524', skin: '#f2c9a4', cls: 'sanador' },
-      { body: 'a', hair: 1, hairColor: '#2a2422', skin: '#d9a67c', cls: 'arquero' },
-      { body: 'b', hair: 5, hairColor: '#b98a4a', skin: '#ffe0cc', cls: 'mago' },
-    ];
-    const base = some.map(({ cls, ...look }, i) => {
+    const base = FOLK.map(({ cls, ...look }, i) => {
       const key = 'gente' + i;
       const old = this.kept.get(key);
       if (old) return old;
-      const hero: Hero = {
-        ...this.hero,
-        cls: cls!,
-        look: { ...this.hero.look, fringe: undefined, mark: 0, kit: undefined, ...look },
-      };
-      const a = buildHunter(hero, {});
+      const a = buildHunter({ ...this.hero, cls, look }, {});
       this.kept.set(key, a);
       return a;
     });

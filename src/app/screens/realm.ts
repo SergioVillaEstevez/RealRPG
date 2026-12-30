@@ -24,6 +24,7 @@ import { LANDS } from '../art/lands';
 import { FEET } from '../art/meadow';
 import { bareHands, level, Pulse, QUALITY } from '../art/quality';
 import { patiently, Toil } from '../art/toil';
+import { summon } from '../art/vroid';
 import { casts } from '../art/shade';
 import { buildMonster } from '../art/monsters';
 import { drawn } from '../art/sculpt';
@@ -1591,9 +1592,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (this.call()) return true;
     // The last one is still being made.
     if (this.brood.busy) return false;
-    const who = this.people.find((p) => !p.actor && this.gap(p) < NEAR() * 0.85);
+    const lives = (p: Person) => neighbour(p.name, 12 + (p.rank ?? TOWNS[p.town].rank) * 7);
+    const who = this.people.find(
+      (p) => !p.actor && this.gap(p) < NEAR() * 0.85 && summon(lives(p).hero.look),
+    );
     if (who) {
-      const h = neighbour(who.name, 12 + (who.rank ?? TOWNS[who.town].rank) * 7);
+      const h = lives(who);
       const a = (who.actor = patiently(() => buildHunter(h.hero, h.equip)));
       a.rig.skin.outdoors(this.world.haze);
       a.rig.skin.u.uFade.value = 0;

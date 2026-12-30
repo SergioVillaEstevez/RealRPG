@@ -6,6 +6,7 @@ import {
   RouterStateSnapshot,
   Routes,
 } from '@angular/router';
+import { FIRST_LOOK } from './core/figure';
 import { GameService } from './core/game.service';
 
 const hasHero: CanActivateFn = async () => {
@@ -15,9 +16,19 @@ const hasHero: CanActivateFn = async () => {
   await import('./art/vroid').then((m) => m.bring(save.hero.look));
   return true;
 };
-const noHero: CanActivateFn = () => !inject(GameService).save() || inject(Router).parseUrl('/');
-const hasFight: CanActivateFn = () =>
-  !!inject(GameService).encounter() || inject(Router).parseUrl('/jugar');
+const noHero: CanActivateFn = async () => {
+  if (inject(GameService).save()) return inject(Router).parseUrl('/');
+  await import('./art/vroid').then((m) => m.bring(FIRST_LOOK));
+  return true;
+};
+const hasFight: CanActivateFn = async () => {
+  const enc = inject(GameService).encounter();
+  if (!enc) return inject(Router).parseUrl('/jugar');
+  const all = [...enc.allies, ...enc.foes.flatMap((f) => f.hunter ?? [])];
+  const { bring } = await import('./art/vroid');
+  await Promise.all(all.map((h) => bring(h.hero.look)));
+  return true;
+};
 const hasShop: CanActivateFn = () =>
   !!inject(GameService).shop() || inject(Router).parseUrl('/jugar');
 

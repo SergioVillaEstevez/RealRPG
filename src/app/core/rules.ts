@@ -253,6 +253,7 @@ export function randomHunter(rng: Rng, level: number, cls?: ClassId) {
       mouth: rng.int(0, 7),
       mood: rng.int(0, 5),
       mark: rng.next() < 0.5 ? rng.int(1, 7) : 0,
+      extra: true,
     },
   };
   const equip: Partial<Record<Slot, Item>> = {};
@@ -485,7 +486,7 @@ export function neighbour(name: string, level: number, as?: 'a' | 'b') {
   const rng = new Rng(name.length * 977 + name.charCodeAt(0));
   const child = name.startsWith('Niña');
   const guard = /^(Capitana|Centinela|Vigía)/.test(name);
-  const { hero, equip } = randomHunter(rng, level, guard ? 'tanque' : undefined);
+  const { hero, equip: worn } = randomHunter(rng, level, guard ? 'tanque' : undefined);
   const { look } = hero;
   const body = as ?? (WOMEN.test(name) ? 'b' : 'a');
   look.hair = rng.pick(HAIR_FOR[body].slice(0, 5));
@@ -494,8 +495,8 @@ export function neighbour(name: string, level: number, as?: 'a' | 'b') {
     look.hairColor = '#d8dbe6';
     look.hairTip = undefined;
   }
-  // In a town only those who guard it, or hide in it, go armed.
-  if (!guard && name !== 'El Encapuchado') delete equip.arma;
-  delete equip.casco;
+  // In a town only those who guard it, or hide in it, go armed. The rest wear plain clothes.
+  const equip: typeof worn =
+    guard || name === 'El Encapuchado' ? { ...worn, casco: undefined } : {};
   return { hero, equip, size: child ? 0.8 : 1 };
 }

@@ -6,6 +6,7 @@ import { buildHunter } from '../art/hunter';
 import { InteriorWorld } from '../art/interior';
 import { Keepsakes } from '../art/keepsakes';
 import { bringMonsters } from '../art/sculpt';
+import { summon } from '../art/vroid';
 import { label } from '../art/realm-world';
 import { Stage } from '../art/stage';
 import { RANK_COLORS, RANKS } from '../core/data';
@@ -337,9 +338,11 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
   }
   /** One person per frame, so that coming in does not stop the picture. */
   private raise() {
-    const p = this.people.find((p) => !p.actor);
+    const lives = (p: { name: string; body?: 'a' | 'b' }) =>
+      neighbour(p.name, 12 + this.town.rank * 7, p.body);
+    const p = this.people.find((p) => !p.actor && summon(lives(p).hero.look));
     if (!p) return;
-    const h = neighbour(p.name, 12 + this.town.rank * 7, p.body);
+    const h = lives(p);
     const a = (p.actor = buildHunter(h.hero, h.equip));
     a.root.scale.setScalar(a.size * h.size);
     this.settle(a, 1.5);

@@ -25,6 +25,7 @@ import { mix } from './ink';
 import { GRAIN, Rig } from './kit';
 import { GRIP } from './limbs';
 import type { Fine } from './wear';
+import { piecesFor } from '../core/figure';
 import { bringMoves } from './moves';
 import { DENT_GLSL, NATURE_GLSL } from './nature';
 import { armourFor, isFull, Mould, originOf, SEATS } from './plate';
@@ -95,7 +96,12 @@ const piecesOf = (body: Look['body'], kit: Kit) => ({
 });
 
 /** Armour can be put on at any moment, so what goes under it comes too. */
-const needs = ({ body, kit }: Look) => [...Object.values(piecesOf(body, kit!)), UNDER[body]];
+const needs = (look: Look) =>
+  [...Object.values(piecesOf(look.body, piecesFor(look))), UNDER[look.body]].map(
+    (n) => n + tail(look),
+  );
+/** The same pieces with small paintings have another name. */
+const tail = (look: Look) => (look.extra ? '~' : '');
 
 type V3 = [number, number, number];
 interface Info {
@@ -124,9 +130,12 @@ interface Piece {
 const asked = new Map<string, Promise<Piece>>();
 const here = new Map<string, Piece>();
 
-async function painting(data: ArrayBuffer, color: boolean): Promise<Texture> {
+async function painting(data: ArrayBuffer, color: boolean, small: boolean): Promise<Texture> {
+  const blob = new Blob([data], { type: 'image/webp' });
+  const size = small ? { resizeWidth: 1024, resizeQuality: 'medium' as const } : {};
   const t = new Texture(
-    await createImageBitmap(new Blob([data], { type: 'image/webp' }), {
+    await createImageBitmap(blob, {
+      ...size,
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
     }),
@@ -149,7 +158,9 @@ function solid(map: Texture): (u: number, v: number) => boolean {
   const at = (x: number) => Math.min(n - 1, Math.max(0, Math.floor(x * n)));
   return (u, v) => data[(at(v) * n + at(u)) * 4 + 3] > 127;
 }
-async function fetchPiece(name: string): Promise<Piece> {
+async function fetchPiece(id: string): Promise<Piece> {
+  const half = id.endsWith('~');
+  const name = half ? id.slice(0, -1) : id;
   const r = await fetch(`modelos/${name}.bin`);
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
   const raw = await r.arrayBuffer();
@@ -185,9 +196,12 @@ async function fetchPiece(name: string): Promise<Piece> {
   info.runs.forEach(([a, c], i) => c && g.addGroup(a, c, i));
   if (name.startsWith('cuerpo')) sculpt(g, info.bones, buildOf(name));
   const cut = (k: string) => raw.slice(at(k), at(k) + info.spec[k][1]);
-  const [map, mask] = await Promise.all([painting(cut('map'), true), painting(cut('mask'), false)]);
+  const [map, mask] = await Promise.all([
+    painting(cut('map'), true, half),
+    painting(cut('mask'), false, half),
+  ]);
   const piece = { info, geometry: g, map, mask };
-  here.set(name, piece);
+  here.set(id, piece);
   return piece;
 }
 function ask(name: string): Promise<Piece> {
@@ -201,15 +215,29 @@ function ask(name: string): Promise<Piece> {
 }
 /** Brings what a look needs. False when it could not. */
 export async function bring(look: Look): Promise<boolean> {
-  try {
-    await Promise.all([bringMoves(), ...(look.kit ? needs(look).map(ask) : [])]);
-    return true;
-  } catch {
-    return false;
+  // A bad connection deserves another try.
+  for (const pause of [500, 1500, 0])
+    try {
+      await Promise.all([bringMoves(), ...needs(look).map(ask)]);
+      return true;
+    } catch {
+      if (pause) await new Promise((r) => setTimeout(r, pause));
+    }
+  return false;
+}
+const sent = new Set<string>();
+/** Whether it can be built, and if it can not, sends for what it needs. */
+export function summon(look: Look): boolean {
+  if (isHere(look)) return true;
+  const key = needs(look).join();
+  if (!sent.has(key)) {
+    sent.add(key);
+    void bring(look).then((ok) => setTimeout(() => sent.delete(key), ok ? 0 : 5000));
   }
+  return false;
 }
 /** Whether it can be built right now. */
-export const isHere = (look: Look) => !!look.kit && needs(look).every((n) => here.has(n));
+export const isHere = (look: Look) => needs(look).every((n) => here.has(n));
 
 /* ---------- paint ---------- */
 const VERT = /* glsl */ `
@@ -504,9 +532,11 @@ export class Puppet {
     readonly both = false,
     private readonly equip: Partial<Record<Slot, Item>> = {},
   ) {
-    const names = piecesOf(look.body, look.kit!);
+    const names = piecesOf(look.body, piecesFor(look));
     if (isFull(equip.pecho)) names.body = UNDER[look.body];
-    const [body, face, hair] = [names.body, names.face, names.hair].map((n) => here.get(n)!);
+    const [body, face, hair] = [names.body, names.face, names.hair].map((n) =>
+      here.get(n + tail(look))!,
+    );
     const { info } = body;
     info.bones.forEach((b) => {
       const bone = (this.bones[b.n] = new Bone());
