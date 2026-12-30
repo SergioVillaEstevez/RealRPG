@@ -166,6 +166,13 @@ export class Mover {
     this.nth++;
   }
   private nth = 0;
+  /** The move that is on, and the seconds since it began. */
+  get act() {
+    return this.take;
+  }
+  get since() {
+    return this.t;
+  }
   /** Whether one is still on. */
   get acting() {
     return !!this.take;

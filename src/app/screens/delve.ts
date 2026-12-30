@@ -321,6 +321,9 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     this.face = face;
     this.place(1);
   }
+  protected apt() {
+    return !!this.act();
+  }
   protected handy() {
     const a = this.act();
     if (a) this.use(a);

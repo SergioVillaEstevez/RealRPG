@@ -159,6 +159,8 @@ export interface Rival extends At {
   cover: number;
   slip: number;
   flinch: number;
+  /** The blow that it is giving goes for the arms of whoever only covers. */
+  crush: boolean;
 }
 /** How a blow of the hand is given, when it is not one more of the chain. */
 export interface Swing {
@@ -209,6 +211,8 @@ interface Mind {
   /** Blows taken in a row, and stopped; and until when they do not read another one. */
   taken: number;
   stopped: number;
+  /** How many of those were fists, one after the other. */
+  drummed: number;
   wary: number;
   /** The strings that they have already seen from start to end, and how many times. */
   known: Record<string, number>;
@@ -235,8 +239,10 @@ export interface Stance extends At {
   high: number;
   /** Seconds since the last roll began. */
   rolled: number;
-  /** Covered behind the shield. */
+  /** Covered: behind the shield, or behind the arms. */
   guard?: boolean;
+  /** What is left of its breath, out of a hundred. */
+  breath?: number;
 }
 /** The double of a mage: the monsters believe it. */
 export interface Decoy extends At {
@@ -278,6 +284,10 @@ export type Event =
     }
   /** Of the fighters: they cover themselves, their guard breaks, or they are not there any more. */
   | { t: 'cover' | 'crack'; by: Rival }
+  /** Fists on a closed guard bounce, two blows meet halfway, or a string is known by heart. */
+  | { t: 'repel' | 'clash' | 'known'; by: Rival }
+  /** A blow given right behind one that was stopped. */
+  | { t: 'answer'; to: Rival }
   | { t: 'evade'; by: Rival; way: number; roll: boolean }
   | { t: 'element'; to: Rival; element: ElementId }
   | { t: 'surprise'; to: Rival }
@@ -299,6 +309,9 @@ export type Event =
       heavy: boolean;
       held: boolean;
       firm: boolean;
+      /** Breath that stopping it takes, and whether there was not enough. */
+      cost: number;
+      crushed: boolean;
     }
   | { t: 'dodge' }
   | { t: 'parry'; by: Rival }
@@ -335,6 +348,15 @@ export const REACH = 2.5;
 const SWEEP = 1.15;
 /** Seconds in which the shield gives a blow back. */
 const PARRY = 0.34;
+/** Seconds after covering in which a blow is not stopped but thrown back; hammering the button, less. */
+const JUST = 0.2;
+const HASTY = 0.07;
+/** Breath that each blow takes from the arms that stop it. */
+const WEAR = { fist: 8, leg: 12, great: 28, crush: 70 };
+/** Below this the blows come out slow and weak. */
+export const WEARY = 14;
+/** Seconds after stopping one in which one's own goes first. */
+const ANSWER = 0.55;
 /** Metres of the flash of light. */
 export const NOVA = 3.8;
 export const RANGE = 13;
@@ -408,6 +430,8 @@ export class Skirmish {
     weight?: number;
     /** Right where it hurts. */
     weak?: boolean;
+    /** Right behind one that was stopped. */
+    answer?: boolean;
     /** What it is made of, and seconds that it burns. */
     own?: ElementId | null;
     ember?: number;
@@ -434,6 +458,15 @@ export class Skirmish {
   dodgeCd = 0;
   decoy: Decoy | null = null;
   private parry = 0;
+  /** Seconds since the arms went up, how many of them count as just in time, and when they went down. */
+  private raised = 9;
+  private keen = 0;
+  private lowered = -9;
+  /** How long it has been hiding behind them. */
+  private hiding = 0;
+  /** Seconds left to answer a blow that was stopped, and since two of them met. */
+  private answer = 0;
+  private met = -9;
   /** Seconds left of being a shadow, and whom it has already cut. */
   private slip = 0;
   private cut = new Set<Rival>();
@@ -564,7 +597,7 @@ export class Skirmish {
         trait: enc.legend === undefined ? undefined : LEGENDS[enc.legend].trait,
         heat: 1,
         school: foe.school && SCHOOLS[foe.school],
-        ...{ move: 0, cover: 0, slip: 0, flinch: 0 },
+        ...{ move: 0, cover: 0, slip: 0, flinch: 0, crush: false },
       };
       this.minds.set(r, {
         idle: 0.5 + i * 0.8,
@@ -584,7 +617,7 @@ export class Skirmish {
         rained: false,
         reborn: false,
         ...{ path: '', given: 0, hits: 0, rush: false, back: false, plan: null, want: 2.4 },
-        ...{ taken: 0, stopped: 0, wary: 0, known: {}, gx: 0, gz: 0 },
+        ...{ taken: 0, stopped: 0, drummed: 0, wary: 0, known: {}, gx: 0, gz: 0 },
       });
       return r;
     });
@@ -616,6 +649,7 @@ export class Skirmish {
         r.stun = r.frozen = r.burn = r.poison = r.ruin = 0;
         r.air = r.rise = r.lying = 0;
         r.cover = r.slip = r.flinch = 0;
+        r.crush = false;
       }
     if (this.lock && (!group || this.lock.group === group)) this.lock = null;
   }
@@ -663,22 +697,35 @@ export class Skirmish {
     this.step = step;
     this.last = this.time;
     const s = this.steps[step];
-    this.attackCd = s.cd / this.me.haste;
+    // With no breath left the arms hardly answer.
+    const weary = this.fists && (this.hero.breath ?? 100) < WEARY;
+    this.attackCd = (s.cd * (weary ? 1.4 : 1)) / this.me.haste;
     this.mana = Math.min(100, this.mana + 8 * s.cd);
     const to = this.aim();
     const wait = plunge === undefined ? (s.at ?? 0.15) : Math.max(0.12, plunge);
     const more =
       charge !== undefined ? 1.1 + charge : plunge !== undefined ? 1.25 : rush ? 1.25 : 1;
     this.giving = this.fists ? { limb: how.limb ?? 'p', time: this.attackCd } : null;
-    const mult = s.mult * more * (how.force ?? 1);
+    const answer = this.fists && this.answer > 0;
+    this.answer = 0;
+    const mult = s.mult * more * (how.force ?? 1) * (weary ? 0.55 : answer ? 1.35 : 1);
     const weight = great ? 1.3 : 1;
     const n = s.hits ?? 1;
-    if (to?.school) this.read(to, last);
+    // Nobody has time to look at what comes back at once.
+    if (to?.school && !answer) this.read(to, last);
     for (let i = 0; i < n; i++) {
       // What a blow of the hands does besides hurting comes with the last of its hits.
       const end = !this.fists || i === n - 1;
       const feat = end && this.fists ? MOVES[step].feat : undefined;
-      const blow = { mult, weight, from: 'basic' as const, color: '', step, last: last && end };
+      const blow = {
+        mult,
+        weight,
+        from: 'basic' as const,
+        color: '',
+        step,
+        last: last && end,
+        answer,
+      };
       const at = this.time + wait + i * (s.gap ?? 0.09);
       if (this.melee)
         this.queue.push({
@@ -1012,6 +1059,7 @@ export class Skirmish {
     this.skillCd = this.skillCd.map((c) => Math.max(0, c - dt));
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.nurture(dt);
+    this.wall(dt);
     this.parry -= dt;
     this.slip -= dt;
     this.boonCd = Math.max(0, this.boonCd - dt);
@@ -1047,6 +1095,25 @@ export class Skirmish {
     const out = this.events;
     this.events = [];
     return out;
+  }
+  /** The arms go up or down. Up, they get used to it, and so do the others. */
+  private wall(dt: number) {
+    this.answer -= dt;
+    if (!this.hero.guard) {
+      if (this.raised < 9) this.lowered = this.time;
+      this.raised = 9;
+      this.hiding = Math.max(0, this.hiding - dt * 0.7);
+      return;
+    }
+    if (this.raised === 9) {
+      this.raised = 0;
+      this.keen = this.time - this.lowered > 0.5 ? JUST : HASTY;
+    } else this.raised = Math.min(8, this.raised + dt);
+    this.hiding += dt;
+  }
+  /** Whether the arms are between the hunter and it. */
+  private covers(r: Rival) {
+    return !!this.hero.guard && apart(way(this.hero, r), this.hero.face) < 1.35;
   }
   /** The presence of a monarch strikes by itself. */
   private preside(dt: number, p: Monarch['pulse']) {
@@ -1096,10 +1163,18 @@ export class Skirmish {
     if (h.rolled < 0.2) return;
     const reach = (q.reach ?? REACH) + (this.shape?.reach ?? 0);
     const main = this.aim(reach);
+    // A blow into the air is what they are waiting for.
+    if (!main && this.fists)
+      for (const r of this.rivals)
+        if (r.school && r.awake && r.state === 'acecha' && gap(h, r) < 3.4) {
+          const m = this.minds.get(r)!;
+          m.idle = Math.min(m.idle, 0.1);
+        }
     for (const r of [...this.rivals]) {
       const d = gap(h, r) - r.r;
       if (r.hp <= 0 || d > reach || h.high > 2.2 || !this.sees(r)) continue;
       if (d > 0.25 && apart(way(h, r), h.face) > (q.half ?? SWEEP)) continue;
+      if (r.school && !q.last && !q.answer && this.crossed(r)) return;
       const all = r === main || q.feat === 'aplasta';
       this.hit(r, q.mult * (all ? 1 : 0.6), '', 'basic', false, false, q);
       if (q.stun && r.hp > 0) this.daze(r, q.stun);
@@ -1108,6 +1183,28 @@ export class Skirmish {
     if (q.last && main) this.boom(main);
   }
 
+  /** Two light blows that meet halfway: neither gets through, and whoever thinks first goes first. */
+  private crossed(r: Rival): boolean {
+    const own = r.state === 'carga' ? r.t < 0.12 : r.state === 'golpe';
+    if (!this.fists || !own || r.blow !== 'artes' || heavy(r) || this.time - this.met < 3.4)
+      return false;
+    if (apart(way(r, this.hero), r.face) > 0.8) return false;
+    this.met = this.time;
+    const m = this.minds.get(r)!;
+    this.queue = this.queue.filter((q) => q.from !== 'basic' || q.twin);
+    this.giving = null;
+    this.attackCd = 0.3;
+    this.mercy = Math.max(this.mercy, 0.12);
+    r.state = 'repone';
+    r.t = r.total = 0.36;
+    m.hits = 0;
+    m.struck = true;
+    m.idle = 0;
+    const a = way(this.hero, r);
+    [m.vx, m.vz] = [Math.sin(a) * 4.5, Math.cos(a) * 4.5];
+    this.events.push({ t: 'clash', by: r });
+    return true;
+  }
   private hit(
     r: Rival,
     mult: number,
@@ -1120,6 +1217,7 @@ export class Skirmish {
       last?: boolean;
       weight?: number;
       weak?: boolean;
+      answer?: boolean;
       own?: ElementId | null;
     },
   ) {
@@ -1212,6 +1310,7 @@ export class Skirmish {
     if (held) {
       const a = way(this.hero, r);
       [m.vx, m.vz] = [Math.sin(a) * 2.2, Math.cos(a) * 2.2];
+      if (m.drummed >= 3) this.repel(r, m);
       return;
     }
     if (r.school && !proc && !pet) {
@@ -1231,10 +1330,12 @@ export class Skirmish {
       const a = way(this.hero, r);
       [m.vx, m.vz] = [Math.sin(a) * v, Math.cos(a) * v];
       // The light blows of monsters can be cut short; the heavy ones, only by stunning.
-      if (last && !pet && r.state === 'carga' && !heavy(r) && !r.foe.boss && this.time > m.firm) {
+      const cuts = last && !r.foe.boss && this.time > m.firm;
+      if ((cuts || blow?.answer) && !pet && r.state === 'carga' && !heavy(r)) {
         m.firm = this.time + 3;
         this.breakOff(r);
       }
+      if (blow?.answer) this.events.push({ t: 'answer', to: r });
       if (!pet) this.element(r, amount, crit, from, sure, own);
     }
     const phase = r.hp < r.foe.hp / 3 ? 2 : r.hp < (r.foe.hp * 2) / 3 ? 1 : 0;
@@ -1609,8 +1710,11 @@ export class Skirmish {
     if (gap(this.hero, r) - r.r > 2.6) return;
     m.wary = this.time + 0.8;
     const { cover, slip } = r.school!;
-    const wise = Math.max(0, ...Object.values(m.known)) * 0.06 + (r.phase ? 0.08 : 0);
+    // Whoever always does the same is seen coming.
+    const times = Math.max(0, ...Object.keys(m.known).filter((k) => k.startsWith(trail)).map((k) => m.known[k])); // prettier-ignore
+    const wise = Math.min(0.5, Math.max(0, times - 1) * 0.2) + (r.phase ? 0.08 : 0);
     const dice = this.rng.next();
+    if (times > 2 && dice < slip + cover + wise) this.events.push({ t: 'known', by: r });
     if (dice < slip + wise / 2) this.sidestep(r, m);
     else if (dice < slip + cover + wise) {
       this.shut(r, m);
@@ -1619,14 +1723,15 @@ export class Skirmish {
   /** Behind its own arms. */
   private shut(r: Rival, m: Mind) {
     r.cover = 0.8;
-    r.flinch = m.taken = m.stopped = 0;
+    r.flinch = m.taken = m.stopped = m.drummed = 0;
     this.events.push({ t: 'cover', by: r });
   }
   /** Whether the arms stop it. The last blow of a string, or a technique, goes through them. */
   private stopped(r: Rival, m: Mind, from: Source, blow?: { last?: boolean; step?: number }) {
     if (apart(way(r, this.hero), r.face) > 1.3) return false;
     const leg = from === 'basic' && this.fists && MOVES[blow?.step ?? 0].limb === 'k';
-    m.stopped += leg ? 1.7 : 1;
+    m.stopped += leg ? 2.2 : 1;
+    if (from === 'basic') m.drummed = leg ? 0 : m.drummed + 1;
     if (from === 'basic' && !blow?.last && m.stopped < 5) {
       r.cover = Math.max(r.cover, 0.45);
       return true;
@@ -1636,6 +1741,17 @@ export class Skirmish {
     m.idle = Math.max(m.idle, 0.4);
     this.events.push({ t: 'crack', by: r });
     return false;
+  }
+  /** Three fists on the same arms, and they throw them open: now it is the hunter who is late. */
+  private repel(r: Rival, m: Mind) {
+    m.drummed = 0;
+    r.cover = 0;
+    this.queue = this.queue.filter((q) => q.from !== 'basic' || q.twin);
+    this.giving = null;
+    this.trail = '';
+    this.attackCd = 0.46;
+    this.events.push({ t: 'repel', by: r });
+    this.begin(r, m, r.school!, 1, true);
   }
   /** Out of the way, and maybe right back in. */
   private sidestep(r: Rival, m: Mind) {
@@ -1652,8 +1768,9 @@ export class Skirmish {
     this.events.push({ t: 'evade', by: r, way: a, roll: !!side });
   }
   /** The next blow of the string that it has in mind. */
-  private give(r: Rival, m: Mind, time: number) {
+  private give(r: Rival, m: Mind, time: number, crush = false) {
     r.blow = 'artes';
+    r.crush = crush;
     r.again = 0;
     if (!m.rush) r.move = follow(m.path.slice(0, m.given), m.path[m.given] as Limb).step;
     this.wind(r, m, time);
@@ -1662,7 +1779,17 @@ export class Skirmish {
     m.path = this.rng.pick(s.strings.filter((p) => p !== m.path));
     m.given = 0;
     m.rush = false;
-    this.give(r, m, quick ? 0.34 : (0.52 * s.tempo) / pace);
+    // Now and then it holds the first one back, for whoever covers too soon.
+    const late = !quick && this.rng.next() < 0.2 ? 1.5 : 1;
+    this.give(r, m, quick ? 0.34 : (0.52 * s.tempo * late) / pace);
+  }
+  /** Against whoever only hides: the whole leg, slow and with all the weight behind it. */
+  private smash(r: Rival, m: Mind, s: School, pace: number) {
+    m.rush = true;
+    [m.path, m.given] = ['k', 0];
+    r.move = placeOf(SINGLE.charge.k);
+    this.hiding = 0;
+    this.give(r, m, (0.72 * s.tempo) / pace, true);
   }
   /** From a few metres away, at a run, with everything in one blow. */
   private charge(r: Rival, m: Mind, s: School, time: number) {
@@ -1686,7 +1813,7 @@ export class Skirmish {
       r.flinch -= dt;
       m.idle -= dt;
       // Nobody stands there for ever.
-      if (r.flinch > 0 || m.taken < 4) return true;
+      if (r.flinch > 0 || m.taken < 3) return true;
       if (this.rng.next() < s.cover / (s.cover + s.slip)) this.shut(r, m);
       else this.sidestep(r, m);
       return true;
@@ -1724,6 +1851,10 @@ export class Skirmish {
           r.blow = s.gift;
           r.again = BLOWS[r.blow].again ?? 0;
           this.wind(r, m, BLOWS[r.blow].wind / pace);
+          return true;
+        }
+        if (go && this.hiding > 1 && far < 2.4) {
+          this.smash(r, m, s, pace);
           return true;
         }
         if (go && s.vanish && m.trick <= 0 && far < 7) {
@@ -1766,12 +1897,14 @@ export class Skirmish {
         m.gx = m.gz = 0;
         if (r.t > r.total * 0.22) look(11);
         // The body goes in behind the blow.
-        if (far > 0.5 && r.t < (m.rush ? r.total * 0.8 : 0.24)) {
-          const d = Math.min(far - 0.45, (m.rush ? 7.6 : 6.4) * dt);
+        const near = m.rush ? 0.42 : MOVES[r.move].limb === 'p' ? 0.26 : 0.44;
+        if (far > near + 0.05 && r.t < (m.rush ? r.total * 0.8 : 0.24)) {
+          const d = Math.min(far - near, (m.rush ? 7.6 : 6.4) * dt);
           this.go(r, Math.sin(to) * d, Math.cos(to) * d);
         }
         r.t -= dt;
         if (r.t > 0) return true;
+        if (!heavy(r) && !r.crush && this.due() && this.crossed(r)) return true;
         const { hits = 1, gap: beat = 0.2 } = weighty('punos')[r.move];
         m.hits = hits - 1;
         r.state = 'golpe';
@@ -1807,8 +1940,15 @@ export class Skirmish {
     }
     return false;
   }
+  /** A light blow of the hunter is about to land. */
+  private due() {
+    return this.queue.some(
+      (q) => q.from === 'basic' && !q.twin && !q.last && !q.answer && q.at < this.time + 0.1,
+    );
+  }
   private wind(r: Rival, m: Mind, time: number) {
     r.state = 'carga';
+    if (r.blow !== 'artes') r.crush = false;
     r.t = r.total = time;
     const { x, z } = this.bait(r);
     r.spot = { x, z };
@@ -1835,7 +1975,8 @@ export class Skirmish {
     if (m.struck) return;
     if (this.decoy && within(r, this.decoy, BODY)) this.burst();
     for (const c of [...this.twins]) if (within(r, c, BODY)) this.poof(c);
-    if (this.parry > 0 && within(r, h, 0.5)) {
+    const just = this.covers(r) && this.raised < this.keen;
+    if ((this.parry > 0 && within(r, h, 0.5)) || (just && within(r, h, BODY * 0.6))) {
       m.struck = true;
       this.counter = true;
       this.parry = 0;
@@ -1849,7 +1990,11 @@ export class Skirmish {
       // What comes from afar only bounces off.
       if (!aimed(r.blow) && r.blow !== 'onda') {
         m.clear = 0;
-        this.daze(r, 1.7);
+        m.hits = 0;
+        const great = r.blow !== 'artes' || heavy(r);
+        // Its balance goes first: whoever had little left falls open.
+        if (r.school) this.shake(r, m, great ? 3 : 1.8);
+        if (!r.open) this.daze(r, great ? 1.7 : 1.15);
         this.hit(r, 0.7, '#cfe4ff', 'skill');
       }
       return;
@@ -1895,14 +2040,22 @@ export class Skirmish {
       (this.laws.has('cristal') ? 1.6 : 1) *
       (1 - b.taken) *
       this.rng.range(0.9, 1.1);
-    const held = !!this.hero.guard;
-    // Nothing covers like a shield.
-    if (held) dmg *= this.hold === 'tanque' ? 0.38 : 0.55;
+    const great = heavy(r);
+    const covered = this.covers(r);
+    // Nothing covers like a shield; the arms get tired sooner.
+    const wood = this.hold === 'tanque';
+    const leg = r.blow === 'artes' && MOVES[r.move].limb === 'k';
+    const cost = covered
+      ? (r.crush ? WEAR.crush : great ? WEAR.great : leg ? WEAR.leg : WEAR.fist) * (wood ? 0.7 : 1)
+      : 0;
+    const crushed = covered && cost > (this.hero.breath ?? 100);
+    const held = covered && !crushed;
+    if (held) dmg *= (great ? 0.4 : 0.18) * (wood ? 0.65 : 1);
+    if (held && !great) this.answer = ANSWER;
     const take = Math.min(this.shield, dmg);
     this.shield -= take;
     dmg = Math.round(dmg - take);
     this.hp = Math.max(0, this.hp - dmg);
-    const great = heavy(r);
     // A great sword already on its way is only stopped by a great blow.
     const firm =
       dmg <= 0 ||
@@ -1910,11 +2063,11 @@ export class Skirmish {
       this.wrath > 0 ||
       (!great && this.hold === 'guerrero' && this.queue.some((q) => q.from === 'basic'));
     // The next one of a string comes right behind.
-    this.mercy = great && !firm ? 0.95 : r.blow === 'artes' ? 0.18 : 0.5;
+    this.mercy = (great || crushed) && !firm ? 0.95 : r.blow === 'artes' ? 0.18 : 0.5;
     if (!firm) {
       this.recall();
       this.giving = null;
-      this.attackCd = Math.max(this.attackCd, great ? 0.62 : 0.3);
+      this.attackCd = Math.max(this.attackCd, crushed ? 0.95 : great ? 0.62 : 0.3);
     }
     this.events.push({
       t: 'hurt',
@@ -1924,6 +2077,8 @@ export class Skirmish {
       heavy: great,
       held,
       firm,
+      cost,
+      crushed,
     });
     if (dmg > 0) this.combo = 0;
     if (dmg > 0 && r.hp > 0 && this.laws.has('sangre'))

@@ -450,6 +450,9 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
 
   /* ---------- what the arena asks ---------- */
   protected respawn() {}
+  protected apt() {
+    return !!this.act();
+  }
   protected handy() {
     const a = this.act();
     if (a) this.use(a);

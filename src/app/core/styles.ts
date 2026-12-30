@@ -56,13 +56,13 @@ export const EVASIONS: Record<
     label: 'Rodar',
     icon: 'dodge',
     rest: 0,
-    text: 'Ruedas y nada te toca. Con espada o puños, si lo mantienes quieto te cubres.',
+    text: 'Ruedas y nada te toca, también en mitad de un golpe.',
   },
   sombra: {
     label: 'Sombra',
     icon: 'spirit',
     rest: 0,
-    text: 'Te vuelves una sombra: atraviesas a los enemigos y los cortas al pasar. Si lo mantienes quieto, cruzas las hojas y te cubres.',
+    text: 'Te vuelves una sombra: atraviesas a los enemigos y los cortas al pasar.',
   },
   clon: {
     label: 'Clon',

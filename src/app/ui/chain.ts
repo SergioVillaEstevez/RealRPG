@@ -182,6 +182,16 @@ export class ChainView {
       <li><b>Mantén</b> puño o patada: golpe cargado que rompe la postura.</li>
       <li><b>Corriendo</b>: puñetazo en salto o patada voladora.</li>
       <li><b>En el aire</b>: caes con los dos puños o con el talón.</li>
+      <li>
+        <b>Cubrirse</b> para casi todo, pero cansa. Si subes los brazos justo antes del golpe, haces
+        un parry y el rival queda abierto.
+      </li>
+      <li>
+        <b>Contragolpe</b>: tras parar un golpe, contesta enseguida; pega más y corta el suyo.
+      </li>
+      <li><b>Rompe guardia</b>: ese no lo pares, esquívalo.</li>
+      <li><b>Contra una guardia</b>, patadas. Tres puños seguidos y te frenan.</li>
+      <li><b>Sin aliento</b> los golpes salen lentos y flojos: respira entre combos.</li>
       <li><b>Esquivar</b> corta cualquier golpe, y el combo sigue por donde iba.</li>
     </ul>
   `,

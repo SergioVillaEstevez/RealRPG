@@ -1131,8 +1131,8 @@ const CREW: [MonsterId, MonsterId, MonsterId][] = [
   ['orco', 'escorpion', 'demonio'],
   ['caballero', 'demonio', 'caballero'],
 ];
-/** Two camps of the five in each region are not of monsters. */
-export const banditsAt = (c: Pick<Camp, 'id'>) => c.id % 5 === 1 || c.id % 5 === 3;
+/** Three camps of the five in each region are not of monsters. */
+export const banditsAt = (c: Pick<Camp, 'id'>) => (c.id % 5) % 4 > 0;
 /** Two pairs on watch, and the captain before the chest. */
 export function guardsOf(c: Camp, until: number): Roamer[] {
   const [a, b, chief] = CREW[c.rank];
@@ -1486,12 +1486,12 @@ function roamerIn(i: number, j: number, slot: number, dark: boolean): Roamer | n
   if (onLand(x, z, 40)) return null;
   const rank = regionAt(x, z);
   const day = rng.pick(LOCALS[landAt(x, z)]);
-  // One out of five is somebody training on their own, or with a friend.
+  // One out of three is somebody training on their own, or with a friend. At night, fewer.
   const who = new Rng(seedOf('f', i, j, slot));
-  if (!dark && who.next() < 0.2)
+  if (who.next() < (dark ? 0.16 : 0.34))
     return {
       ...{ x, z, rank, key: `rf:${i},${j}`, until: (slot + 1) * 15 * MINUTE, monster: day },
-      ...{ school: schoolOf(who, rank), count: who.next() < 0.4 ? 2 : 1 },
+      ...{ school: schoolOf(who, rank), count: who.next() < 0.5 ? 2 : 1 },
     };
   return {
     x,

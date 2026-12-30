@@ -286,7 +286,46 @@ const HURT: Clip[] = [
     ],
     [0.17, {}, {}, 14],
   ),
+  // In the belly: it folds around the blow, and the hip goes back.
+  clip(
+    0.3,
+    [
+      0.06,
+      {
+        t: [0.62, 0.1, 0.04],
+        h: [-0.12, -0.05, 0],
+        ar: [-0.95, 0, -0.35],
+        fr: -1.5,
+        al: [-0.95, 0, 0.35],
+        fl: -1.5,
+        at: [0, -0.09, -0.17],
+      },
+      legs([-0.55, 0, 0.14], 0.5, [-0.4, 0, -0.14], 0.8),
+      30,
+    ],
+    [
+      0.16,
+      {
+        t: [0.72, -0.08, 0],
+        h: [0.1, 0.1, 0],
+        ar: [-0.8, 0, -0.1],
+        fr: -1.75,
+        al: [-0.75, 0, 0.1],
+        fl: -1.75,
+        at: [0, -0.17, -0.2],
+      },
+      LOW,
+      16,
+    ],
+    [0.18, {}, {}, 13],
+  ),
 ];
+/** In which of them each blow leaves whoever has it in front, by the hand or the foot that gives it. */
+export function wince(move: string, end: 'L' | 'R' | null): number {
+  if (['frontal', 'lateral', 'rodilla', 'palmas', 'rafaga'].includes(move)) return 4;
+  if (['gancho', 'reves', 'codo', 'circular', 'tornado'].includes(move)) return end === 'L' ? 2 : 1;
+  return 0;
+}
 /** Which of those it is, by where it comes from: zero is ahead, and to its left it grows. */
 export function side(from: number): number {
   const a = Math.atan2(sin(from), cos(from));

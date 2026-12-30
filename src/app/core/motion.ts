@@ -42,6 +42,8 @@ export interface Wish {
   calm?: boolean;
   /** Up (1) or down (-1), for who is flying. */
   rise?: number;
+  /** With the arms up, breath comes back slowly. */
+  guard?: boolean;
 }
 export type Feat =
   | 'salta'
@@ -298,7 +300,7 @@ export class Body {
 
     this.rest -= dt;
     if (this.rest <= 0 && (!this.aloft || this.flying))
-      this.stamina = Math.min(100, this.stamina + 40 * dt);
+      this.stamina = Math.min(100, this.stamina + (wish.guard ? 13 : 40) * dt);
     if (this.stamina > 25) this.spent = false;
   }
   /** How it moves in the air: it takes an instant to leave, and another one to stop. */

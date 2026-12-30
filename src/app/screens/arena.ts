@@ -54,7 +54,8 @@ import { LOOSE_LEVEL, quirkOf } from '../core/quirks';
 import { kitOf } from '../core/skills';
 import { REACH, Rival, Skirmish } from '../core/skirmish';
 import { LEGENDS } from '../core/legends';
-import { Limb } from '../core/strings';
+import { follow, Limb, MOVES } from '../core/strings';
+import { SCHOOLS } from '../core/fighters';
 import { EVASIONS, Hold, holdOf, ROLES, STYLES, TEMPO } from '../core/styles';
 import { bindChance, prey, TRIES } from '../core/specs';
 import { Brawl } from './brawl';
@@ -69,6 +70,8 @@ export interface Band extends At {
   state: 'calma' | 'caza' | 'vuelta';
   /** When the last one fell. */
   gone: number;
+  /** Two who train with each other: until the next blow, who gives it, the string and how far it is. */
+  bout?: { t: number; who: number; path: string; given: number };
 }
 /** What is left of a fallen monster that could be bound. */
 export interface Soul extends At {
@@ -87,6 +90,11 @@ export interface Wisp extends At {
   taken: number;
 }
 const GHOST = '#7fe0ff';
+/** What the buttons of the gamepad do depends on the moment. */
+const SHARED: Cue[] = [
+  ...(['hit', 'kick', 'dodge', 'guard', 'lock', 'camera'] as const),
+  ...(['sink', 'use', 'boon', 'mount'] as const),
+];
 
 const PUFF = new IcosahedronGeometry(1, 1);
 
@@ -234,6 +242,8 @@ export abstract class Arena implements Playable {
   protected abstract forget(): void;
   /** Does what the button at hand says. True when there was something. */
   protected abstract handy(): boolean;
+  /** Whether the button at hand would do anything now. */
+  protected abstract apt(): boolean;
   /** Turns the view, where it can be turned. */
   protected turnView?(x: number, y: number): void;
   /** Keys and buttons that only make sense in one of the places. */
@@ -399,19 +409,18 @@ export abstract class Arena implements Playable {
   protected clash(dt: number, busy: boolean) {
     const brawl = this.brawl()!;
     const { body } = this;
-    // Holding the button keeps the shield up, and one walks behind it.
+    // Holding the button keeps the arms up, and one walks behind them. A shield also goes with the
+    // button of getting out of the way.
     brawl.covering =
       !busy &&
-      (this.dash || this.keys.has('shift')) &&
-      // The shield walks with its bearer; with anything else one has to stand firm.
-      (this.fight.dodge === 'parada' ||
-        (this.fight.melee && !this.shape() && brawl.wish.l < 0.15 && brawl.on)) &&
+      !this.shape() &&
+      (this.guarding() ||
+        ((this.dash || this.keys.has('shift')) && this.fight.dodge === 'parada')) &&
       !this.mounted() &&
       !body.aloft &&
       !body.spent &&
       body.roll <= 0 &&
-      brawl.loose &&
-      (brawl.on || body.speed < 1.2);
+      brawl.loose;
     if (!busy) this.hammer();
     if (!busy) brawl.update(dt, this.face);
     this.leash(busy);
@@ -524,6 +533,7 @@ export abstract class Arena implements Playable {
       pace: this.shape() ? FORMS[this.shape()!.monster].pace : b.sprinting ? 1 : brawl.pace,
       calm: !this.fight.active,
       rise: busy ? 0 : this.upward(),
+      guard: brawl.covering,
     });
     const before = this.face;
     // The eyes stay on the one fixed, whichever way the feet go, unless one runs or rolls.
@@ -899,12 +909,47 @@ export abstract class Arena implements Playable {
 
   /* ---------- monsters ---------- */
   /** Those that come in pairs walk side by side. */
-  protected beside(b: Band, k: number, side = 0.8): At {
+  protected beside(b: Band, k: number, side = b.bout ? 0.6 : 0.8): At {
     const off = b.enc.foes.length > 1 ? (k ? -side : side) : 0;
     return { x: b.x + Math.cos(b.face) * off, z: b.z - Math.sin(b.face) * off };
   }
+  /** Nobody to fight with but the other one: they take turns, circling around each other. */
+  private practise(b: Band, bout: NonNullable<Band['bout']>, dt: number) {
+    const { actors: two } = b;
+    if (two.length < 2 || two.some((a) => a.dead)) return;
+    b.face += dt * 0.22;
+    two.forEach((a, k) => (a.brace = k !== bout.who && bout.given ? SHUT : null));
+    if ((bout.t -= dt) > 0) return;
+    const { strings } = SCHOOLS[b.enc.foes[0].school!];
+    if (!bout.given) bout.path = strings[Math.floor(Math.random() * strings.length)];
+    if (bout.given >= bout.path.length) {
+      bout.who = 1 - bout.who;
+      bout.given = 0;
+      bout.t = 0.5 + Math.random() * 0.9;
+      return;
+    }
+    const [a, o] = [two[bout.who], two[1 - bout.who]];
+    const limb = bout.path[bout.given] as Limb;
+    const { step } = follow(bout.path.slice(0, bout.given++), limb);
+    const { at, cd, hits, feat } = MOVES[step];
+    // What throws or knocks down is not for training.
+    if (feat) return void (bout.t = 0.05);
+    a.play('attack', step);
+    if (!hits) a.strikeAt(o, limb);
+    bout.t = cd * 1.5;
+    this.later((at ?? 0.12) * 1000 + 20, () => {
+      if (!b.bout || o.dead) return;
+      o.jar(1.2, a.root.rotation.y);
+      o.play('block', 0);
+      sound.fx('bloqueo', { far: this.gap(b), k: 0.45, rate: limb === 'k' ? 0.85 : 1.15 });
+    });
+  }
   /** Shows a group: in the fight each goes its own way; otherwise, side by side. */
   protected parade(b: Band, moved: number, busy: boolean, dt: number) {
+    if (b.bout && b.state !== 'calma') {
+      b.bout = undefined;
+      b.actors.forEach((a) => a.free());
+    } else if (b.bout && !busy) this.practise(b, b.bout, dt);
     b.actors.forEach((a, k) => {
       const r = b.foes[k];
       const hunting = b.state === 'caza' && !!r;
@@ -923,7 +968,7 @@ export abstract class Arena implements Playable {
         r.face = b.face;
       }
       const { x, z } = r ?? this.beside(b, k);
-      if (b.enc.foes[k].school) return this.fighter(a, b, r, { x, z }, dt);
+      if (b.enc.foes[k].school) return this.fighter(a, b, r, { x, z }, dt, k);
       const old = a.root.position;
       const went3 = Math.hypot(x - old.x, z - old.z);
       a.toss(r && r.hp > 0 ? r : null, dt);
@@ -948,7 +993,7 @@ export abstract class Arena implements Playable {
   }
   private readonly paces = new WeakMap<Actor, { x: number; z: number; vx: number; vz: number; back: boolean }>(); // prettier-ignore
   /** Those who fight like the hunter move like the hunter too. */
-  private fighter(a: Actor, b: Band, r: Rival | undefined, at: At, dt: number) {
+  private fighter(a: Actor, b: Band, r: Rival | undefined, at: At, dt: number, k: number) {
     const hunting = b.state === 'caza' && !!r;
     const old = this.paces.get(a) ?? { ...at, vx: 0, vz: 0, back: false };
     const free = !r || (r.state === 'acecha' && r.slip <= 0 && r.flinch <= 0 && r.stun <= 0);
@@ -962,17 +1007,17 @@ export abstract class Arena implements Playable {
     this.paces.set(a, old);
     a.toss(r && r.hp > 0 ? r : null, dt);
     a.root.position.set(at.x, this.ground.height(at.x, at.z) + a.lift, at.z);
-    const face = r?.face ?? b.face;
+    const face = b.bout ? b.face + (k ? 1.571 : -1.571) : (r?.face ?? b.face);
     a.root.rotation.y = turn(a.root.rotation.y, face, dt * (r && r.slip > 0 ? 40 : 18));
-    poise(a, 'punos', hunting ? 'guardia' : 'calma');
-    a.brace = r && r.cover > 0 ? SHUT : null;
+    poise(a, 'punos', hunting || b.bout ? 'guardia' : 'calma');
+    if (!b.bout) a.brace = r && r.cover > 0 ? SHUT : null;
     const v = free ? Math.hypot(old.vx, old.vz) : 0;
-    const k = Math.min(1, dt * 10);
-    a.walking += (Math.min(1, v / 1.4) - a.walking) * k;
-    if (v < 0.25) a.walking *= 1 - k;
+    const n = Math.min(1, dt * 10);
+    a.walking += (Math.min(1, v / 1.4) - a.walking) * n;
+    if (v < 0.25) a.walking *= 1 - n;
     const g = (a.gait ??= { phase: 0, run: 0 });
     const lim = (n: number) => Math.max(0, Math.min(1, n));
-    g.run += (lim((v - WALK) / (RUN - WALK)) + lim((v - RUN) / (SPRINT - RUN)) - g.run) * k;
+    g.run += (lim((v - WALK) / (RUN - WALK)) + lim((v - RUN) / (SPRINT - RUN)) - g.run) * n;
     const off = v > 0.3 ? Math.atan2(Math.sin(Math.atan2(old.vx, old.vz) - face), Math.cos(Math.atan2(old.vx, old.vz) - face)) : 0; // prettier-ignore
     old.back = Math.abs(off) > (old.back ? 1.6 : 1.95);
     const drift = old.back ? off - Math.sign(off) * Math.PI : off;
@@ -1141,6 +1186,16 @@ export abstract class Arena implements Playable {
     this.heed();
     this.brawl()!.evade(this.face);
   }
+  /** The button of covering oneself is down. */
+  readonly guarding = signal(false);
+  guard(down: boolean) {
+    const on = down && this.swings() && !this.busy() && !this.shape() && !this.body.flying;
+    if (on === this.guarding()) return;
+    this.guarding.set(on);
+    if (!on) return;
+    this.dismount();
+    this.brawl()!.cover();
+  }
   /** Takes out another of the weapons one carries, in the middle of anything. */
   swap(hold: Hold) {
     this.choosing.set(false);
@@ -1251,6 +1306,7 @@ export abstract class Arena implements Playable {
     this.raising = this.falling = false;
     this.lean = { x: 0, y: 0 };
     this.dash = false;
+    this.guarding.set(false);
     this.unhold();
   }
   private readonly adrift = () => {
@@ -1278,14 +1334,15 @@ export abstract class Arena implements Playable {
     if (p.freed(CUES.jump.pad)) this.jump(false);
     this.sink(wing && p.held(CUES.sink.pad));
     for (const c of Object.keys(CUES) as Cue[])
-      if (
-        !['hit', 'kick', 'dodge', 'lock', 'camera', 'sink', 'use', 'boon'].includes(c) &&
-        p.did(c)
-      )
-        this.perform(c);
-    // In a fight there is nothing to talk to or to open: the power of the Seven, once it has rested.
-    if (p.did('use'))
-      this.perform(this.fight.active && this.boon() && !this.fight.boonCd ? 'boon' : 'use');
+      if (!SHARED.includes(c) && p.did(c)) this.perform(c);
+    // In a fight there is nothing to talk to, to open or to ride.
+    const hot = this.brawl()!.on;
+    if (p.did('guard')) {
+      if (!hot && this.apt()) this.perform('use');
+      else this.guard(true);
+    }
+    if (p.freed(CUES.guard.pad)) this.guard(false);
+    if (p.did('mount')) this.perform(hot && this.boon() ? 'boon' : 'mount');
     // With nobody to fix, the same button turns the view to one's own.
     if (p.hit(CUES.lock.pad))
       this.perform(this.fight.lock || this.brawl()!.close().length ? 'lock' : 'camera');
@@ -1353,6 +1410,7 @@ export abstract class Arena implements Playable {
     if (e.type === 'keyup') {
       this.keys.delete(k);
       if (k === 'shift') this.dodge(false);
+      if (k === 'v') this.guard(false);
       if (k === ' ') this.jump(false);
       return;
     }
@@ -1372,6 +1430,7 @@ export abstract class Arena implements Playable {
       return;
     }
     if (k === 'shift' && !e.repeat) this.dodge(true);
+    if (k === 'v' && !e.repeat) this.guard(true);
     if (k === 'j' || k === 'k') this.strike(k === 'j' ? 'p' : 'k');
     if (k === 'tab') e.preventDefault();
     const cue = (Object.keys(CUES) as Cue[]).find((c) => CUES[c].key.toLowerCase() === k);

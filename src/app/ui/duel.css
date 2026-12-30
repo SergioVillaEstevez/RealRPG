@@ -35,8 +35,25 @@
   bottom: calc(172px + env(safe-area-inset-bottom));
 }
 .move.jump {
+  right: 30px;
+  bottom: calc(250px + env(safe-area-inset-bottom));
+}
+.move.guard {
+  width: 68px;
+  height: 68px;
   right: 134px;
-  bottom: calc(118px + env(safe-area-inset-bottom));
+  bottom: calc(117px + env(safe-area-inset-bottom));
+  color: #101a30;
+  background:
+    radial-gradient(60% 34% at 50% 14%, rgba(255, 255, 255, 0.7), transparent),
+    linear-gradient(180deg, #dbe8fa, #7f97bf);
+  box-shadow:
+    0 0 0 3px #05060f,
+    0 0 0 5px rgba(214, 230, 255, 0.6);
+}
+.move.guard.on {
+  color: #251602;
+  background: linear-gradient(180deg, #ffe08a, #e0940f);
 }
 .move.kick {
   width: 82px;
@@ -82,14 +99,14 @@
   --s: 52px;
 }
 .orb.ult {
-  right: 28px;
-  bottom: calc(252px + env(safe-area-inset-bottom));
+  right: 102px;
+  bottom: calc(264px + env(safe-area-inset-bottom));
 }
 .orb.ult .gem {
   --s: 66px;
 }
 .orb.form {
-  right: 106px;
+  right: 178px;
   bottom: calc(268px + env(safe-area-inset-bottom));
 }
 .orb.form .gem,
@@ -97,10 +114,11 @@
   color: #fff;
 }
 .orb.boon {
-  right: 176px;
-  bottom: calc(268px + env(safe-area-inset-bottom));
+  right: 34px;
+  bottom: calc(330px + env(safe-area-inset-bottom));
 }
-.move.dash.urge {
+.move.dash.urge,
+.move.guard.urge {
   color: #06101c;
   background: #fff;
 }
@@ -199,7 +217,11 @@
     bottom: calc(142px + env(safe-area-inset-bottom));
   }
   .move.jump {
-    right: calc(114px + env(safe-area-inset-right));
+    right: calc(26px + env(safe-area-inset-right));
+    bottom: calc(212px + env(safe-area-inset-bottom));
+  }
+  .move.guard {
+    right: calc(112px + env(safe-area-inset-right));
     bottom: calc(114px + env(safe-area-inset-bottom));
   }
   .move.sink {
@@ -235,8 +257,8 @@
     bottom: calc(96px + env(safe-area-inset-bottom));
   }
   .rack {
-    right: calc(30px + env(safe-area-inset-right));
-    bottom: calc(226px + env(safe-area-inset-bottom));
+    right: calc(110px + env(safe-area-inset-right));
+    bottom: calc(196px + env(safe-area-inset-bottom));
   }
   .haul {
     top: 46%;

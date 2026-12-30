@@ -54,8 +54,9 @@ describe('controls', () => {
       .filter((l) => l.length > 1);
     expect(shared).toEqual([
       ['kick', 'sink', 'spin'],
-      ['use', 'boon'],
+      ['guard', 'use'],
       ['lock', 'camera'],
+      ['boon', 'mount'],
     ]);
   });
   it('punches with the square, kicks with the circle and casts with R1, R2 and L1', () => {

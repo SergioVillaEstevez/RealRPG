@@ -12,7 +12,12 @@ import { SkillGlyph } from './skill-glyph';
   imports: [Icon],
   template: `
     @let a = of();
-    <div class="breath" [class.full]="a.breath() >= 1 && !a.duel()" [class.spent]="a.winded()">
+    <div
+      class="breath"
+      [class.full]="a.breath() >= 1 && !a.duel()"
+      [class.spent]="a.winded()"
+      [class.low]="a.breath() < 0.15"
+    >
       <i [style.transform]="'scaleX(' + a.breath() + ')'"></i>
     </div>
     @if (a.shape(); as s) {
@@ -118,8 +123,12 @@ import { SkillGlyph } from './skill-glyph';
     .breath.full {
       opacity: 0;
     }
-    .breath.spent i {
+    .breath.spent i,
+    .breath.low i {
       background: #ff4f6d;
+    }
+    .breath.low {
+      outline-color: #ff9aa8;
     }
     /* How firm the foe stands: empty, it falls open. */
     .poise {
@@ -261,6 +270,21 @@ export class DuelBars {
         k="jump"
       />
     </button>
+    @if (!a.flying() && !a.shape()) {
+      <button
+        class="move guard"
+        [class.on]="a.guarding()"
+        [class.urge]="a.brawl()?.stoppable()"
+        [disabled]="a.winded()"
+        (pointerdown)="a.guard(true)"
+        (pointerup)="a.guard(false)"
+        (pointercancel)="a.guard(false)"
+        (pointerleave)="a.guard(false)"
+        aria-label="Cubrirse. Justo antes del golpe, parry"
+      >
+        <app-icon name="shield" [size]="28" /><span>Cubrir</span><app-cue k="guard" />
+      </button>
+    }
     @if (a.flying()) {
       <button
         class="move sink"
@@ -275,7 +299,7 @@ export class DuelBars {
     <button
       class="move dash"
       [class.on]="a.running()"
-      [class.urge]="a.brawl()?.danger()"
+      [class.urge]="a.brawl()?.danger() && !a.brawl()?.stoppable()"
       [disabled]="a.winded()"
       (pointerdown)="a.dodge(true)"
       (pointerup)="a.dodge(false)"

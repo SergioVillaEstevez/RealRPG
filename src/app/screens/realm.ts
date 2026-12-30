@@ -902,6 +902,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     // The tools were tied to the old figure.
     this.unarm();
   }
+  protected apt() {
+    return !!this.building() || !!this.act();
+  }
   protected handy() {
     const a = this.act();
     if (a) this.use(a);
@@ -1842,6 +1845,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         b.goal = { x: b.g.x, z: b.g.z };
         speed = 3.2;
         if (home < 0.6) b.state = 'calma';
+      } else if (b.enc.foes.length > 1 && b.enc.foes[0].school) {
+        // Two of them do not walk about: they train with each other.
+        b.goal = { x: b.x, z: b.z };
+        b.bout ??= { t: 1, who: 0, path: '', given: 0 };
       } else if (Math.hypot(b.goal.x - b.x, b.goal.z - b.z) < 0.4) {
         b.wait -= dt;
         if (b.wait < 0) {
@@ -1900,7 +1907,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
 
   /* ---------- those who come looking for a fight ---------- */
   /** Seconds walking about until the next one: the first does not take long. */
-  private bored = 40;
+  private bored = 30;
   private dares(dt: number, busy: boolean) {
     if (busy || this.event || this.fight.active || this.shape() || this.building()) return;
     if (townAt(this.at.x, this.at.z, 18) >= 0 || this.body.aloft || this.mounted()) return;
@@ -1908,7 +1915,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.bored = 12;
     const spot = this.before(15, 12);
     if (!spot) return;
-    this.bored = 200 + Math.random() * 160;
+    this.bored = 110 + Math.random() * 110;
     const rng = new Rng(randomSeed());
     const rank = regionAt(this.at.x, this.at.z);
     const school = schoolOf(rng, rank);

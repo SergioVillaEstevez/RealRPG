@@ -9,6 +9,7 @@ import { Rig, V3 } from './kit';
 import { Mover } from './mover';
 import { calmSky } from './soar';
 import { Takes, impactOf } from './takes';
+import { roomOf, skinOf, spanOf, Touch } from './touch';
 import type { Puppet } from './vroid';
 
 export type Anim =
@@ -238,6 +239,36 @@ export class Actor {
     this.swinging = ['attack', 'strike', 'slam', 'spin', 'thrust'].includes(a);
     this.knack = this.knack.map(() => (this.swinging ? Math.random() * 2 - 1 : 0));
   }
+  /** The fist or the foot, on its way to somebody. */
+  private readonly touch = new Touch();
+  /** The blow that has just begun is for that one: it ends on its body, not in the air before it. */
+  strikeAt(to: Actor, limb: 'p' | 'k') {
+    if (!this.mover) return;
+    this.touch.aim(this.mover.act, limb, this.rig, (y, from, spot) => {
+      skinOf(to.root, to.rig, y, from, spot);
+      if (!to.brace) return spot;
+      // The arms are in the way.
+      const [x, z] = [from.x - spot.x, from.z - spot.z];
+      const d = 0.2 / (Math.hypot(x, z) || 1);
+      return spot.set(spot.x + x * d, spot.y, spot.z + z * d);
+    });
+  }
+  /** Which hand or foot gives it. */
+  get striker(): 'L' | 'R' | null {
+    return this.touch.side;
+  }
+  /** Where that blow has landed, if it has. */
+  get contact(): Vector3 | null {
+    return this.touch.landed ? this.touch.spot : null;
+  }
+  /** Metres from the other body at which a blow of the string lands by itself. */
+  roomFor(step: number, limb: 'p' | 'k'): number | null {
+    const takes = this.takes.attack;
+    const own = Array.isArray(takes) ? takes[step % takes.length] : takes;
+    if (!own || !this.mover) return null;
+    const s = spanOf({ at: 0, ...own }, limb, this.rig);
+    return s && roomOf(s) * this.root.scale.y;
+  }
   private readonly slowed = new Map<Clip, Clip>();
   /** Heavier weapons take longer to go the same way. */
   private slower(c: Clip): Clip {
@@ -264,6 +295,7 @@ export class Actor {
   private begin(c: Clip) {
     this.loosen();
     this.mover?.begin(null);
+    this.touch.drop();
     this.clip = c;
     this.t = 0;
     this.unwind();
@@ -423,6 +455,7 @@ export class Actor {
     this.bend += (this.slant - this.bend) * (1 - Math.exp(-dt * 16));
     if (Math.abs(this.bend) > 0.002) m.wear.tilt(this.bend);
     this.nock(m, dt);
+    this.touch.reach(this.rig, m.since);
     if (m.cutting !== null) this.cutting = this.swinging && m.cutting;
     if (this.air || this.horse) this.feet.lose();
     else

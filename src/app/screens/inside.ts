@@ -260,6 +260,9 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
 
   /* ---------- what the arena asks ---------- */
   protected respawn() {}
+  protected apt() {
+    return true;
+  }
   protected handy() {
     const a = this.act();
     if (a) this.use(a);
@@ -273,6 +276,7 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
     }
     if (c === 'use' || c === 'bag' || c === 'menu' || c === 'potion') super.perform(c);
   }
+  override guard() {}
   override strike() {
     if (this.talk()) return this.listen();
     if (!this.busy()) this.handy();

@@ -13,7 +13,7 @@ import { Actor } from '../art/actor';
 import type { Fx } from '../audio/effects';
 import { landing, POWER, spellSound, SWING } from '../audio/match';
 import { Hear, sound } from '../audio/sound';
-import { COVERS, side } from '../art/bearing';
+import { COVERS, side, wince } from '../art/bearing';
 import { LETGO, sighting } from '../art/archery';
 import { charged } from '../art/combos';
 import { arrow, double, echo, vanish } from '../art/doubles';
@@ -51,6 +51,7 @@ import {
   Swing,
   Twin,
   waveAt,
+  WEARY,
 } from '../core/skirmish';
 import { LEGENDS } from '../core/legends';
 import { effortOf, Hold, TEMPO } from '../core/styles';
@@ -155,9 +156,11 @@ export class Brawl {
   readonly locked = signal(false);
   /** A blow is about to land on the hunter. */
   readonly danger = signal(false);
+  /** And the arms would be enough to stop it. */
+  readonly stoppable = signal(false);
   readonly pain = signal(false);
   holding = false;
-  /** The button of the shield is held, and the feet are still. */
+  /** The arms are up, or the shield. */
   covering = false;
   /** Seconds left of the swing, in which the hunter hardly walks. */
   swing = 0;
@@ -193,6 +196,8 @@ export class Brawl {
   private last?: Rival;
   private calm = 9;
   private clock = 0;
+  /** Seconds until it can be told again that the string is known. */
+  private hushed = 0;
   private face: number | null = null;
   private readonly signs = new Map<Rival, Telegraph>();
   private readonly pool: Telegraph[] = [];
@@ -320,12 +325,20 @@ export class Brawl {
   /** A leg does not wait for a fist, nor a fist for a leg: the new one comes out at once. */
   private sway(limb: Limb): boolean {
     const { ring, fight } = this;
-    if (ring.body.spent || ring.body.stamina < 8 || this.daze > 0 || this.sip > 0) return false;
+    if (ring.body.spent || this.daze > 0 || this.sip > 0) return false;
     const waiting = this.keys.map((k) => k.limb);
     const force = fight.cede(limb, waiting);
     if (force === null) return false;
     this.keys = [];
     return this.blow({ limb, force });
+  }
+  /** The last blow of the hands that was given. */
+  private blowOf: (typeof MOVES)[number] | null = null;
+  /** Body against body: the air gives, the clothes let their dust out, and both feel it in the bones. */
+  private smack(at: Vector3, k: number) {
+    const s = this.ring.stage;
+    s.press(at, 0.45 * k);
+    s.strew(at, '#f4ead8', k > 1.4 ? 8 : 3, 0.5 + 0.3 * k, 0.4, 0.3);
   }
   /** Blows asked for before the one now is over. */
   private keys: { limb: Limb; t: number }[] = [];
@@ -573,19 +586,24 @@ export class Brawl {
     const { ring, fight } = this;
     const { body } = ring;
     if (body.spent || this.daze > 0 || this.sip > 0) return false;
-    // There is always breath left to get out of the way.
-    if (fight.attackCd > 0 || body.stamina < 8) return false;
+    if (fight.attackCd > 0) return false;
     const falls = body.aloft && body.high > 0.45;
     // Who flies may fall on them from anywhere.
     if (falls && (!fight.melee || (body.high > 7 && !body.flying))) return false;
     if (falls) how = { ...how, plunge: body.plunge() };
     else if (body.sprinting && how.charge === undefined) how = { ...how, rush: true };
+    const weary = body.stamina < WEARY && fight.hold === 'punos' && !fight.shape;
     const hit = fight.attack(how);
     if (!hit) return false;
+    if (weary) this.pant();
     this.want = null;
     this.nth++;
+    // There is always breath left to get out of the way.
     body.pay(
-      Math.min(body.stamina - 6, effortOf(fight.hold, hit.last || how.charge !== undefined)),
+      Math.min(
+        Math.max(0, body.stamina - 2),
+        effortOf(fight.hold, hit.last || how.charge !== undefined),
+      ),
     );
     ring.draw();
     const hero = ring.hero();
@@ -603,7 +621,8 @@ export class Brawl {
     this.pathed = 0;
     if (move && comboAt(this.path)) this.named = { ...comboAt(this.path)!, nth: this.nth };
     hero.play(!beast || fight.melee ? 'attack' : 'roar', beast ? undefined : act);
-    this.swing = chain.cd;
+    this.blowOf = move;
+    this.swing = Math.max(chain.cd, weary ? fight.attackCd : 0);
     this.since = 0;
     this.cut = at;
     const great = how.charge !== undefined || last;
@@ -633,10 +652,15 @@ export class Brawl {
         !fight.melee ||
         (this.far(to) < 4.6 + to.r && apart(ask, this.way(to)) < (asked ? 0.65 : 1.1)));
     this.face = mine ? this.way(to) : asked ? ask : null;
+    const foe = mine && move && !falls ? ring.view(to) : undefined;
+    // The fist and the foot end on the body, so it stops as far from it as they get.
+    if (foe && !move!.hits) hero.strikeAt(foe, move!.limb);
+    const near = foe?.rig.bones['footL'] && !move!.hits ? hero.roomFor(step, move!.limb) : null;
+    const stop = near ? Math.max(0.4, Math.min(1.05, near - to!.r)) : 0.95;
     if (fight.melee) {
       // Each blow takes its own step, whoever is there, but never through the foe.
       const own = how.rush ? 2.5 : (move?.go ?? (STRIDE[fight.hold] ?? 0.8) * (last ? 1.35 : 1));
-      const room = mine ? Math.max(0.04, this.far(to) - to.r - 0.95) : own;
+      const room = mine ? Math.max(0.04, this.far(to) - to.r - stop) : own;
       const time = how.rush ? 0.26 : last ? 0.2 : 0.16;
       const turn = this.nth;
       if (move?.feat === 'aplasta' && !falls)
@@ -733,6 +757,31 @@ export class Brawl {
     for (const at of edges(hero, fight.hold)) ring.stage.strew(at, hue, 1, 0.35, 0.55, 0.5);
   }
   private drop = 0;
+  private panted = -9;
+  /** Hammering the buttons has an end, and it is told. */
+  private pant() {
+    const now = performance.now() / 1000;
+    if (now - this.panted < 4) return;
+    this.panted = now;
+    this.number(this.at(this.ring.hero(), 1.05), 'Sin aliento', '#ff9aa8', false);
+  }
+  /** The arms go up at once: like getting out of the way, it does not wait for the blow to end. */
+  cover() {
+    const { ring, fight } = this;
+    const { body } = ring;
+    if (this.daze > 0 || body.aloft || body.roll > 0 || body.spent) return;
+    if (this.swing > 0 || this.charge !== null) {
+      fight.recall();
+      this.nth++;
+      ring.hero().free();
+    }
+    this.swing = this.sip = 0;
+    this.face = this.want = this.charge = this.bow = null;
+    this.keys = [];
+    this.pressed = -9;
+    ring.draw();
+    if (this.on) sound.fx('guardia', { k: 0.3, rate: 1.5 });
+  }
   /** Gets out of the way as the weapon in hand does it. */
   evade(face: number) {
     // Nothing goes before it: only a blow taken makes it wait.
@@ -1095,6 +1144,11 @@ export class Brawl {
       if (!body.aloft && body.roll <= 0) ring.hero().free();
     }
     if (!this.swing) this.face = null;
+    // The arms go between oneself and whoever is about to strike.
+    if (this.covering) {
+      const to = fight.lock ?? this.menace();
+      if (to) this.face = this.way(to);
+    }
     this.aiming(dt);
     if (this.want && ((this.want.t -= dt) <= 0 || this.want.go())) this.want = null;
     this.type(dt);
@@ -1106,6 +1160,7 @@ export class Brawl {
       high: body.high,
       rolled: body.rolled,
       guard: this.covering,
+      breath: body.stamina,
     });
     ring.hero().brace =
       this.bow !== null
@@ -1126,26 +1181,34 @@ export class Brawl {
     this.pathed += dt;
     if ((this.quiet += dt) > 2.6) this.row = 0;
     this.clock += dt;
+    this.hushed -= dt;
     if (this.clock > 0.08) {
       this.clock = 0;
       this.report();
     }
   }
+  /** Whom to cover from: the first one that is going to strike, or the closest. */
+  private menace(): Rival | undefined {
+    const worth = (r: Rival) => this.far(r) - (r.state === 'carga' ? 4 - r.t * 2 : 0);
+    return this.fight.rivals
+      .filter((r) => r.awake && r.hp > 0 && this.far(r) < 9)
+      .sort((a, b) => worth(a) - worth(b))[0];
+  }
   /** Where the hunter should look now, if the fight has a say in it. */
   gaze(watch: boolean): number | null {
-    if ((this.swing || this.keen) && this.face !== null) return this.face;
+    if ((this.swing || this.keen || this.covering) && this.face !== null) return this.face;
     return watch && this.fight.lock ? this.way(this.fight.lock) : null;
   }
   /** Whether it walks around the one fixed without looking away. */
   get watching() {
-    if (this.bow !== null) return true;
+    if (this.bow !== null || (this.covering && this.face !== null)) return true;
     const { lock } = this.fight;
     return !!lock && this.far(lock) < 18 && !this.fight.shape;
   }
   /** Part of its speed that is left with someone in front. */
   get pace(): number {
     if (this.sip > 0) return 0.36;
-    if (this.covering) return 0.4;
+    if (this.covering) return 0.45;
     if (this.bow !== null) return 0.42;
     if (!this.on || this.fight.shape) return 1;
     if (!this.watching) return this.fight.active ? 0.84 : 1;
@@ -1190,12 +1253,15 @@ export class Brawl {
   private warn(dt: number) {
     const { fight, ring } = this;
     let near = false;
+    let firm = true;
     for (const r of fight.rivals) {
       if (r.state === 'carga' && r.awake) {
         // A light blow is read in the body of whoever gives it.
         if (!this.signs.has(r) && (r.blow !== 'artes' || heavy(r)))
           this.signs.set(r, this.pool.pop() ?? new Telegraph(ring.stage));
-        near ||= r.t < 0.32 && this.far(r) < 9;
+        const now = r.t < 0.32 && this.far(r) < 9;
+        near ||= now;
+        if (now && (r.crush || r.blow === 'onda')) firm = false;
       }
     }
     for (const [r, t] of this.signs) {
@@ -1205,6 +1271,7 @@ export class Brawl {
       this.pool.push(t);
     }
     if (near !== this.danger()) this.danger.set(near);
+    if ((near && firm) !== this.stoppable()) this.stoppable.set(near && firm);
   }
   private report() {
     const { fight } = this;
@@ -1274,11 +1341,12 @@ export class Brawl {
         if (e.held) {
           // The arms take it: a dry sound, and the two of them stay where they are.
           this.hear('bloqueo', e.to, { k: 0.8, rate: 1.1 });
-          a.jar(1.1, this.way(e.to));
-          a.tremble(0.7);
-          this.stop = Math.max(this.stop, 0.045);
-          hero.jar(0.4);
-          s.burst(this.front(a, 0.45), '#cfe4ff', 5, 0.7);
+          a.jar(1.4, this.way(e.to));
+          a.tremble(0.9);
+          this.stop = Math.max(this.stop, 0.055);
+          hero.jar(0.7);
+          this.smack(hero.contact?.clone() ?? this.front(a, 0.45), 0.8);
+          ring.buzz(10);
           this.number(at, String(e.amount), '#8fa3c0', false);
           break;
         }
@@ -1289,22 +1357,34 @@ export class Brawl {
             k: e.pet ? 0.4 : e.color ? 0.7 : 1,
           });
         const heavy = e.crit || !!e.last;
-        if (!e.proc) a.jar(heavy ? 1.7 : 1, this.way(e.to));
+        const hands = !e.proc && !e.pet && fight.hold === 'punos' && fight.melee && !fight.shape;
+        const leg = hands && this.blowOf?.limb === 'k';
+        if (!e.proc) a.jar((heavy ? 1.7 : 1) * (hands ? 1.45 : 1), this.way(e.to));
+        if (hands && !e.color) {
+          this.smack(hero.contact?.clone() ?? this.front(a, 0.25, 0.7), e.last ? 1.9 : leg ? 1.25 : 1); // prettier-ignore
+          // Under the slap of the skin, the weight.
+          if (leg || heavy) this.hear('impacto', e.to, { k: 0.5, rate: 0.6 });
+        }
         // Unless it is busy with a blow of its own, it feels this one.
         const free = e.to.state === 'acecha' || e.to.state === 'repone';
         const people = !!e.to.school;
         if (free && !e.proc && !e.pet && (people || !e.to.foe.boss || e.crit || e.last))
           if (people && e.last) a.play('knock');
-          else a.play('hurt', people ? side(this.way(e.to) + Math.PI - e.to.face) : undefined);
+          else {
+            const from = side(this.way(e.to) + Math.PI - e.to.face);
+            const how = hands && !from && this.blowOf ? wince(this.blowOf.id, hero.striker) : from;
+            a.play('hurt', people ? how : undefined);
+          }
         const own = !e.pet && !e.proc;
         if (own && !e.color && fight.melee) {
           hero.jar(e.last ? 0.45 : 0.2);
           // Both stay stuck for an instant, and the view goes with the blade.
           const quick = (fight.hold === 'asesino' || fight.hold === 'punos') && !fight.shape;
-          this.stop = Math.max(this.stop, (heavy ? 0.095 : 0.055) * (quick ? 0.62 : 1));
-          a.tremble(heavy ? 1.5 : 0.8);
+          const long = hands ? (heavy ? 0.11 : leg ? 0.07 : 0.055) : (heavy ? 0.095 : 0.055) * (quick ? 0.62 : 1); // prettier-ignore
+          this.stop = Math.max(this.stop, long);
+          a.tremble(heavy ? 1.6 : 1);
           const side = (e.step ?? 0) % 2 ? -1 : 1;
-          const kick = (heavy ? 1.7 : 1) * (quick ? 0.6 : 1);
+          const kick = (heavy ? 1.7 : 1) * (hands ? 0.85 : quick ? 0.6 : 1);
           s.nudge(e.last ? 0 : side * 0.22 * kick, e.last ? -0.4 : -0.05 * kick, 3.2 * kick);
           ring.buzz(heavy ? 28 : 12);
         }
@@ -1409,7 +1489,8 @@ export class Brawl {
       }
       case 'cover':
         this.hear('bloqueo', e.by, { k: 0.35, rate: 1.4 });
-        if (!this.taught) ring.say('Se cubre', '#cfe4ff', 'Remata el combo para romper su guardia');
+        if (!this.taught)
+          ring.say('Se cubre', '#cfe4ff', 'Patadas o un remate para romper su guardia');
         this.taught = true;
         break;
       case 'crack': {
@@ -1424,6 +1505,64 @@ export class Brawl {
         this.number(this.at(a, 1.05), 'Guardia rota', '#cfe4ff', false);
         this.stop = Math.max(this.stop, 0.09);
         ring.buzz(30);
+        break;
+      }
+      case 'repel': {
+        // Fists on a closed guard: the arms go up, and there is nothing in between.
+        const a = ring.view(e.by);
+        hero.play('hurt', 0);
+        this.daze = 0.24;
+        this.swing = 0;
+        this.keys = [];
+        this.charge = this.want = null;
+        this.pressed = -9;
+        this.nth++;
+        const way = this.way(e.by);
+        ring.body.shove(-Math.sin(way) * 4, -Math.cos(way) * 4);
+        hero.jar(1.4, way + Math.PI);
+        sound.fx('parada', { k: 0.6, rate: 0.85 });
+        this.stop = Math.max(this.stop, 0.08);
+        if (a) this.number(this.at(a, 1.05), '¡Contra!', '#ffb27a', false);
+        if (!this.schooled)
+          ring.say('Te ha frenado', '#ffb27a', 'Contra una guardia, patadas. O cúbrete y contesta');
+        this.schooled = true;
+        ring.buzz(35);
+        break;
+      }
+      case 'clash': {
+        // Fist against fist: the two of them go back, and it all begins again.
+        const a = ring.view(e.by);
+        hero.free();
+        a?.free();
+        this.swing = 0;
+        this.keys = [];
+        this.nth++;
+        const way = this.way(e.by);
+        ring.body.shove(-Math.sin(way) * 5, -Math.cos(way) * 5);
+        const at = this.front(hero, this.far(e.by) / 2, 0.7);
+        hero.jar(1.8, way + Math.PI);
+        a?.jar(1.8, way);
+        this.smack(at, 2);
+        s.impact(at, '#fff4dc', 0.9, 0.22);
+        this.hear('mazazo', e.by, { k: 0.8, rate: 1.2 });
+        this.stop = Math.max(this.stop, 0.13);
+        s.shake = Math.max(s.shake, 0.35);
+        this.number(at, '¡Choque!', '#ffe9c4', false);
+        ring.buzz([25, 20, 25]);
+        break;
+      }
+      case 'known': {
+        const a = ring.view(e.by);
+        if (a) this.number(this.at(a, 1.12), 'Te lee', '#ffb27a', false);
+        if (this.hushed > 0) break;
+        this.hushed = 25;
+        ring.say('Ya se sabe ese combo', '#ffb27a', 'Cambia de golpes');
+        break;
+      }
+      case 'answer': {
+        const a = ring.view(e.to);
+        if (a) this.number(this.at(a, 1.12), 'Contragolpe', '#8fe0ff', true);
+        this.stop = Math.max(this.stop, 0.09);
         break;
       }
       case 'evade': {
@@ -1494,15 +1633,17 @@ export class Brawl {
           k: e.held && e.heavy ? 1.3 : 1,
         });
         const from = this.way(e.by) - hero.root.rotation.y;
-        const wood = fight.hold === 'tanque' ? 1 : 1.35;
+        if (e.crushed) ring.body.pay(100);
         if (e.held) {
-          ring.body.pay((e.heavy ? 34 : 18) * wood);
+          ring.body.pay(e.cost);
           hero.play('block', e.heavy ? 1 : 0);
         } else if (!e.firm && ring.body.roll <= 0) {
           // It loses its balance, and whatever it was doing.
-          if (e.heavy) hero.play('knock');
-          else hero.play('hurt', side(from));
-          this.daze = e.heavy ? 0.62 : 0.3;
+          const blow = e.by.blow === 'artes' ? MOVES[e.by.move] : null;
+          const how = side(from);
+          if (e.heavy || e.crushed) hero.play('knock');
+          else hero.play('hurt', blow && !how ? wince(blow.id, ring.view(e.by)?.striker ?? null) : how); // prettier-ignore
+          this.daze = e.crushed ? 0.95 : e.heavy ? 0.62 : 0.3;
           this.swing = this.sip = 0;
           this.want = this.charge = null;
           this.keys = [];
@@ -1511,21 +1652,26 @@ export class Brawl {
           fight.falter();
         }
         hero.jar(e.heavy ? 2 : 1.2, this.way(e.by) + Math.PI);
-        this.stop = Math.max(this.stop, e.heavy ? 0.09 : 0.05);
-        if (e.held) {
+        const fist = e.by.blow === 'artes';
+        this.stop = Math.max(this.stop, e.heavy ? 0.12 : fist ? 0.065 : 0.05);
+        const met = (fist && ring.view(e.by)?.contact?.clone()) || this.front(hero, 0.35, 0.68);
+        if (fist) this.smack(met, e.heavy ? 1.9 : 1);
+        if (e.held && !(fist && fight.hold === 'punos')) {
           // The shield takes it, and the arm that holds it gets tired.
           s.impact(this.front(hero, 0.7), '#cfe4ff', 1.3);
           s.loop(this.front(hero, 0.7), this.front(hero, 4), '#cfe4ff', 0.8, 0.26);
+        }
+        if (e.crushed) {
+          sound.fx('postura', { k: 0.9 });
+          s.loop(met, s.camera.position, '#ff9a7a', 1, 0.3);
+          this.number(this.at(hero, 1.15), 'Guardia rota', '#ff9a7a', true);
+          this.slow = Math.max(this.slow, 0.18);
         }
         const a = Math.atan2(ring.body.at.x - e.by.x, ring.body.at.z - e.by.z);
         const v = e.absorbed || e.held ? 3 : e.firm ? 1.5 : e.heavy ? 11 : 5;
         ring.body.shove(Math.sin(a) * v, Math.cos(a) * v);
         // What is stopped does not cut, and neither does a fist.
-        const fist = e.by.blow === 'artes';
-        if (fist && !e.held) {
-          this.hear(landing('punos', e.heavy, e.heavy), e.by, { k: 1 });
-          s.burst(this.at(hero, 0.7), '#fff1dc', e.heavy ? 12 : 6, e.heavy ? 1.3 : 0.8);
-        }
+        if (fist && !e.held) this.hear(landing('punos', e.heavy, e.heavy), e.by, { k: 1.1 });
         if (!e.held && !fist) s.slash(this.at(hero), e.absorbed ? '#7fd4ff' : '#ff4f6d', 0.8);
         this.number(
           this.at(hero, 1),
@@ -1857,6 +2003,8 @@ export class Brawl {
   private readonly army: { a: Actor; t: number }[] = [];
   /** Whether it has been told what to do with somebody covered. */
   private taught = false;
+  private warned = false;
+  private schooled = false;
   /** Somebody like the hunter begins a blow, or lets out what its school keeps for the end. */
   private threat(r: Rival, a: Actor) {
     const { ring } = this;
@@ -1873,6 +2021,13 @@ export class Brawl {
       });
     }
     a.deal(r.move, r.t);
+    const { limb, hits } = MOVES[r.move];
+    if (!hits && !this.fight.decoy && this.far(r) < 5) a.strikeAt(this.ring.hero(), limb);
+    if (r.crush) {
+      this.number(this.at(a, 1.12), '¡Rompe guardia!', '#ff7a3c', true);
+      if (!this.warned) this.ring.say('¡Rompe guardia!', '#ff7a3c', 'No la pares: esquívala');
+      this.warned = true;
+    }
     const great = heavy(r);
     if (great || r.t > 0.45) this.hear('aviso', r, { k: great ? 0.9 : 0.5, rate: great ? 0.9 : 1.25 }); // prettier-ignore
     if (great) s.flash(this.at(a, 0.7), '#ff7a1f', 1.4);
