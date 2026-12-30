@@ -117,3 +117,27 @@ export const SINGLE = {
   charge: { p: 'demoledor', k: 'guillotina' },
   plunge: { p: 'meteoro', k: 'hacha' },
 } as const;
+
+/** Breath that it takes to end it with somebody. */
+export const SPENT = 40;
+/** The ways of ending it with somebody whose balance is gone: a string that nobody can stop, given
+ * as one. Each blow lands `at` those seconds, and is `k` times the strength of the hands. */
+export interface Ending {
+  name: string;
+  beats: { move: number; at: number; k: number }[];
+}
+const e = (name: string, ...beats: [string, number, number][]): Ending => {
+  return { name, beats: beats.map(([id, at, k]) => ({ move: placeOf(id), at, k })) };
+};
+export const ENDINGS: Record<Limb, Ending[]> = {
+  p: [
+    e('Sentencia', ['directo', 0.16, 0.45], ['cruzado', 0.42, 0.52], ['gancho', 0.74, 0.75], ['demoledor', 1.42, 2.85]), // prettier-ignore
+    e('Trueno', ['gancho', 0.18, 0.6], ['reves', 0.54, 0.75], ['frontal', 0.98, 0.9], ['palmas', 1.62, 2.4]), // prettier-ignore
+  ],
+  k: [
+    e('Guadaña', ['frontal', 0.2, 0.68], ['circular', 0.62, 0.83], ['tornado', 1.36, 3.15]),
+    e('Vendaval', ['circular', 0.2, 0.68], ['reves', 0.6, 0.68], ['lateral', 1.0, 0.9], ['tornado', 1.74, 2.55]), // prettier-ignore
+  ],
+};
+/** Seconds that whoever fights like the hunter takes to be back on its feet. */
+export const RISE = 0.75;

@@ -122,6 +122,10 @@
   color: #06101c;
   background: #fff;
 }
+.move.kick.ripe {
+  color: #2a1800;
+  background: #ffe07a;
+}
 .move .wait {
   border-radius: 50%;
   background: rgba(5, 6, 20, 0.55);

@@ -148,6 +148,10 @@ header > .grow {
     0 0 0 4px #05060f,
     0 0 0 9px #ffd257;
 }
+.act.ripe {
+  color: #2a1800;
+  background: #ffe07a;
+}
 .act:active {
   transform: scale(0.94);
 }

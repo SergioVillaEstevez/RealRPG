@@ -144,6 +144,28 @@ const POWERS: Record<Hold, Takes> = {
   arquero: { cast: CAST, nova: RISE },
 };
 
+/** Taking a blow: in the face, from the left, from the right, in the back, in the belly and under
+ * the chin. */
+const HURT: (Part | null)[] = [
+  part('hit-face', 0.12, 0.3, 1.3, 1.35, { at: 0.075 }),
+  part('hit-side', 0.12, 0.34, 1.2, 1.3, { at: 0.075 }),
+  part('hit-side', 0.12, 0.34, 1.2, 1.3, { at: 0.075, flip: true }),
+  null,
+  part('hit-belly', 0.1, 0.42, 1.75, 1.5, { at: 0.085 }),
+  part('hit-chin', 0.12, 0.42, 1.25, 1.35, { at: 0.085 }),
+];
+/** Knocked down, or sent flying; getting up over the shoulder; and not getting up. */
+const DOWN: Takes = {
+  fall: [
+    part('knockdown', 0.3, 1.15, 2.15, 1.3, { free: true, way: 0.12 }),
+    part('thrown', 0.08, 1.05, 2.45, 1.25, { free: true, way: 0.12 }),
+  ],
+  getup: part('roll-up', 0.2, 1.3, 2.15, 2.7, { free: true, way: 0.12 }),
+  ko: [
+    part('crumple', 0.28, 1.15, 2.35, 1.1, { free: true, way: 0.8, at: 0.6 }),
+    part('knockdown', 0.3, 1.1, 2.15, 1.1, { free: true, way: 1.5, at: 0.5 }),
+  ],
+};
 /** How each one waits for a fight. */
 export const GUARDS: Partial<Record<Hold, string>> = {
   punos: 'boxer',
@@ -159,7 +181,16 @@ export const takesOf = (hold: Hold): Takes => {
     attack: BLOWS[hold].map((p, i) => p && { ...p, at: steps[i % steps.length].at! }),
     roll: part('dodge-roll', 0.08, 0.84, 2.2, 2.1, { free: true, at: 0.36, way: 0 }),
     backstep: part('dodge-back', 0.1, 0.3, 1, 1.6, { at: 0.13 }),
-    knock: part('stagger', 0.08, 0.36, 1.25, 1.5, { at: 0.12 }),
+    knock: part('reel', 0.05, 0.4, 1.55, 1.5, { at: 0.12 }),
+    hurt: HURT,
+    ...DOWN,
+    ...(hold === 'punos' && {
+      block: [
+        part('hold-off', 0.1, 0.3, 1.25, 1.7, { at: 0.06 }),
+        part('hold-off', 0.1, 0.42, 1.25, 1.2, { at: 0.08 }),
+      ],
+      deflect: part('turn-aside', 0.05, 0.3, 1.35, 1.5, { at: 0.07 }),
+    }),
     land: part('jump-land', 0.1, 0.25, 1.5, 1.9, { at: 0.09 }),
     chop: part('chop-wood', 0, 0.27, 1.63, 2.2, { both: true }),
     mine: part('mining', 0.32, 0.62, 1.47, 1.8, { both: true }),

@@ -159,11 +159,6 @@
     "cut": [0.6, 2.2],
     "more": 1.2
   },
-  "stagger": {
-    "of": "h1",
-    "cut": [0.7, 2.0],
-    "more": 1.25
-  },
   "roundhouse": {
     "of": "Male2_G9_RoundhouseRight",
     "cut": [0.02, 1.32],
@@ -248,5 +243,49 @@
     "cut": [0.4, 2.3],
     "aim": ["handL", 1.53],
     "more": 1.1
+  },
+  "hit-face": {
+    "of": "w1",
+    "cut": [0.9, 2.3]
+  },
+  "hit-side": {
+    "of": "w2",
+    "cut": [0.1, 1.4]
+  },
+  "hit-belly": {
+    "of": "w3",
+    "cut": [0.75, 2.6]
+  },
+  "hit-chin": {
+    "of": "w12",
+    "cut": [0.9, 2.2]
+  },
+  "reel": {
+    "of": "w4",
+    "cut": [1, 2.6]
+  },
+  "knockdown": {
+    "of": "w5",
+    "cut": [0.6, 2.8]
+  },
+  "thrown": {
+    "of": "w11",
+    "cut": [1.4, 3.9]
+  },
+  "crumple": {
+    "of": "w8",
+    "cut": [0.6, 3]
+  },
+  "roll-up": {
+    "of": "w7",
+    "cut": [0.8, 3]
+  },
+  "hold-off": {
+    "of": "w9",
+    "cut": [1.1, 2.4]
+  },
+  "turn-aside": {
+    "of": "w10",
+    "cut": [0.2, 1.6]
   }
 }

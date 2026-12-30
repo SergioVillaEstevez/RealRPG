@@ -1455,7 +1455,8 @@ export abstract class Arena implements Playable {
     this.renew();
     const h = { loot, overflow };
     sound.fx('monedas', { late: 0.5 });
-    this.later(500, () => {
+    // After the last blow, not over it.
+    this.later(b.enc.foes[0].school ? 1700 : 500, () => {
       this.haul.set(h);
       this.later(loot.items.length ? 5000 : 3200, () => this.haul() === h && this.haul.set(null));
     });

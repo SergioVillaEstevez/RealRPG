@@ -138,8 +138,8 @@ export function fighterFoe(rng: Rng, school: SchoolId, level: number, master?: M
     school,
     // The face in view, and what the clothes are like: that says which school it is of.
     hunter: { hero, equip: { guantes: equip.guantes, botas: equip.botas } },
-    hp: Math.round(base.hp * (master ? 0.5 : 1.15)),
-    atk: Math.round(base.atk * (master ? 0.5 : 0.55)),
+    hp: Math.round(base.hp * (master ? 0.5 : 1.24)),
+    atk: Math.round(base.atk * (master ? 0.5 : 0.6)),
   };
 }
 /** One, or a few of the same school. */

@@ -7,7 +7,7 @@ import { Rng } from './rng';
 import { Kit, noBonus } from './skills';
 import { Event, Rival, Skirmish, within } from './skirmish';
 import { effortOf } from './styles';
-import { COMBOS, follow, Limb, MOVES, placeOf } from './strings';
+import { COMBOS, follow, Limb, MOVES, placeOf, SPENT } from './strings';
 
 const flat = {
   height: () => 0,
@@ -81,7 +81,10 @@ function spar(
     if (body.stamina < 25 && care + wall + just) rest = true;
     else if (body.stamina > 60) rest = false;
     if (!go && !guard && !body.spent && body.rolled > 0.4 && (!rest || path.length < 3))
-      if (f.attack({ limb: path[0] as Limb })) {
+      if (f.finish(path[0] as Limb)) {
+        path = '';
+        body.pay(Math.min(Math.max(0, body.stamina - 2), SPENT));
+      } else if (f.attack({ limb: path[0] as Limb })) {
         path = path.slice(1);
         body.pay(Math.min(Math.max(0, body.stamina - 2), effortOf('punos', !path)));
       }
@@ -260,6 +263,67 @@ describe('those who fight like the hunter', () => {
       log.push(...f.tick(0.01, { x: 0, z: 0, face: 0, high: 0, rolled: 9 }));
     expect(log.filter((e) => e.t === 'clash').length).toBe(1);
     expect(log.some((e) => e.t === 'damage' || e.t === 'hurt')).toBe(false);
+  });
+  describe('with their balance gone', () => {
+    const still = { x: 0, z: 0, face: 0, high: 0, rolled: 9 };
+    const bare = (boss = false) => {
+      const { f, foes } = ring('puno', 1, 3, boss ? 0 : undefined);
+      const [foe] = foes;
+      Object.assign(foe, { x: 0, z: 1.5, face: Math.PI, state: 'acecha', open: true, stun: 2 });
+      return { f, foe };
+    };
+    const run = (f: Skirmish, secs: number, hero = still) => {
+      const log: Event[] = [];
+      for (let t = 0; t < secs; t += 1 / 60) log.push(...f.tick(1 / 60, hero));
+      return log;
+    };
+    it('are ended with a whole string', () => {
+      for (const boss of [false, true])
+        for (const limb of ['p', 'k'] as Limb[]) {
+          const { f, foe } = bare(boss);
+          f.tick(1 / 60, still);
+          foe.hp = foe.foe.hp = 1e6;
+          expect(f.ripe()).toBe(foe);
+          expect(f.finish(limb)).toBe(true);
+          expect(f.finish(limb)).toBe(false);
+          expect(f.attack({ limb })).toBeNull();
+          const n = f.finale!.how.beats.length;
+          const log = run(f, 2.4);
+          expect(log.filter((e) => e.t === 'beat').length).toBe(n);
+          expect(log.filter((e) => e.t === 'damage' && !e.proc).length).toBe(n);
+          expect(log.some((e) => e.t === 'hurt')).toBe(false);
+          // Even those who never fall go down with it.
+          expect(log.filter((e) => e.t === 'flung').length).toBe(1);
+          expect(f.finale).toBeNull();
+        }
+    });
+    it('do not fall before the last blow, and then they do', () => {
+      const { f, foe } = bare();
+      f.tick(1 / 60, still);
+      foe.hp = 1;
+      f.finish('p');
+      const last = f.finale!.how.beats.at(-1)!.at;
+      expect(run(f, last - 0.1).some((e) => e.t === 'foeDead')).toBe(false);
+      expect(run(f, 0.4).some((e) => e.t === 'foeDead')).toBe(true);
+    });
+    it('are left there by whoever gets out of the way', () => {
+      const { f } = bare();
+      f.tick(1 / 60, still);
+      f.finish('k');
+      run(f, 0.5);
+      const log = run(f, 1.5, { ...still, rolled: 0.05 });
+      expect(log.some((e) => e.t === 'beat')).toBe(false);
+      expect(f.finale).toBeNull();
+      expect(f.attackCd).toBe(0);
+    });
+    it('are not reached from afar, nor without having lost it', () => {
+      const { f, foe } = bare();
+      foe.z = 5;
+      f.tick(1 / 60, still);
+      expect(f.finish('p')).toBe(false);
+      Object.assign(foe, { z: 1.5, open: false });
+      expect(f.finish('p')).toBe(false);
+    });
   });
   it('go for the arms of whoever only hides', () => {
     const { f, foes } = ring('puno');

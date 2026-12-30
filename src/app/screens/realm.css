@@ -379,11 +379,18 @@ header .num {
     height: 44px;
   }
 }
-@media (orientation: portrait) and (max-height: 830px) {
+@media (orientation: portrait) and (max-height: 900px) {
   .tools {
     grid-template-rows: repeat(3, auto);
     grid-auto-flow: column;
     direction: rtl;
+  }
+}
+
+/* On the narrowest phones the thumb of one hand would press what is for the other. */
+@media (orientation: portrait) and (max-width: 374px) {
+  .stick {
+    left: 8px;
   }
 }
 

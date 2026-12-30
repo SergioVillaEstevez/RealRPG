@@ -318,6 +318,7 @@ export class DuelBars {
     @if (!a.flying()) {
       <button
         class="move kick"
+        [class.ripe]="a.brawl()?.ripe()"
         (pointerdown)="a.hold($event, 'k')"
         (pointerup)="a.unhold()"
         (pointercancel)="a.unhold()"

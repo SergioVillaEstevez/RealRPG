@@ -424,6 +424,7 @@ const CHART = 1024;
         <button
           class="act"
           [class.near]="prey()"
+          [class.ripe]="brawl()?.ripe()"
           (pointerdown)="hold($event)"
           (pointermove)="sweep($event)"
           (pointerup)="unhold()"
@@ -810,7 +811,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   private idle = 9;
   /** Smoothed distance and width of the view. */
   /** `ring` is how much of a duel it shows: one, both fighters from the side. */
-  private lens = { far: 6, fov: 48, ring: 0 };
+  private lens = { far: 6, fov: 48, ring: 0, film: 0, way: 0, x: 0, z: 0, gap: 1 };
   /** Monsters and people being made: they go before houses and camps. */
   private readonly brood = new Toil();
   private readonly pulse = new Pulse();
@@ -1109,7 +1110,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       ...near.slice(0, FEET - 1).map((p) => [p.x, p.z, 1, 1] as [number, number, number, number]),
     ];
   }
+  /** Seconds since the last frame, however slow time goes. */
+  private real = 0;
   private frame(real: number) {
+    this.real = Math.min(0.1, real);
     const dt = this.tempo(real);
     const now = performance.now();
     // The first seconds, while everything is being built, do not count.
@@ -1297,7 +1301,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       Math.max(0, 0.62 - s.camera.aspect) * 6 * Math.min(1, zoom);
     const slow = 1 - Math.exp(-this.dt * 2.6);
     this.lens.far += (want - this.lens.far) * (k === 1 ? 1 : slow);
-    const fov = 47 + pace * 5 + (sprinting ? 4 : 0) + (flying ? 4 : 0) + (boost ? 9 : 0);
+    const film = this.stagey();
+    const fov = 47 - film * 7 + pace * 5 + (sprinting ? 4 : 0) + (flying ? 4 : 0) + (boost ? 9 : 0);
     if (Math.abs(fov - this.lens.fov) > 0.05 || k === 1) {
       this.lens.fov += (fov - this.lens.fov) * (k === 1 ? 1 : slow);
       s.camera.fov = this.lens.fov;
@@ -1331,7 +1336,17 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       c.add(
         new Vector3(this.body.vx, this.body.vy, this.body.vz).multiplyScalar(0.11 * (1 - k) * 0.8),
       );
-    s.camera.position.lerp(c, k);
+    const { lens } = this;
+    if (film > 0.01) {
+      // From the side of the two of them, low and close.
+      // As far as it takes to have both in it, with some air around.
+      const wide = Math.max(0.5, Math.min(1.4, s.camera.aspect));
+      const d = Math.max(3, (lens.gap + 1.7) / (0.73 * wide));
+      const at = new Vector3(lens.x + Math.sin(lens.way) * d, 0, lens.z + Math.cos(lens.way) * d);
+      at.y = Math.max(y + 0.95, heightAt(at.x, at.z) + 0.5);
+      if (!this.solid(at)) c.lerp(at, film);
+    }
+    s.camera.position.lerp(c, film > 0.5 ? Math.max(k, 1 - Math.exp(-this.real * 9)) : k);
     const look = new Vector3(x, y + (riding ? 2.1 : 1.35), z);
     // Looks a little ahead of the way, or between the hunter and the foe.
     if (foe)
@@ -1343,7 +1358,42 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       look.add(
         new Vector3(this.body.vx, flying ? this.body.vy : 0, this.body.vz).multiplyScalar(0.1),
       );
+    if (film > 0.01)
+      look.lerp(
+        // Upright, the buttons take the lower half.
+        new Vector3(lens.x, y + 1.05 - Math.max(0, 1 - s.camera.aspect) * 1.1, lens.z),
+        film,
+      );
     s.look.lerp(look, Math.min(1, k * 1.3));
+  }
+  /** The end of a fight has a view of its own: how much of it there is now, from 0 to 1. */
+  private stagey() {
+    const { lens } = this;
+    const to = this.gaze ? null : this.brawl()!.scene;
+    if (to) {
+      const { x, z } = this.at;
+      const line = Math.atan2(to.x - x, to.z - z);
+      if (lens.film < 0.02) {
+        // It stays on the side of the line where it already was.
+        const own = Math.sin(this.yaw - line) >= 0 ? 1 : -1;
+        lens.way = line + own * 1.75;
+        lens.film = 0.02;
+      }
+      // It goes round them slowly while it lasts.
+      lens.way += Math.sign(Math.sin(lens.way - line) || 1) * -0.22 * this.real;
+      // Where the body is, that may have gone further than whoever it was.
+      const hip = this.brawl()!.view(to)?.rig.bones['body'];
+      const o = hip ? hip.getWorldPosition(new Vector3()) : to;
+      const gap = Math.min(7, Math.hypot(o.x - x, o.z - z));
+      const n = lens.film < 0.1 ? 1 : 1 - Math.exp(-this.real * 11);
+      lens.x += ((x + o.x) / 2 - lens.x) * n;
+      lens.z += ((z + o.z) / 2 - lens.z) * n;
+      lens.gap += (gap - lens.gap) * n;
+      this.yaw = turn(this.yaw, lens.way, this.real * 2.2);
+    }
+    lens.film += ((to ? 1 : 0) - lens.film) * (1 - Math.exp(-this.real * (to ? 7 : 3)));
+    if (!to && lens.film < 0.02) lens.film = 0;
+    return lens.film;
   }
   /** A turn around the land from the top of a tower. */
   private fly(k: number) {
@@ -1509,7 +1559,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       if (
         this.gap(b) > FAR() ||
         (!b.g.until && b.state !== 'caza') ||
-        (this.used(k) && performance.now() - b.gone > 1900)
+        (this.used(k) && performance.now() - b.gone > 3600)
       ) {
         this.fight.remove(k);
         b.actors.forEach((a) => {

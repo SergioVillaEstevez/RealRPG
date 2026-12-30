@@ -1,3 +1,4 @@
+import { RISE } from '../core/strings';
 import { Group, Vector3 } from 'three';
 import type { Blow } from '../core/skirmish';
 import type { Manner } from './bearing';
@@ -45,7 +46,19 @@ export type Anim =
   | 'knock'
   | 'block'
   | 'recover'
-  | 'drink';
+  | 'drink'
+  /** Thrown to the ground, back from it, and never again. */
+  | 'fall'
+  | 'getup'
+  | 'ko';
+/** What the rules know of somebody thrown up. */
+interface Tossed {
+  air: number;
+  rise: number;
+  lying: number;
+}
+/** Nothing of its own: the recorded move says it all, for as long as it takes. */
+const STAY: Clip = { keys: [[60, {}]] };
 /** Bone rotations; `at` moves the whole body. Bones not named go back to rest. */
 export type Pose = Record<string, V3>;
 export interface Clip {
@@ -224,6 +237,8 @@ export class Actor {
   }
   /** Of a combo, the step it is told, or the next one. */
   play(a: Anim, step?: number) {
+    // Nobody winces twice on the way to the ground.
+    if (this.felled && (a === 'hurt' || a === 'knock')) return;
     const c = this.clips[a] ?? this.clips.attack;
     if (this.dead || !c) return;
     if (Array.isArray(c)) {
@@ -362,6 +377,7 @@ export class Actor {
   private last = 0;
   /** Drops the pose it was holding. */
   free() {
+    if (this.felled) return;
     if (this.clip) this.unwind();
     this.clip = null;
     this.swinging = this.cutting = false;
@@ -372,23 +388,68 @@ export class Actor {
   }
   /** Back on its feet, as good as new. */
   rise() {
-    this.dead = false;
+    this.dead = this.gone = false;
+    this.felled = 0;
     this.fall = this.flash = 0;
     this.rig.skin.u.uDissolve.value = this.rig.skin.u.uTinge.value = 0;
     this.free();
     this.snap();
   }
-  die() {
+  /** It is over. Those with a body like ours go down first: where they stand, or `thrown` back. */
+  die(thrown = false) {
+    if (this.dead) return;
+    this.gone = !!this.takes.ko && !!this.mover;
+    if (this.gone && !this.felled) this.down('ko', undefined, thrown ? 1 : 0);
     this.dead = true;
     this.swinging = false;
-    this.clip = null;
+    if (!this.gone) this.clip = null;
+  }
+  /** Dead, and its body is still to be seen on the ground. */
+  private gone = false;
+  /** Thrown to the ground (1), or on the way up from it (2). */
+  private felled: 0 | 1 | 2 = 0;
+  /** One of those moves that last until something else comes. */
+  private down(a: 'fall' | 'getup' | 'ko', at?: number, nth = 0) {
+    const own = this.takes[a];
+    const take = Array.isArray(own) ? own[nth % own.length] : own;
+    if (!take) return;
+    this.begin(STAY);
+    this.swinging = false;
+    this.mover!.begin({ ...take, at: at ?? take.at ?? 0.2 });
+  }
+  /** Another blow on the way down: it falls again from there. */
+  refell(folded: boolean) {
+    this.felled = 0;
+    this.folded = folded;
+  }
+  /** By a kick in the belly, and not by a blow that takes the head away. */
+  private folded = false;
+  private topple(by: Tossed | null, dt: number) {
+    this.lift = by?.air || Math.max(0, this.lift - dt * 7);
+    if (!by || (by.air <= 0 && by.lying <= 0)) {
+      if (this.felled && !this.dead) {
+        this.felled = 0;
+        this.free();
+      }
+      return;
+    }
+    if (by.air > 0) {
+      if (this.felled === 1) return;
+      this.felled = 1;
+      // The back meets the ground when the rules say so.
+      this.down('fall', (by.rise + Math.sqrt(by.rise ** 2 + 26 * by.air)) / 13, +this.folded); // prettier-ignore
+    } else if (by.lying < RISE && this.felled === 1) {
+      this.felled = 2;
+      this.down('getup', RISE * 0.55);
+    }
   }
 
   /** Metres that a blow has it over the ground, and how far it has tipped over. */
   lift = 0;
   private tip = 0;
   /** Follows the body that was thrown up, or gets back on its feet. Dead, it just comes down. */
-  toss(by: { air: number; rise: number; lying: number } | null, dt: number) {
+  toss(by: Tossed | null, dt: number) {
+    if (this.mover && this.takes.fall) return this.topple(by, dt);
     const over = !!by && (by.air > 0.25 || by.lying > 0.18);
     const goal = over ? -1.42 : 0;
     if (!goal && !this.tip && !this.lift && !by?.air) return;
@@ -418,7 +479,7 @@ export class Actor {
       this.alert || this.swinging,
       this.air === 'vuela' && this.sky.go + this.sky.rise > 0.4,
     );
-    const m = this.dead ? null : this.mover;
+    const m = this.dead && !this.gone ? null : this.mover;
     if (m) this.embody(m, dt);
     const { wrist } = m?.wear ?? this.arms;
     this.puppet?.follow(dt, this.swinging || !!this.clip?.hold, wrist, m?.fine);
@@ -572,7 +633,9 @@ export class Actor {
     if (this.horse && !this.clip) speed = 20;
     if (this.dead) {
       this.fall += dt;
-      u.uDissolve.value = Math.min(1.01, Math.max(0, this.fall - 0.25) * 0.95);
+      const wait = this.gone ? 1.5 : 0.25;
+      u.uDissolve.value = Math.min(1.01, Math.max(0, this.fall - wait) * 0.95);
+      if (this.gone) return;
       pose['at'] = [0, -0.06 * this.fall, -0.25];
     }
     const { flow } = this;

@@ -217,40 +217,41 @@ const left = clip(
   ],
   [0.17, {}, {}, 14],
 );
+/** In the face: the chest caves in, the chin goes down and then back. */
+const FACE = clip(
+  0.27,
+  [
+    0.07,
+    {
+      t: [-0.42, 0.3, 0.06],
+      h: [0.42, -0.15, 0.08],
+      ar: [-0.55, 0, -0.75],
+      fr: -0.6,
+      al: [-0.8, 0, 0.7],
+      fl: -0.7,
+      at: [0, -0.05, -0.12],
+    },
+    BACK,
+    30,
+  ],
+  [
+    0.13,
+    {
+      t: [0.26, 0.2, 0],
+      h: [-0.3, -0.18, 0],
+      ar: [-0.3, 0, -0.5],
+      fr: -0.95,
+      al: [-0.6, 0, 0.4],
+      fl: -1.1,
+      at: [0, -0.15, -0.15],
+    },
+    LOW,
+    18,
+  ],
+  [0.17, {}, {}, 14],
+);
 const HURT: Clip[] = [
-  // In the face: the chest caves in, the chin goes down and then back.
-  clip(
-    0.27,
-    [
-      0.07,
-      {
-        t: [-0.42, 0.3, 0.06],
-        h: [0.42, -0.15, 0.08],
-        ar: [-0.55, 0, -0.75],
-        fr: -0.6,
-        al: [-0.8, 0, 0.7],
-        fl: -0.7,
-        at: [0, -0.05, -0.12],
-      },
-      BACK,
-      30,
-    ],
-    [
-      0.13,
-      {
-        t: [0.26, 0.2, 0],
-        h: [-0.3, -0.18, 0],
-        ar: [-0.3, 0, -0.5],
-        fr: -0.95,
-        al: [-0.6, 0, 0.4],
-        fl: -1.1,
-        at: [0, -0.15, -0.15],
-      },
-      LOW,
-      18,
-    ],
-    [0.17, {}, {}, 14],
-  ),
+  FACE,
   left,
   mirror(left),
   // In the back: the hip goes first and the arms are left behind.
@@ -319,12 +320,14 @@ const HURT: Clip[] = [
     ],
     [0.18, {}, {}, 13],
   ),
+  // Under the chin.
+  FACE,
 ];
 /** In which of them each blow leaves whoever has it in front, by the hand or the foot that gives it. */
 export function wince(move: string, end: 'L' | 'R' | null): number {
   if (['frontal', 'lateral', 'rodilla', 'palmas', 'rafaga'].includes(move)) return 4;
-  if (['gancho', 'reves', 'codo', 'circular', 'tornado'].includes(move)) return end === 'L' ? 2 : 1;
-  return 0;
+  if (['reves', 'codo', 'circular', 'tornado'].includes(move)) return end === 'L' ? 2 : 1;
+  return ['ascenso', 'meteoro', 'gancho'].includes(move) ? 5 : 0;
 }
 /** Which of those it is, by where it comes from: zero is ahead, and to its left it grows. */
 export function side(from: number): number {

@@ -146,6 +146,7 @@ const MOOD = { piece: 'mazmorra' as const, air: { cueva: 1, gotas: 0.8, crujidos
         <button
           class="act"
           [class.near]="prey()"
+          [class.ripe]="brawl()?.ripe()"
           (pointerdown)="hold($event)"
           (pointermove)="sweep($event)"
           (pointerup)="unhold()"
@@ -422,7 +423,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
 
   private think(key: string, g: Group, dt: number, busy: boolean) {
     // Those beaten lie there for a moment.
-    if (g.gone && performance.now() - g.gone > 1900) {
+    if (g.gone && performance.now() - g.gone > 3600) {
       g.actors.forEach((a) => a.dispose());
       this.fight.remove(key);
       this.groups.delete(key);

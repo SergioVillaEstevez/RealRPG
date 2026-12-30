@@ -33,7 +33,7 @@ import { FORMS } from '../core/forms';
 import { ClassId } from '../core/models';
 import { LAWS } from '../core/tower';
 import { quirkOf } from '../core/quirks';
-import { Combo, comboAt, Limb, MOVES, near, placeOf } from '../core/strings';
+import { Combo, comboAt, Limb, MOVES, near, placeOf, SPENT } from '../core/strings';
 import {
   aimed,
   BLAST,
@@ -158,6 +158,8 @@ export class Brawl {
   readonly danger = signal(false);
   /** And the arms would be enough to stop it. */
   readonly stoppable = signal(false);
+  /** Somebody is there to be finished off. */
+  readonly ripe = signal(false);
   readonly pain = signal(false);
   holding = false;
   /** The arms are up, or the shield. */
@@ -316,11 +318,34 @@ export class Brawl {
     return this.swing <= 0 && this.daze <= 0;
   }
   strike(limb: Limb = 'p') {
+    if (this.fight.finale) return;
+    if (this.end(limb)) return;
     if (this.sway(limb)) return;
     // Pressed as fast as one can, a whole string comes out: three wait while the first is given.
     // Beyond that, the newest takes the place of the last, so that none in the middle is lost.
     if (this.keys.length || !this.blow({ limb }))
       this.keys = [...this.keys.slice(0, 2), { limb, t: 1.2 }];
+  }
+  /** Its balance is gone: the button ends it. */
+  private end(limb: Limb): boolean {
+    if (this.daze > 0 || this.sip > 0 || this.ring.body.aloft) return false;
+    if (!this.fight.finish(limb)) return false;
+    this.keys = [];
+    this.want = this.charge = null;
+    this.pressed = -9;
+    this.nth++;
+    return true;
+  }
+  /** Whoever has just taken the last blow of a string. */
+  private grand: Rival | null = null;
+  /** The hands are in the middle of an ending. */
+  private ending = false;
+  /** The view stays on them for a moment after it. */
+  private after = 0;
+  private star: Rival | null = null;
+  /** With whom it is ending it, or has just done so: that is worth a view of its own. */
+  get scene(): Rival | null {
+    return this.ending || this.after > 0 ? this.star : null;
   }
   /** A leg does not wait for a fist, nor a fist for a leg: the new one comes out at once. */
   private sway(limb: Limb): boolean {
@@ -769,7 +794,7 @@ export class Brawl {
   cover() {
     const { ring, fight } = this;
     const { body } = ring;
-    if (this.daze > 0 || body.aloft || body.roll > 0 || body.spent) return;
+    if (this.daze > 0 || body.aloft || body.roll > 0 || body.spent || this.ending) return;
     if (this.swing > 0 || this.charge !== null) {
       fight.recall();
       this.nth++;
@@ -968,7 +993,7 @@ export class Brawl {
   cast(slot: 0 | 1 | 2 | 'ult') {
     const { ring, fight } = this;
     const { stage: s, body } = ring;
-    if (body.flying || this.daze > 0) return;
+    if (body.flying || this.daze > 0 || this.ending) return;
     const got = fight.cast(slot);
     if (got === 'lejos') return ring.say('No hay nadie a tu alcance', '#8fc9ff');
     if (!got) return;
@@ -1137,7 +1162,16 @@ export class Brawl {
     else if (this.bow === null && this.holding && !fight.shape && this.pressed > HOLD) this.hoard();
     // Until the blade comes down it follows whoever is fixed.
     if (this.swing && fight.lock && this.since < this.cut - 0.06) this.face = this.way(fight.lock);
-    const off = this.wish.l > 0.3 && !this.want && !this.keys.length;
+    if (this.ending && !fight.finale) {
+      // It is over, or it has been left halfway by getting out of there.
+      this.ending = false;
+      if (body.roll <= 0) this.swing = Math.min(this.swing, 0.4);
+      this.since = this.due = 0;
+      this.after = Math.max(this.after, 0.7);
+    }
+    this.after = Math.max(0, this.after - dt);
+    if (!!fight.ripe() !== this.ripe()) this.ripe.set(!this.ripe());
+    const off = !this.ending && this.wish.l > 0.3 && !this.want && !this.keys.length;
     // The blow has been given: whoever wants to walk away does not wait for the arm to come back.
     if (this.swing && off && this.since > this.due + 0.05) {
       this.swing = 0;
@@ -1351,6 +1385,7 @@ export class Brawl {
           break;
         }
         if (!e.proc) a.hit();
+        this.grand = e.last ? e.to : null;
         if (!e.proc && !e.pet) [this.row, this.quiet] = [this.row + 1, 0];
         if (!e.proc)
           this.hear(landing(fight.shape ? 'guerrero' : fight.hold, !!e.last, e.crit), e.to, {
@@ -1592,15 +1627,17 @@ export class Brawl {
         s.burst(this.at(a), '#ffe07a', 16, 1.3);
         this.stop = Math.max(this.stop, 0.1);
         this.ring.buzz(40);
-        ring.say('Postura rota', '#ffe07a', 'Tu próximo golpe será crítico');
+        const near = !!e.to.school && fight.hold === 'punos' && !fight.shape;
+        ring.say('Postura rota', '#ffe07a', near ? 'Acércate y golpea: ¡remate!' : 'Tu próximo golpe será crítico'); // prettier-ignore
         break;
       }
       case 'flung': {
         const a = ring.view(e.to);
         if (!a) break;
+        a.refell(!!this.blowOf && ['frontal', 'lateral'].includes(this.blowOf.id));
         a.free();
         a.play('hurt');
-        a.jar(2.4, this.way(e.to));
+        a.jar(e.to.school ? 0.8 : 2.4, this.way(e.to));
         const flat = a.root.position.clone();
         s.dust(flat, '#cbb796', e.feat === 'lanza' ? 1 : 0.7, 7);
         this.hear('derribo', e.to, { k: 0.9 });
@@ -1614,6 +1651,43 @@ export class Brawl {
         if (!a) break;
         s.dust(a.root.position.clone(), '#cbb796', Math.min(1.4, a.tall * 0.5), 8);
         this.hear('caida', e.to, { k: 0.8 });
+        break;
+      }
+      case 'finale': {
+        const a = ring.view(e.to);
+        this.swing = 9;
+        this.ending = true;
+        ring.body.pay(Math.min(Math.max(0, ring.body.stamina - 2), SPENT));
+        this.star = e.to;
+        this.keys = [];
+        hero.free();
+        ring.draw();
+        this.slow = Math.max(this.slow, 0.2);
+        sound.fx('carga', { k: 0.8, rate: 1.3 });
+        ring.say(e.name, '#ffe07a');
+        ring.buzz(40);
+        if (a) s.press(this.at(a), 0.8);
+        break;
+      }
+      case 'beat': {
+        const a = ring.view(e.to);
+        const move = MOVES[e.step];
+        this.blowOf = move;
+        this.face = this.way(e.to);
+        this.nth++;
+        hero.deal(e.step, e.at);
+        if (a && !move.hits) hero.strikeAt(a, move.limb);
+        const near = move.hits ? null : hero.roomFor(e.step, move.limb);
+        const stop = near ? Math.max(0.4, Math.min(1.05, near - e.to.r)) : 0.95;
+        const gone = this.far(e.to) - e.to.r - stop;
+        if (gone > 0.03) ring.body.lunge(this.face, gone, Math.max(0, e.at - 0.18), 0.16);
+        sound.fx(SWING['punos'], {
+          late: Math.max(0, e.at - 0.1),
+          k: e.last ? 1.2 : 0.9,
+          rate: (move.limb === 'k' ? 0.8 : 1.05) * (e.last ? 0.85 : 1),
+        });
+        // The last one is seen coming.
+        if (e.last) this.slow = Math.max(this.slow, 0.34);
         break;
       }
       case 'riposte': {
@@ -1896,11 +1970,28 @@ export class Brawl {
       case 'foeDead': {
         const a = ring.view(e.who);
         if (!a) break;
-        a.die();
+        // It goes the way that the last blow sends it.
+        const m = this.blowOf;
+        const ahead = Math.cos(this.way(e.who) + Math.PI - a.root.rotation.y) > 0.3;
+        const thrown = !!m && ahead && (this.grand === e.who || ['lanza', 'tumba', 'alza'].includes(m.feat ?? '')); // prettier-ignore
+        a.die(thrown);
+        if (e.who.school && !fight.rivals.some((r) => r.awake && r.hp > 0)) {
+          // The last one: it is seen as it deserves.
+          if (this.far(e.who) < 4) this.after = 1.1;
+          this.star = e.who;
+          this.slow = Math.max(this.slow, 0.8);
+          this.stop = Math.max(this.stop, 0.16);
+          s.shake = Math.max(s.shake, 0.5);
+          this.hear('mazazo', e.who, { k: 1.3, rate: 0.7 });
+          ring.say('K.O.', '#ffe07a');
+        }
         if (e.who.school) this.hear('caida', e.who);
         else this.hear(e.who.foe.boss ? 'bramido' : 'muere', e.who, { rate: Math.min(1.3, 2 / a.tall) }); // prettier-ignore
-        s.burst(this.at(a), '#ffe7a0', 34, 1.8);
-        s.shockwave(a.root.position, '#ffd257', 1.4);
+        if (e.who.school) s.dust(a.root.position.clone(), '#cbb796', 0.9, 7);
+        else {
+          s.burst(this.at(a), '#ffe7a0', 34, 1.8);
+          s.shockwave(a.root.position, '#ffd257', 1.4);
+        }
         this.stop = Math.max(this.stop, 0.08);
         this.slow = Math.max(this.slow, 0.32);
         break;
