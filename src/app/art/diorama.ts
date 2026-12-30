@@ -97,6 +97,16 @@ function dice(seed: number) {
   };
 }
 
+/** The monsters of each place, always the greatest of their kind. */
+const BEASTS: Partial<Record<Place, MonsterId[]>> = {
+  nieve: ['lobo'],
+  canon: ['orco'],
+  dragon: ['dragon'],
+  rey: ['caballero'],
+  colosos: ['minotauro', 'ent', 'demonio', 'jabali', 'fenix'],
+};
+export const beastsOf = (p: Place) => (BEASTS[p] ?? []).map((id) => [id, true] as const);
+
 /** Places where the tale is told: built with the same matter as the world, and lit for each scene. */
 export class Diorama {
   private root = new Group();
@@ -375,7 +385,7 @@ export class Diorama {
   private grow(list: [bed: string, x: number, z: number, size: number][]) {
     const g = (this.garden = new Garden(this.s, this.haze));
     const near = QUALITY[level()].detail > 25 ? 40 : 24;
-    g.range(near, 190, 60);
+    g.range(near, 190, 60, QUALITY[level()].leaves);
     g.stand(0, 0);
     g.clear(0);
     g.plant(

@@ -16,6 +16,7 @@ import { Actor } from '../art/actor';
 import { bound } from '../art/bound';
 import { buildHunter } from '../art/hunter';
 import { buildMonster } from '../art/monsters';
+import { bringMonsters } from '../art/sculpt';
 import { arrow, double, echo, vanish } from '../art/doubles';
 import { castSpell, hurl, POSE, spellOf, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
@@ -895,9 +896,18 @@ export class Fight implements AfterViewInit, OnDestroy {
       return a;
     });
     warmUp(s);
+    sound.air({});
+    void bringMonsters([
+      ...this.squad.map((p) => [p.monster, p.boss] as const),
+      ...this.enc.foes.flatMap((f) => (f.monster ? [[f.monster, f.boss] as const] : [])),
+    ]).then(() => !this.gone && this.start());
+  }
+  private gone = false;
+  /** With everybody's figure at hand. */
+  private start() {
+    const s = this.stage;
     this.squad.forEach((p, i) => this.pets.push(this.call(p, DENS[i])));
     this.nextFoe();
-    sound.air({});
     s.onFrame = (dt) => this.update(dt);
     if (this.enc.kind === 'incursion') this.say('Empieza la incursión', this.color);
     if (this.enc.kind === 'rival') {
@@ -1382,6 +1392,7 @@ export class Fight implements AfterViewInit, OnDestroy {
     this.timers.add(t);
   }
   ngOnDestroy() {
+    this.gone = true;
     this.timers.forEach(clearTimeout);
     this.game.encounter.set(null);
     [...this.team, ...this.pets, this.twin, this.foe, ...this.corpses].forEach((a) => a?.dispose());

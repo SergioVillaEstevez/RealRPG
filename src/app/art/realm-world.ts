@@ -325,7 +325,7 @@ export class RealmWorld {
     this.sky.thick = q.air;
     NATURE.nFine.value = q.fine ? 1 : 0;
     SHADE.sSoft.value = q.fine ? 1 : 0;
-    this.garden.range(q.detail, q.sight, q.inked);
+    this.garden.range(q.detail, q.sight, q.inked, q.leaves);
     this.shade?.dispose();
     this.shade = q.shadow ? new Shade(q.shadow, q.every, q.sun) : undefined;
     this.meadow?.dispose();
@@ -1081,7 +1081,7 @@ void main(){
           turn: l.seed % 6,
         });
     yield;
-    this.garden.plant(list);
+    yield* this.garden.planting(list);
   }
   /** Works on something until it can be seen. */
   *finish(rig: Rig): Generator<void> {

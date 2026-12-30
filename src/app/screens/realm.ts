@@ -26,6 +26,7 @@ import { bareHands, level, Pulse, QUALITY } from '../art/quality';
 import { patiently, Toil } from '../art/toil';
 import { casts } from '../art/shade';
 import { buildMonster } from '../art/monsters';
+import { drawn } from '../art/sculpt';
 import { chartOf, label, RealmWorld, SYMBOLS } from '../art/realm-world';
 import { debris, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
@@ -825,11 +826,14 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.settled();
     this.begin();
     warmUp(s);
+    this.rehearse();
     chart ??= chartOf(CHART);
     this.wings = buildWings(this.game.save()!.hero.look.aura);
     s.beforeDraw = () => this.world.shine(this.dt, this.treading(), this.at);
     this.pose(1);
     s.onFrame = (dt) => this.frame(dt);
+    const own = mountOf(this.game.save()!);
+    drawn(own.monster, own.boss);
     if (this.game.loading() === null) this.arrived();
     this.canvas().nativeElement.parentElement!.addEventListener('wheel', this.wheel, {
       passive: false,
@@ -1042,14 +1046,20 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.survive(dt, busy);
     this.clash(dt, busy);
     this.slow += dt;
+    let busyHands = false;
     if (this.slow > 0.8) {
       if (!hidden) this.omens(this.slow, busy);
       this.slow = 0;
       this.survey();
+    } else if (this.errands.size) {
+      const [key, build] = [...this.errands][0];
+      this.errands.delete(key);
+      build();
+      busyHands = true;
     }
     this.haunted(dt);
     // One heavy thing per frame: a town, a monster or a person.
-    const made = this.frames > 4 && this.raise();
+    const made = busyHands || (this.frames > 4 && this.raise());
     for (const b of this.beasts.values()) this.think(b, dt, busy);
     this.follow(dt);
     this.fish(dt);
@@ -1356,8 +1366,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
 
   /** Who and what is around now. */
+  /** What the last look around found missing: chests and stones, built one in each frame. */
+  private readonly errands = new Map<string, () => void>();
   private survey() {
     const now = Date.now();
+    this.errands.clear();
     const mine = facing(this.game.save()!);
     const list = roamers(this.at, FAR() - 6, now).filter(
       (g) => !this.used(g.key) && (g.unique !== SELF || mine),
@@ -1433,18 +1446,20 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         return;
       }
       if (own || this.gap(s) > 64) return;
-      const { color } = LEGENDS[i];
-      const rig = buildStele(color);
-      const y = heightAt(s.x, s.z) - 0.05;
-      rig.root.position.set(s.x, y, s.z);
-      rig.root.rotation.y = s.face;
-      casts(rig.root, rig.skin.ink);
-      const halo = glow(color, 3.4);
-      halo.position.set(s.x, y + 0.14, s.z);
-      this.stage.scene.add(rig.root, halo);
-      rig.skin.outdoors(this.world.haze);
-      rig.skin.u.uFade.value = 0;
-      this.stones.set(i, { rig, halo });
+      this.errands.set('stele' + i, () => {
+        const { color } = LEGENDS[i];
+        const rig = buildStele(color);
+        const y = heightAt(s.x, s.z) - 0.05;
+        rig.root.position.set(s.x, y, s.z);
+        rig.root.rotation.y = s.face;
+        casts(rig.root, rig.skin.ink);
+        const halo = glow(color, 3.4);
+        halo.position.set(s.x, y + 0.14, s.z);
+        this.stage.scene.add(rig.root, halo);
+        rig.skin.outdoors(this.world.haze);
+        rig.skin.u.uFade.value = 0;
+        this.stones.set(i, { rig, halo });
+      });
     });
     this.near = sources(this.at, 58, now).filter((s) => !this.used(s.key));
     this.world.setLitter(
@@ -1464,18 +1479,20 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.weather();
     for (const c of caches(this.at, 55, now)) {
       if (this.chests.has(c.key) || this.used(c.key)) continue;
-      const rig = buildChest(c.rank > 2, RANK_COLORS[c.rank]);
-      const y = heightAt(c.x, c.z);
-      rig.root.position.set(c.x, y, c.z);
-      rig.root.rotation.y = c.seed % 6;
-      casts(rig.root, rig.skin.ink);
-      rig.skin.u.uShade.value = 0.6;
-      const halo = glow('#ffd98a', 2.6);
-      halo.position.set(c.x, y + 0.12, c.z);
-      this.stage.scene.add(rig.root, halo);
-      rig.skin.outdoors(this.world.haze);
-      rig.skin.u.uFade.value = 0;
-      this.chests.set(c.key, { c, rig, halo, open: 0 });
+      this.errands.set(c.key, () => {
+        const rig = buildChest(c.rank > 2, RANK_COLORS[c.rank]);
+        const y = heightAt(c.x, c.z);
+        rig.root.position.set(c.x, y, c.z);
+        rig.root.rotation.y = c.seed % 6;
+        casts(rig.root, rig.skin.ink);
+        rig.skin.u.uShade.value = 0.6;
+        const halo = glow('#ffd98a', 2.6);
+        halo.position.set(c.x, y + 0.12, c.z);
+        this.stage.scene.add(rig.root, halo);
+        rig.skin.outdoors(this.world.haze);
+        rig.skin.u.uFade.value = 0;
+        this.chests.set(c.key, { c, rig, halo, open: 0 });
+      });
     }
     for (const [k, c] of this.chests)
       if (this.gap(c.c) > 70) {
@@ -1486,7 +1503,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     for (const camp of camps()) {
       const key = campChest(camp);
       if (this.gap(camp) > 60 || this.chests.has(key) || this.used(key)) continue;
-      this.hoard(camp, key, campEnds(now));
+      this.errands.set(key, () => this.hoard(camp, key, campEnds(now)));
     }
   }
   /** Guards of a camp still standing. */
@@ -1591,7 +1608,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       return true;
     }
     const need = [...this.beasts.values()]
-      .filter((b) => b.actors.length < b.enc.foes.length && this.gap(b) < NEAR())
+      .filter((b) => b.actors.length < b.enc.foes.length && this.gap(b) < NEAR() * 1.3)
+      // Those of a bit further away are sent for already.
+      .filter(
+        (b) => (b.g.unique === SELF || drawn(b.g.monster, this.lord(b.g))) && this.gap(b) < NEAR(),
+      )
       .sort((a, b) => this.gap(a) - this.gap(b))[0];
     if (!need) return false;
     const unique = need.g.unique !== undefined;
@@ -2651,6 +2672,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (this.mounted()) return this.dismount();
     this.unshape(true);
     const m = mountOf(this.game.save()!);
+    if (!drawn(m.monster, m.boss)) return void this.later(80, () => this.saddle());
     if (this.mount?.id !== m.id) {
       this.mount?.a.dispose();
       const a = buildMount(m);

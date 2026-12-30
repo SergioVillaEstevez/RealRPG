@@ -15,7 +15,8 @@ import {
 import type { Fx } from '../audio/effects';
 import { type Hear, sound } from '../audio/sound';
 import { takeOf } from '../audio/takes';
-import { Diorama } from '../art/diorama';
+import { beastsOf, Diorama } from '../art/diorama';
+import { bringMonsters } from '../art/sculpt';
 import { Stage } from '../art/stage';
 import { GameService } from '../core/game.service';
 import { Scene, sceneOf } from '../core/scenes';
@@ -270,6 +271,8 @@ export class SceneView implements AfterViewInit, OnDestroy {
   protected readonly cut = signal(0);
   private stage?: Stage;
   private set?: Diorama;
+  /** With all the figures it needs at hand. */
+  private ready = false;
   private seen = '';
   private heard = '';
   private written = 0;
@@ -289,7 +292,7 @@ export class SceneView implements AfterViewInit, OnDestroy {
           ...shots.flatMap((_, i) => takeOf(this.scene(), i).cues.map((c) => c[0])),
         );
         sound.fx('titulo');
-        if (this.set) this.view();
+        if (this.ready) this.view();
       });
     });
   }
@@ -297,7 +300,13 @@ export class SceneView implements AfterViewInit, OnDestroy {
     const { hero, equip } = this.game.save()!;
     this.stage = new Stage(this.canvas().nativeElement, { open: true, bloom: 0.3 });
     this.set = new Diorama(this.stage, hero, equip);
-    this.stage.onFrame = (dt) => {
+    const { shots } = this.scene();
+    void bringMonsters(shots.flatMap((s) => beastsOf(s.at))).then(() => !this.gone && this.raise());
+  }
+  private gone = false;
+  private raise() {
+    this.ready = true;
+    this.stage!.onFrame = (dt) => {
       this.set!.frame(dt);
       this.play(dt);
       if (this.at() < 0 || this.chars() >= this.shot().text.length) return;
@@ -389,6 +398,7 @@ export class SceneView implements AfterViewInit, OnDestroy {
     this.done.emit(undefined);
   }
   ngOnDestroy() {
+    this.gone = true;
     clearTimeout(this.timer);
     this.set?.dispose();
     this.stage?.dispose();

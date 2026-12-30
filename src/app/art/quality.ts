@@ -15,6 +15,8 @@ export interface Quality {
   reach: number;
   /** Metres up to which trees keep every leaf. */
   detail: number;
+  /** Share of the leaves that a tree has from up close. */
+  leaves: number;
   /** Metres at which trees and rocks begin to show, and up to which they carry an ink line. */
   sight: number;
   inked: number;
@@ -30,20 +32,56 @@ export interface Quality {
 }
 export const QUALITY: Record<Level, Quality> = {
   baja: {
-    ...{ pixels: 1.1, total: 0.9e6, shadow: 0, every: 1, grass: 2600, reach: 13, detail: 0 },
+    ...{
+      pixels: 1.1,
+      total: 0.9e6,
+      shadow: 0,
+      every: 1,
+      grass: 2600,
+      reach: 13,
+      detail: 0,
+      leaves: 0.45,
+    },
     ...{ sight: 62, inked: 30, crowd: 40, land: 185, air: 0.0125, sun: 30, fine: false },
   },
   media: {
-    ...{ pixels: 1.5, total: 1.3e6, shadow: 1024, every: 2, grass: 8000, reach: 19, detail: 20 },
+    ...{
+      pixels: 1.5,
+      total: 1.3e6,
+      shadow: 1024,
+      every: 2,
+      grass: 8000,
+      reach: 19,
+      detail: 20,
+      leaves: 0.45,
+    },
     ...{ sight: 84, inked: 42, crowd: 48, land: 185, air: 0.0125, sun: 30, fine: false },
   },
   alta: {
-    ...{ pixels: 1.75, total: 2.1e6, shadow: 2048, every: 1, grass: 17000, reach: 26, detail: 32 },
+    ...{
+      pixels: 1.75,
+      total: 2.1e6,
+      shadow: 2048,
+      every: 1,
+      grass: 17000,
+      reach: 26,
+      detail: 32,
+      leaves: 0.75,
+    },
     ...{ sight: 112, inked: 60, crowd: 60, land: 195, air: 0.0118, sun: 32, fine: true },
   },
   // For computers: the land opens up to the horizon.
   ultra: {
-    ...{ pixels: 2, total: 3e6, shadow: 4096, every: 1, grass: 36000, reach: 38, detail: 48 },
+    ...{
+      pixels: 2,
+      total: 3e6,
+      shadow: 4096,
+      every: 1,
+      grass: 36000,
+      reach: 38,
+      detail: 48,
+      leaves: 1,
+    },
     ...{ sight: 160, inked: 85, crowd: 82, land: 240, air: 0.0098, sun: 48, fine: true },
   },
 };

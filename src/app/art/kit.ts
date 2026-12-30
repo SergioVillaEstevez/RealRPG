@@ -1,3 +1,4 @@
+import { coats, dress, isSculpted, Mould, redress } from './sculpt';
 import { DENT_GLSL, NATURE_GLSL, sow } from './nature';
 import {
   BackSide,
@@ -73,10 +74,17 @@ export interface Place {
 }
 
 /* ---------- geometry ---------- */
+/** With a sculpture at hand its old pieces are not needed: nothing is worked out for them. */
+let idle = false;
+const NOTHING = new BufferGeometry();
+NOTHING.setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
+NOTHING.setAttribute('normal', new BufferAttribute(new Float32Array(9), 3));
+NOTHING.setAttribute('uv', new BufferAttribute(new Float32Array(6), 2));
 type Ring = [y: number, rx: number, rz: number, dz?: number, dx?: number];
 
 /** Tube through elliptical cross sections: every limb, torso, helmet and blade is one of these. */
 export function loft(rings: Ring[], seg = 12, sub = 3, square = 0): BufferGeometry {
+  if (idle) return NOTHING;
   const at = (i: number, k: number) => rings[Math.max(0, Math.min(rings.length - 1, i))][k] ?? 0;
   const rows: number[][] = [];
   for (let i = 0; i < rings.length - 1; i++) {
@@ -142,6 +150,7 @@ export function lock(
   tip = 0.02,
   hair = false,
 ): BufferGeometry {
+  if (idle) return NOTHING;
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)));
   const pos: number[] = [];
   const idx: number[] = [];
@@ -200,6 +209,7 @@ export function sheet(
   rows = 9,
   thick = 0.008,
 ): BufferGeometry {
+  if (idle) return NOTHING;
   const pos: number[] = [];
   const idx: number[] = [];
   const n = (cols + 1) * (rows + 1);
@@ -248,6 +258,7 @@ function rowsOf(rings: Ring[], sub: number) {
 }
 /** Grid of points with uv, as one smooth surface. `closed` joins the first and last columns. */
 function grid(f: (u: number, v: number) => V3, cols: number, rows: number, closed: boolean) {
+  if (idle) return NOTHING;
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
@@ -290,6 +301,7 @@ export function tube(
   sub = 5,
   shape?: (x: number, y: number, z: number) => V3,
 ): BufferGeometry {
+  if (idle) return NOTHING;
   const rows = rowsOf(rings, sub);
   const top = rows[0][0];
   const span = rows[rows.length - 1][0] - top;
@@ -321,6 +333,7 @@ export const panel = (f: (u: number, v: number) => V3, cols = 16, rows = 12) =>
 
 /** Moves every vertex through `f`: sculpts volumes into a plain loft. */
 export function sculpt(g: BufferGeometry, f: (x: number, y: number, z: number) => V3) {
+  if (idle) return g;
   const p = g.attributes['position'];
   for (let i = 0; i < p.count; i++) p.setXYZ(i, ...f(p.getX(i), p.getY(i), p.getZ(i)));
   g.computeVertexNormals();
@@ -338,6 +351,7 @@ export const bust =
 
 /** Hard edges. */
 export function facet(g: BufferGeometry): BufferGeometry {
+  if (idle) return g;
   const f = g.index ? g.toNonIndexed() : g;
   f.computeVertexNormals();
   return f;
@@ -709,7 +723,26 @@ export class Rig {
   private readonly todo?: (() => void)[] = Rig.patient ? [] : undefined;
   private readonly fresh: [Group, Mesh][] = [];
 
-  constructor(readonly skin: Skin) {}
+  /** The sculpture that takes the place of the pieces, until the first `bake`. */
+  private cast?: Mould;
+  private static next?: Mould;
+  /** Builds something whose first rig wears a sculpture instead of its pieces. */
+  static wearing<T>(m: Mould | undefined, build: () => T): T {
+    if (!m) return build();
+    Rig.next = m;
+    idle = true;
+    try {
+      return build();
+    } finally {
+      Rig.next = undefined;
+      idle = false;
+    }
+  }
+
+  constructor(readonly skin: Skin) {
+    this.cast = Rig.next;
+    Rig.next = undefined;
+  }
 
   /** Does what was left, one piece at a time. Nothing shows until the last one is in place. */
   *toil(): Generator<void> {
@@ -722,6 +755,7 @@ export class Rig {
 
   /** Reserves a piece of cloth of w x h px and remembers how to paint it. */
   cloth(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
+    if (this.cast) return { x: 0, y: 0, w, h };
     if (this.row.x + w + 8 > SHEET) this.row = { x: 0, y: this.row.y + this.row.h, h: 0 };
     const at: Patch = { x: this.row.x + 4, y: this.row.y + 4, w, h };
     this.row.x += w + 8;
@@ -765,6 +799,7 @@ export class Rig {
   }
 
   add(bone: string, geo: BufferGeometry, paint: Paint, at: Place = {}, mirror = false) {
+    if (this.cast) return;
     const { tuck } = this;
     if (this.todo) this.todo.push(() => this.put(bone, geo, paint, at, mirror, tuck));
     else this.put(bone, geo, paint, at, mirror, tuck);
@@ -858,6 +893,7 @@ export class Rig {
   }
   /** Something with a material of its own that goes with a bone, and dies with the figure. */
   wrap(bone: string, g: BufferGeometry, m: ShaderMaterial) {
+    if (this.cast) return m.dispose();
     const o = new Mesh(g, m);
     o.frustumCulled = false;
     o.renderOrder = 1;
@@ -873,6 +909,19 @@ export class Rig {
 
   /** `apart` when it is big enough for some pieces to be out of sight. */
   bake(apart = false): this {
+    const { cast } = this;
+    if (cast) {
+      this.cast = undefined;
+      idle = false;
+      this.root.updateMatrixWorld(true);
+      const coat = coats(this.skin.u, cast);
+      this.skin.extra.push(...coat);
+      for (const m of dress(cast, this.bones, coat)) {
+        m.userData['names'] = cast.info.bones;
+        this.root.add(m);
+      }
+      return this;
+    }
     if (!this.todo) {
       this.paint();
       for (const bone of [...this.parts.keys()]) this.join(bone, apart);
@@ -941,13 +990,19 @@ export class Rig {
       a.children.forEach((c, i) => pair(c, b.children[i]));
     };
     pair(this.root, copy);
+    copy.traverse((o) => {
+      if (isSculpted(o)) redress(o, r.bones, o.userData['names']);
+    });
     Object.assign(r.rest, this.rest);
     (r as { root: Group }).root = copy;
     return r;
   }
   dispose() {
     this.root.removeFromParent();
-    if (!this.lent) this.root.traverse((o) => (o as Mesh).geometry?.dispose());
+    this.root.traverse((o) => {
+      if (isSculpted(o)) o.skeleton.dispose();
+      else if (!this.lent) (o as Mesh).geometry?.dispose();
+    });
     this.skin.dispose();
   }
 }
@@ -994,20 +1049,38 @@ function flip(g: BufferGeometry) {
 export function smoothNormals(g: BufferGeometry): BufferAttribute {
   const p = g.attributes['position'];
   const n = g.attributes['normal'];
-  const sum = new Map<string, Vector3>();
-  const keys: string[] = [];
-  for (let i = 0; i < p.count; i++) {
-    const k = `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`;
-    keys.push(k);
-    const v = sum.get(k) ?? new Vector3();
-    v.add(new Vector3(n.getX(i), n.getY(i), n.getZ(i)));
-    sum.set(k, v);
+  const count = p.count;
+  // A table of places, in tenths of a millimetre: with text as the key it took four times as long.
+  let size = 16;
+  while (size < count * 2) size *= 2;
+  const slots = new Int32Array(size).fill(-1);
+  const at = new Int32Array(count * 3);
+  const first = new Int32Array(count);
+  const sum = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const x = (at[i * 3] = Math.round(p.getX(i) * 1e4));
+    const y = (at[i * 3 + 1] = Math.round(p.getY(i) * 1e4));
+    const z = (at[i * 3 + 2] = Math.round(p.getZ(i) * 1e4));
+    let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
+    h = (h ^ (h >>> 15)) & (size - 1);
+    let j = slots[h];
+    while (j >= 0 && (at[j * 3] !== x || at[j * 3 + 1] !== y || at[j * 3 + 2] !== z)) {
+      h = (h + 1) & (size - 1);
+      j = slots[h];
+    }
+    if (j < 0) j = slots[h] = i;
+    first[i] = j;
+    sum[j * 3] += n.getX(i);
+    sum[j * 3 + 1] += n.getY(i);
+    sum[j * 3 + 2] += n.getZ(i);
   }
-  const out = new Float32Array(p.count * 3);
-  keys.forEach((k, i) => {
-    const v = sum.get(k)!;
-    const l = v.length() || 1;
-    out.set([v.x / l, v.y / l, v.z / l], i * 3);
-  });
+  const out = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const j = first[i] * 3;
+    const l = Math.hypot(sum[j], sum[j + 1], sum[j + 2]) || 1;
+    out[i * 3] = sum[j] / l;
+    out[i * 3 + 1] = sum[j + 1] / l;
+    out[i * 3 + 2] = sum[j + 2] / l;
+  }
   return new BufferAttribute(out, 3);
 }

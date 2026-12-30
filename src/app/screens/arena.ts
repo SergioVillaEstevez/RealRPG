@@ -12,6 +12,7 @@ import { alarm, glow, shadow } from '../art/dungeon-world';
 import { buildHunter, Poise, poise } from '../art/hunter';
 import { buildRegalia, Regalia } from '../art/monarch';
 import { buildMonster } from '../art/monsters';
+import { drawn } from '../art/sculpt';
 import { Rig, TONE } from '../art/kit';
 import { Stage } from '../art/stage';
 import { aura } from '../art/aura';
@@ -672,7 +673,7 @@ export abstract class Arena implements Playable {
   /** Builds the next one that is missing. True when it did. */
   protected call(): boolean {
     const pal = this.pack.find((p) => !p.a);
-    if (!pal) return false;
+    if (!pal || !drawn(pal.s.monster, pal.s.boss)) return false;
     const a = (pal.a = bound(pal.s, this.game.spec()!));
     a.root.scale.setScalar(Math.min(1, (pal.s.boss ? 1.5 : 1.25) / a.height));
     this.settle(a, 1.7);
@@ -1259,9 +1260,11 @@ export abstract class Arena implements Playable {
     const m = this.gift()?.icon === 'crown' ? this.game.monarch() : undefined;
     if (m) return this.enthrone(m);
     if (!s || this.busy() || this.span().rest > 0 || this.body.gliding) return;
+    const { monster } = s;
+    const boss = s.boss || s.key[0] === 'u';
+    if (!drawn(monster, boss)) return void this.later(80, () => this.shift());
     this.dismount();
-    const { monster, boss } = s;
-    const a = buildMonster(monster, boss || s.key[0] === 'u');
+    const a = buildMonster(monster, boss);
     // Bigger than a person, but never so much that it fills the screen.
     a.root.scale.multiplyScalar(Math.min(1, (this.ground.clear ? 2.3 : 2.7) / a.height));
     this.settle(a, 1.9);
@@ -1458,6 +1461,11 @@ export abstract class Arena implements Playable {
     const b = { text, color, more };
     this.banner.set(b);
     this.later(2100, () => this.banner() === b && this.banner.set(null));
+  }
+  /** Builds the shaders that all monsters share before the first one is met. */
+  protected rehearse() {
+    if (!drawn('goblin', false)) return void this.later(120, () => this.rehearse());
+    this.stage.rehearse(buildMonster('goblin', false).root);
   }
   protected later(ms: number, fn: () => void) {
     const t = setTimeout(() => {

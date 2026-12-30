@@ -1195,7 +1195,7 @@ export class Codex {
       boss: p.boss,
       name: p.boss ? def.boss : def.name,
       tale: TALES[p.id][+p.boss],
-      img: monsterImage(p.id, p.boss, 640),
+      img: monsterImage(p.id, p.boss, true),
       weak: ELEMENTS[a.weak],
       resist: ELEMENTS[a.resist],
       pace: def.tempo < 0.93 ? 'Ataca rápido' : def.tempo > 1.05 ? 'Ataca lento' : 'Ritmo medio',

@@ -1,3 +1,4 @@
+import { isDevMode } from '@angular/core';
 import {
   AdditiveBlending,
   BufferAttribute,
@@ -52,6 +53,7 @@ import {
   figures,
 } from './fx';
 import { facet, loft } from './kit';
+import { restMoulds } from './sculpt';
 import { FLARES, GRADE, LAMPS, NATURE } from './nature';
 import { SUN } from './shade';
 import { IcosahedronGeometry } from 'three';
@@ -197,6 +199,8 @@ export class Stage {
       alpha: !!opts.bare,
       powerPreference: 'high-performance',
     });
+    // Asking whether a shader is right stops everything until the card has built it.
+    this.renderer.debug.checkShaderErrors = isDevMode();
     this.most = opts.bare ? 2 : 1.75;
     if (!opts.bare) {
       if (!opts.open) {
@@ -624,14 +628,23 @@ export class Stage {
     Object.values(few.userData as Record<string, Object3D>).forEach((o) => few.add(o));
     few.userData = {};
     this.kept.push(few);
-    // The same shader is another one when it is drawn on the canvas instead of on the composer.
-    const old = this.renderer.getRenderTarget();
-    if (this.composer) this.renderer.setRenderTarget(this.composer.readBuffer);
-    void this.renderer.compileAsync(few, this.camera, this.scene);
-    this.renderer.setRenderTarget(old);
+    this.prime(few);
     if (!this.jolt) return;
     const pass = new Mesh(new PlaneGeometry(1, 1), this.jolt.material);
     void this.renderer.compileAsync(pass, this.camera);
+  }
+  /** Gets the shaders of something ready while the game goes on. */
+  private prime(o: Object3D) {
+    // The same shader is another one when it is drawn on the canvas instead of on the composer.
+    const old = this.renderer.getRenderTarget();
+    if (this.composer) this.renderer.setRenderTarget(this.composer.readBuffer);
+    void this.renderer.compileAsync(o, this.camera, this.scene);
+    this.renderer.setRenderTarget(old);
+  }
+  /** The same with something made only for this, which is kept until the end. */
+  rehearse(o: Object3D) {
+    this.kept.push(o);
+    this.prime(o);
   }
   private free(o: Object3D) {
     o.removeFromParent();
@@ -991,6 +1004,7 @@ void main(){
     this.kindle(0);
     this.composer?.dispose();
     this.bloom?.dispose();
+    restMoulds();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

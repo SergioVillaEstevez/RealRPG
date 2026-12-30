@@ -45,3 +45,4 @@ Thumbs.db
 
 # Netlify CLI
 .netlify
+__pycache__/

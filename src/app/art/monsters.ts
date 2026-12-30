@@ -5,6 +5,7 @@ import { Breed, clipsOf, movesOf } from './beasts';
 import { addWeapon } from './gear';
 import { HUMAN_CLIPS, humanBody, humanBones, humanMotion } from './hunter';
 import { facet, loft, lock, Paint, Rig, Skin, spike, V3 } from './kit';
+import { mouldOf } from './sculpt';
 import { addArmor } from './tailor';
 import { bat, bear, lizard, mummy, toadstool, worm, yeti } from './fauna';
 import { boar, demon, minotaur, phoenix, scorpion, serpent, treant } from './wilds';
@@ -1493,7 +1494,10 @@ export function tri(a: V3, b: V3, c: V3) {
 }
 
 /** `ridden` leaves room on its back for a rider. */
-export function buildMonster(id: MonsterId, boss: boolean, ridden = false): Actor {
+export const buildMonster = (id: MonsterId, boss: boolean, ridden = false): Actor =>
+  Rig.wearing(mouldOf(id, boss), () => bones(id, boss, ridden));
+/** Its bones and its ways; and, while its sculpture has not arrived, a body made of pieces. */
+function bones(id: MonsterId, boss: boolean, ridden: boolean): Actor {
   switch (id) {
     case 'goblin':
       return brute(boss ? '#4f8a3c' : '#6f9a4a', boss ? '#ff5a2e' : '#ffe14a', boss, 'goblin');

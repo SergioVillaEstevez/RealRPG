@@ -5,6 +5,7 @@ import { Actor } from '../art/actor';
 import { buildHunter } from '../art/hunter';
 import { InteriorWorld } from '../art/interior';
 import { Keepsakes } from '../art/keepsakes';
+import { bringMonsters } from '../art/sculpt';
 import { label } from '../art/realm-world';
 import { Stage } from '../art/stage';
 import { RANK_COLORS, RANKS } from '../core/data';
@@ -226,13 +227,13 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
     const { home, hero } = this.game.save()!;
     if (!home) return k.offer(SIGN);
     k.hang(home.stands, hero.cls);
-    this.trophies();
+    void this.trophies();
   }
-  private trophies() {
+  private async trophies() {
     const { finds } = this.game.save()!;
-    UNIQUES.forEach((_, i) => {
-      if (i !== SELF && finds?.includes('u' + i)) this.keepsakes!.trophy(i);
-    });
+    const won = UNIQUES.map((_, i) => i).filter((i) => i !== SELF && finds?.includes('u' + i));
+    await bringMonsters(won.map((i) => [UNIQUES[i].monster, true]));
+    if (!this.gone) won.forEach((i) => this.keepsakes!.trophy(i));
   }
   /** It has just been bought: the sign goes, and so does whoever sold it. */
   protected settleIn() {
@@ -246,7 +247,7 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
       this.keepsakes!.sold();
       this.people.forEach((p) => p.actor?.dispose());
       this.people = [];
-      this.trophies();
+      void this.trophies();
     });
     this.later(900, () => {
       this.caught = false;
@@ -564,7 +565,9 @@ export class Inside extends Arena implements AfterViewInit, OnDestroy {
     this.talk.set(t.line < t.lines.length - 1 ? { ...t, line: t.line + 1 } : null);
   }
 
+  private gone = false;
   ngOnDestroy() {
+    this.gone = true;
     this.quit();
     this.people.forEach((p) => p.actor?.dispose());
     this.keepsakes?.dispose();

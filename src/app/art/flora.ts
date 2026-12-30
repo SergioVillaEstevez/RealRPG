@@ -280,6 +280,8 @@ function trunk(line: V3[], ra: number, rb: number, c: string, roots = 5): Part[]
   }
   return out;
 }
+/** How many there are: with fewer of them, each one is larger and the crown is as full. */
+let lush = 1;
 /** Loose leaves over a round mass, each with its shade: light on top, deep below. */
 function leaves(
   at: V3,
@@ -291,6 +293,8 @@ function leaves(
   rng: Rng,
   hang = 0,
 ): Part {
+  n = Math.round(n * lush);
+  size /= Math.sqrt(lush);
   const pos: number[] = [];
   const nor: number[] = [];
   const tint: number[] = [];
@@ -1262,6 +1266,14 @@ interface Look {
   fill: ShaderMaterial;
   ink: ShaderMaterial;
 }
+interface Planted {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  turn: number;
+  bed: string;
+}
 /** Everything that grows near the hunter, drawn in a handful of calls. */
 export class Garden {
   private readonly beds = new Map<string, InstancedMesh[]>();
@@ -1291,8 +1303,20 @@ export class Garden {
     };
   }
   /** How far one sees, and where a tree changes from one shape to the other. */
-  range(detail: number, sight: number, inked: number) {
+  range(detail: number, sight: number, inked: number, leaves = 1) {
     const { near, far } = this.looks;
+    if (leaves !== lush) {
+      lush = leaves;
+      // Those already made have the leaves of before.
+      for (const [bed, meshes] of this.beds) {
+        meshes.forEach((m) => {
+          m.removeFromParent();
+          m.geometry.dispose();
+          m.dispose();
+        });
+        this.beds.delete(bed);
+      }
+    }
     near.band.set(-2, -1, detail - 5, detail);
     if (detail) far.band.set(detail - 5, detail, sight * 0.84, sight);
     else far.band.set(-2, -1, sight * 0.84, sight);
@@ -1336,8 +1360,19 @@ export class Garden {
     }
     return o;
   }
-  plant(list: { x: number; y: number; z: number; size: number; turn: number; bed: string }[]) {
+  plant(list: Planted[]) {
+    const work = this.planting(list);
+    while (!work.next().done);
+  }
+  /** The same, one shape at a time: each new one takes a while to make. */
+  *planting(list: Planted[]): Generator<void> {
+    for (const bed of new Set(list.map((p) => p.bed)))
+      if (!this.beds.has(bed)) {
+        this.bed(bed, partsOf(bed), !/hierba|pesca/.test(bed.split(':')[1]));
+        yield;
+      }
     const m = new Matrix4();
+    const big = new Vector3();
     const groups = new Map<string, typeof list>();
     // Those at hand go first: only they carry a line.
     const far = (p: (typeof list)[number]) => Math.hypot(p.x - this.me.x, p.z - this.me.y);
@@ -1362,7 +1397,7 @@ export class Garden {
         for (let i = 0; i < mesh.count; i++) {
           const p = all[i];
           m.makeRotationY(p.turn)
-            .scale(new Vector3(p.size * wide, p.size * tall, p.size * wide))
+            .scale(big.set(p.size * wide, p.size * tall, p.size * wide))
             .setPosition(p.x, p.y, p.z);
           mesh.setMatrixAt(i, m);
         }

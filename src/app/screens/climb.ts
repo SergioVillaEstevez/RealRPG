@@ -13,6 +13,7 @@ import { sound } from '../audio/sound';
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three';
 import { DungeonWorld, THEMES } from '../art/dungeon-world';
 import { buildMonster } from '../art/monsters';
+import { drawn } from '../art/sculpt';
 import { warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
 import { DUNGEONS, groundOf } from '../core/dungeon';
@@ -262,6 +263,7 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
     this.begin();
     this.fight.laws = new Set(this.laws);
     warmUp(s);
+    this.rehearse();
     this.enter();
     this.frame3(1);
     s.onFrame = (dt) => this.frame(dt);
@@ -315,6 +317,7 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
     if (!key || !b) return;
     const k = b.actors.length;
     const f = b.enc.foes[k];
+    if (!drawn(f.monster!, f.boss)) return;
     const a = buildMonster(f.monster!, f.boss);
     this.settle(a, f.boss ? 3.4 : 1.8);
     const at = this.beside(b, k);

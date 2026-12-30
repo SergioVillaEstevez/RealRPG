@@ -12,6 +12,7 @@ import { Vector3 } from 'three';
 import { turn } from '../art/actor';
 import { DungeonWorld, THEMES } from '../art/dungeon-world';
 import { buildMonster } from '../art/monsters';
+import { drawn } from '../art/sculpt';
 import { debris, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
 import { MONSTERS, RANK_COLORS, RANKS } from '../core/data';
@@ -309,6 +310,7 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     });
     this.begin();
     warmUp(s);
+    this.rehearse();
     this.place(1);
     s.onFrame = (dt) => this.frame(dt);
   }
@@ -392,7 +394,10 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
   }
   private raise() {
     const next = [...this.groups.values()]
-      .filter((g) => g.actors.length < g.enc.foes.length)
+      .filter((g) => {
+        const { monster, boss } = this.map.packs[g.i];
+        return drawn(monster, boss) && g.actors.length < g.enc.foes.length;
+      })
       .sort((a, b) => this.gap(a) - this.gap(b))[0];
     if (!next) return;
     const p = this.map.packs[next.i];

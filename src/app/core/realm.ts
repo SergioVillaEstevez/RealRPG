@@ -1057,6 +1057,25 @@ const wild = (x: number, z: number, road: number) =>
   roadGap(x, z) > road &&
   heightAt(x, z) > WATER + 0.3;
 
+/** Keeps what has been worked out for each square of land while its time lasts. */
+function remember<T>() {
+  const kept = new Map<string, T | null>();
+  let time = NaN;
+  return (slot: number, key: string, make: () => T | null): T | null => {
+    if (slot !== time || kept.size > 4000) kept.clear();
+    time = slot;
+    let one = kept.get(key);
+    if (one === undefined) kept.set(key, (one = make()));
+    return one;
+  };
+}
+const REMEMBER = {
+  roamers: remember<Roamer>(),
+  rifts: remember<Rift[]>(),
+  caches: remember<Cache>(),
+  sources: remember<Source>(),
+};
+
 /** No trunk or rock on top of it. */
 const bare = (x: number, z: number) => propsNear({ x, z }, 3.4).every((p) => !p.r);
 
@@ -1147,29 +1166,33 @@ const NOCTURNAL: MonsterId[][] = [
   ['demonio', 'caballero'],
 ];
 /** Groups of monsters around a point; new ones every quarter of an hour. */
+function roamerIn(i: number, j: number, slot: number, dark: boolean): Roamer | null {
+  const rng = new Rng(seedOf('m', i, j, slot));
+  const x = (i + rng.range(0.25, 0.75)) * BLOCK;
+  const z = (j + rng.range(0.25, 0.75)) * BLOCK;
+  if (rng.next() > 0.85 || !wild(x, z, 5)) return null;
+  if (taken(x, z, 26) || Math.hypot(x - ARRIVAL.x, z - ARRIVAL.z) < PEACE) return null;
+  const rank = regionAt(x, z);
+  const day = rng.pick(LOCALS[landAt(x, z)]);
+  return {
+    x,
+    z,
+    rank,
+    ...(dark && { night: true }),
+    key: `rm:${i},${j}${dark ? 'n' : ''}`,
+    until: (slot + 1) * 15 * MINUTE,
+    monster: dark && rng.next() < 0.6 ? rng.pick(NOCTURNAL[rank]) : day,
+    count: rng.next() < 0.4 ? 2 : 1,
+  };
+}
 export function roamers(at: At, d: number, now: number): Roamer[] {
   const slot = Math.floor(now / (15 * MINUTE));
   const dark = isNight(now);
   const out: Roamer[] = [];
   for (let i = Math.floor((at.x - d) / BLOCK); i <= (at.x + d) / BLOCK; i++)
     for (let j = Math.floor((at.z - d) / BLOCK); j <= (at.z + d) / BLOCK; j++) {
-      const rng = new Rng(seedOf('m', i, j, slot));
-      const x = (i + rng.range(0.25, 0.75)) * BLOCK;
-      const z = (j + rng.range(0.25, 0.75)) * BLOCK;
-      if (rng.next() > 0.85 || !wild(x, z, 5) || Math.hypot(x - at.x, z - at.z) > d) continue;
-      if (taken(x, z, 26) || Math.hypot(x - ARRIVAL.x, z - ARRIVAL.z) < PEACE) continue;
-      const rank = regionAt(x, z);
-      const day = rng.pick(LOCALS[landAt(x, z)]);
-      out.push({
-        x,
-        z,
-        rank,
-        ...(dark && { night: true }),
-        key: `rm:${i},${j}${dark ? 'n' : ''}`,
-        until: (slot + 1) * 15 * MINUTE,
-        monster: dark && rng.next() < 0.6 ? rng.pick(NOCTURNAL[rank]) : day,
-        count: rng.next() < 0.4 ? 2 : 1,
-      });
+      const one = REMEMBER.roamers(slot, `${i},${j},${dark}`, () => roamerIn(i, j, slot, dark));
+      if (one && Math.hypot(one.x - at.x, one.z - at.z) <= d) out.push(one);
     }
   camps().forEach((c) => {
     if (Math.hypot(c.x - at.x, c.z - at.z) > d + 8) return;
@@ -1195,7 +1218,10 @@ export function roamers(at: At, d: number, now: number): Roamer[] {
 /** Four rifts open in each region every hour. */
 export function rifts(now: number): Rift[] {
   const slot = Math.floor(now / (60 * MINUTE));
-  return REGIONS.flatMap((r, rank) => {
+  return REMEMBER.rifts(slot, '', () => riftsOf(slot))!;
+}
+const riftsOf = (slot: number): Rift[] =>
+  REGIONS.flatMap((r, rank) => {
     const rng = new Rng(seedOf('b', rank, slot));
     const out: Rift[] = [];
     for (let tries = 0; out.length < 4 && tries < 900; tries++) {
@@ -1214,32 +1240,37 @@ export function rifts(now: number): Rift[] {
     }
     return out;
   });
-}
+/** Side of the squares that hold one each, in metres. */
+const CHESTS = 62;
 /** Chests by the wayside, refilled every day. */
 export function caches(at: At, d: number, now: number): Cache[] {
   const midnight = new Date(now).setHours(24, 0, 0, 0);
   const out: Cache[] = [];
-  const B = 62;
+  const B = CHESTS;
   for (let i = Math.floor((at.x - d) / B); i <= (at.x + d) / B; i++)
     for (let j = Math.floor((at.z - d) / B); j <= (at.z + d) / B; j++) {
-      const seed = seedOf('c', i, j, midnight);
-      const rng = new Rng(seed);
-      if (rng.next() > 0.6) continue;
-      // Tries a few places, as many have a tree, water or a road.
-      let [x, z] = [0, 0];
-      let free = false;
-      for (let k = 0; k < 8 && !free; k++) {
-        x = (i + rng.range(0.1, 0.9)) * B;
-        z = (j + rng.range(0.1, 0.9)) * B;
-        free =
-          wild(x, z, 4) &&
-          bare(x, z) &&
-          !camps().some((c) => Math.hypot(c.x - x, c.z - z) < CAMP + 4);
-      }
-      if (!free || Math.hypot(x - at.x, z - at.z) > d) continue;
-      out.push({ x, z, seed, rank: regionAt(x, z), key: `rc:${i},${j}`, until: midnight });
+      const one = REMEMBER.caches(midnight, `${i},${j}`, () => cacheIn(i, j, midnight));
+      if (one && Math.hypot(one.x - at.x, one.z - at.z) <= d) out.push(one);
     }
   return out;
+}
+function cacheIn(i: number, j: number, midnight: number): Cache | null {
+  const B = CHESTS;
+  const seed = seedOf('c', i, j, midnight);
+  const rng = new Rng(seed);
+  if (rng.next() > 0.6) return null;
+  // Tries a few places, as many have a tree, water or a road.
+  for (let k = 0; k < 8; k++) {
+    const x = (i + rng.range(0.1, 0.9)) * B;
+    const z = (j + rng.range(0.1, 0.9)) * B;
+    if (
+      wild(x, z, 4) &&
+      bare(x, z) &&
+      !camps().some((c) => Math.hypot(c.x - x, c.z - z) < CAMP + 4)
+    )
+      return { x, z, seed, rank: regionAt(x, z), key: `rc:${i},${j}`, until: midnight };
+  }
+  return null;
 }
 
 export type NodeKind = 'planta' | 'escudo' | 'veta' | 'diamante' | 'pesca';
@@ -1252,50 +1283,54 @@ export interface Source extends At {
   rare: boolean;
   seed: number;
 }
+/** Side of the squares that hold one each, in metres. */
+const SPRINGS = 30;
 /** Plants, ore and fishing spots; they come back every half an hour. */
 export function sources(at: At, d: number, now: number): Source[] {
   const slot = Math.floor(now / (30 * MINUTE));
   const out: Source[] = [];
-  const B = 30;
+  const B = SPRINGS;
   for (let i = Math.floor((at.x - d) / B); i <= (at.x + d) / B; i++)
     for (let j = Math.floor((at.z - d) / B); j <= (at.z + d) / B; j++) {
-      const seed = seedOf('g', i, j, slot);
-      const rng = new Rng(seed);
-      const dice = rng.next();
-      const rare = rng.next() < 0.2;
-      for (let k = 0; k < 14; k++) {
-        const x = (i + rng.range(0.1, 0.9)) * B;
-        const z = (j + rng.range(0.1, 0.9)) * B;
-        if (Math.hypot(x, z) > EDGE - 8 || townAt(x, z, 5) >= 0) continue;
-        const h = heightAt(x, z);
-        let kind: NodeKind | null = null;
-        // Fish keep near the shore, where a line can reach them.
-        if (h < WATER - 0.5) {
-          const shore = [0, 1, 2, 3, 4, 5, 6, 7].some(
-            (q) =>
-              heightAt(x + Math.cos(q * 0.785) * 4.4, z + Math.sin(q * 0.785) * 4.4) > WATER + 0.1,
-          );
-          if (shore) kind = 'pesca';
-        } else if (dice < 0.74 && wild(x, z, 3.4) && bare(x, z))
-          kind =
-            dice < 0.34 ? 'planta' : dice < 0.46 ? 'escudo' : dice < 0.68 ? 'veta' : 'diamante';
-        if (!kind || camps().some((c) => Math.hypot(c.x - x, c.z - z) < CAMP + 2)) continue;
-        if (sites().some((s) => Math.hypot(s.x - x, s.z - z) < ROOM[s.kind])) continue;
-        if (Math.hypot(x - at.x, z - at.z) < d)
-          out.push({
-            x,
-            z,
-            kind,
-            rare,
-            seed,
-            rank: regionAt(x, z),
-            key: `rn:${i},${j}`,
-            until: (slot + 1) * 30 * MINUTE,
-          });
-        break;
-      }
+      const one = REMEMBER.sources(slot, `${i},${j}`, () => sourceIn(i, j, slot));
+      if (one && Math.hypot(one.x - at.x, one.z - at.z) < d) out.push(one);
     }
   return out;
+}
+function sourceIn(i: number, j: number, slot: number): Source | null {
+  const B = SPRINGS;
+  const seed = seedOf('g', i, j, slot);
+  const rng = new Rng(seed);
+  const dice = rng.next();
+  const rare = rng.next() < 0.2;
+  for (let k = 0; k < 14; k++) {
+    const x = (i + rng.range(0.1, 0.9)) * B;
+    const z = (j + rng.range(0.1, 0.9)) * B;
+    if (Math.hypot(x, z) > EDGE - 8 || townAt(x, z, 5) >= 0) continue;
+    const h = heightAt(x, z);
+    let kind: NodeKind | null = null;
+    // Fish keep near the shore, where a line can reach them.
+    if (h < WATER - 0.5) {
+      const shore = [0, 1, 2, 3, 4, 5, 6, 7].some(
+        (q) => heightAt(x + Math.cos(q * 0.785) * 4.4, z + Math.sin(q * 0.785) * 4.4) > WATER + 0.1,
+      );
+      if (shore) kind = 'pesca';
+    } else if (dice < 0.74 && wild(x, z, 3.4) && bare(x, z))
+      kind = dice < 0.34 ? 'planta' : dice < 0.46 ? 'escudo' : dice < 0.68 ? 'veta' : 'diamante';
+    if (!kind || camps().some((c) => Math.hypot(c.x - x, c.z - z) < CAMP + 2)) continue;
+    if (sites().some((s) => Math.hypot(s.x - x, s.z - z) < ROOM[s.kind])) continue;
+    return {
+      x,
+      z,
+      kind,
+      rare,
+      seed,
+      rank: regionAt(x, z),
+      key: `rn:${i},${j}`,
+      until: (slot + 1) * 30 * MINUTE,
+    };
+  }
+  return null;
 }
 
 export function roamerFight(g: Roamer, playerLevel: number, seed: number) {

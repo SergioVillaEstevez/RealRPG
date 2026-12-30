@@ -6,13 +6,13 @@ import { humanBones } from './hunter';
 import { addArmor } from './tailor';
 import { Rig, Skin, TONE, V3 } from './kit';
 import { Mount } from '../core/mounts';
-import { buildMount } from './bound';
-import { buildMonster } from './monsters';
+import { mouldName } from './sculpt';
 
 let gl: WebGLRenderer | null = null;
 const cache = new Map<string, string>();
 
-function shoot(rig: Rig, size: number, turn: V3, pad = 1.08, head = false): string {
+/** A picture of a figure, that is thrown away afterwards. */
+export function shoot(rig: Rig, size: number, turn: V3, pad = 1.08, head = false): string {
   if (!gl) {
     gl = new WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
     // If the phone drops the context, start again on the next request.
@@ -104,16 +104,7 @@ export function itemImage(item: Item, cls: ClassId, size = 192): string {
   return url;
 }
 
-export function monsterImage(id: MonsterId, boss = false, size = 224): string {
-  const key = `m-${id}-${boss}-${size}`;
-  let url = cache.get(key);
-  if (!url) cache.set(key, (url = shoot(buildMonster(id, boss).rig, size, [0.05, -0.5, 0], 1.02)));
-  return url;
-}
-
-export function mountImage(m: Mount): string {
-  const key = 'mount-' + m.id;
-  const url = cache.get(key) ?? shoot(buildMount(m).rig, 256, [0.12, 0.75, 0], 1.05);
-  cache.set(key, url);
-  return url;
-}
+/** Portraits of the monsters and of the mounts, taken beforehand by `tools/forja/retratos.js`. */
+export const monsterImage = (id: MonsterId, boss = false, big = false) =>
+  `monstruos/${mouldName(id, boss)}${big ? '-g' : ''}.webp`;
+export const mountImage = (m: Mount) => `monstruos/m-${m.id}.webp`;

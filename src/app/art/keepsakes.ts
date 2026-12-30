@@ -63,6 +63,8 @@ export class Keepsakes {
     const u = a.rig.skin.u;
     u.uTinge.value = 0.92;
     u.uHue.value.set('#ffcf6a');
+    // A skinned body needs its bones in place to be measured.
+    a.root.updateMatrixWorld(true);
     const box = new Box3().setFromObject(a.root);
     const size = box.getSize(new Vector3());
     a.root.scale.multiplyScalar(0.5 / Math.max(size.x * 1.05, size.y, size.z * 0.7));
