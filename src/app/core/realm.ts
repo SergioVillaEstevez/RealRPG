@@ -3,6 +3,7 @@ import { FARM, FARM_BLOCKS, FARM_HOUSES, onFarm, onLand } from './farm';
 import { Encounter, MonsterId, Rank } from './models';
 import { hash, Rng } from './rng';
 import { monsterFoe } from './rules';
+import { fighterFight, MASTERS, SchoolId, schoolOf } from './fighters';
 import { SELF } from './specs';
 import { isNight } from './sky';
 
@@ -1097,8 +1098,25 @@ export function camps(): Camp[] {
   });
   return (bases = out);
 }
+/** Where the best of each region trains: open ground, not far from its middle. */
+let rings: At[] | null = null;
+export function masters(): At[] {
+  return (rings ??= REGIONS.map((r, rank) => {
+    const rng = new Rng(seedOf('x', rank));
+    for (let t = 0; ; t++) {
+      const [a, d] = [rng.range(0, Math.PI * 2), rng.range(60, 120 + t / 10)];
+      const p = { x: r.x + Math.cos(a) * d, z: r.z + Math.sin(a) * d };
+      const far = (o: At, k: number) => Math.hypot(o.x - p.x, o.z - p.z) > k;
+      if (regionAt(p.x, p.z) !== rank || !wild(p.x, p.z, 7) || !bare(p.x, p.z)) continue;
+      if (townAt(p.x, p.z, 26) >= 0 || onLand(p.x, p.z, 40)) continue;
+      if (UNIQUES.every((u) => far(u, 50)) && camps().every((c) => far(c, 50)))
+        if (sites().every((s) => far(s, 30))) return p;
+    }
+  }));
+}
 /** Too close to something that has its own place. */
 const taken = (x: number, z: number, d: number) =>
+  masters().some((m) => Math.hypot(m.x - x, m.z - z) < d) ||
   UNIQUES.some((u) => Math.hypot(u.x - x, u.z - z) < d) ||
   sites().some((s) => Math.hypot(s.x - x, s.z - z) < Math.min(d, 16)) ||
   camps().some((c) => Math.hypot(c.x - x, c.z - z) < d + 4);
@@ -1113,6 +1131,8 @@ const CREW: [MonsterId, MonsterId, MonsterId][] = [
   ['orco', 'escorpion', 'demonio'],
   ['caballero', 'demonio', 'caballero'],
 ];
+/** Two camps of the five in each region are not of monsters. */
+export const banditsAt = (c: Pick<Camp, 'id'>) => c.id % 5 === 1 || c.id % 5 === 3;
 /** Two pairs on watch, and the captain before the chest. */
 export function guardsOf(c: Camp, until: number): Roamer[] {
   const [a, b, chief] = CREW[c.rank];
@@ -1121,6 +1141,15 @@ export function guardsOf(c: Camp, until: number): Roamer[] {
     z: c.z + Math.cos(c.face + q) * d,
   });
   const base = { until, rank: c.rank, camp: c.id };
+  if (banditsAt(c)) {
+    // A school that has lost its way: fewer than the monsters, and much better at it.
+    const school = schoolOf(new Rng(seedOf('b', c.id)), c.rank);
+    return [
+      { ...base, ...at(0.1, 8.6), key: `rk:${c.id}:0`, monster: a, school, count: 1 },
+      { ...base, ...at(1.9, 3.6), key: `rk:${c.id}:1`, monster: b, school, count: 2 },
+      { ...base, ...at(Math.PI, 3.9), key: `rk:${c.id}:2`, monster: chief, school, count: 1, chief: true }, // prettier-ignore
+    ];
+  }
   return [
     { ...base, ...at(0.1, 8.6), key: `rk:${c.id}:0`, monster: a, count: 2 },
     { ...base, ...at(1.9, 3.6), key: `rk:${c.id}:1`, monster: b, count: 2 },
@@ -1398,6 +1427,12 @@ export interface Roamer extends At {
   chief?: boolean;
   /** One of the Seven. */
   legend?: number;
+  /** Not monsters: people who fight like the hunter, of this school. */
+  school?: SchoolId;
+  /** The best of them in the region: its place in MASTERS. */
+  master?: number;
+  /** It has come looking for the hunter. */
+  dare?: boolean;
 }
 export interface Rift extends At {
   key: string;
@@ -1451,6 +1486,13 @@ function roamerIn(i: number, j: number, slot: number, dark: boolean): Roamer | n
   if (onLand(x, z, 40)) return null;
   const rank = regionAt(x, z);
   const day = rng.pick(LOCALS[landAt(x, z)]);
+  // One out of five is somebody training on their own, or with a friend.
+  const who = new Rng(seedOf('f', i, j, slot));
+  if (!dark && who.next() < 0.2)
+    return {
+      ...{ x, z, rank, key: `rf:${i},${j}`, until: (slot + 1) * 15 * MINUTE, monster: day },
+      ...{ school: schoolOf(who, rank), count: who.next() < 0.4 ? 2 : 1 },
+    };
   return {
     x,
     z,
@@ -1489,6 +1531,11 @@ export function roamers(at: At, d: number, now: number): Roamer[] {
         count: 1,
         unique: i,
       });
+  });
+  masters().forEach((p, i) => {
+    if (Math.hypot(p.x - at.x, p.z - at.z) > d) return;
+    const { school } = MASTERS[i];
+    out.push({ ...p, rank: i as Rank, key: `rx:${i}`, until: tomorrow, monster: 'goblin', count: 1, school, master: i }); // prettier-ignore
   });
   return out;
 }
@@ -1612,6 +1659,14 @@ function sourceIn(i: number, j: number, slot: number): Source | null {
 
 export function roamerFight(g: Roamer, playerLevel: number, seed: number) {
   const base = dungeonLevel(g.rank, playerLevel);
+  if (g.school) {
+    const n = playerLevel >= 4 ? g.count : 1;
+    const level = base + (g.master !== undefined ? 2 : n > 1 ? -2 : 0);
+    return {
+      ...fighterFight({ ...g, school: g.school, count: n }, Math.max(1, level), seed),
+      ...{ spotKey: g.key, spotUntil: g.until, world: true },
+    };
+  }
   const u = g.unique === undefined ? null : UNIQUES[g.unique];
   const count = playerLevel >= 4 ? g.count : 1;
   const late = g.night ? 2 : 0;

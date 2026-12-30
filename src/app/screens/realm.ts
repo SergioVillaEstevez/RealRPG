@@ -71,6 +71,7 @@ import {
   taleOf,
 } from '../core/tales';
 import { SELF } from '../core/specs';
+import { DARES, MASTERS, SCHOOLS, schoolOf } from '../core/fighters';
 import {
   At,
   Cache,
@@ -100,6 +101,7 @@ import {
   Rift,
   rifts,
   Roamer,
+  masters,
   roamerFight,
   roamers,
   Site,
@@ -638,6 +640,7 @@ const CHART = 1024;
           [rifts]="charted()"
           [camps]="forts()"
           [uniques]="legends()"
+          [masters]="schools()"
           [goal]="aimOf()"
           [flag]="flag()"
           (travel)="travel($event)"
@@ -758,6 +761,14 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     return UNIQUES.filter(
       (u, i) => (i !== SELF || mine) && this.seen()[u.rank] && !(used[`ru:${i}`] > Date.now()),
     );
+  });
+
+  /** Where the masters train, those that have not been beaten today. */
+  protected readonly schools = computed(() => {
+    const used = this.game.save()?.used ?? {};
+    return masters()
+      .map((p, i) => ({ ...p, i }))
+      .filter((p) => this.seen()[p.i] && !(used[`rx:${p.i}`] > Date.now()));
   });
 
   protected readonly ground = LAND;
@@ -980,7 +991,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
   protected override won(b: Band) {
     (b as Beast).tag?.removeFromParent();
-    const { legend } = (b as Beast).g;
+    const { legend, master, school } = (b as Beast).g;
+    if (master !== undefined) {
+      const { name, bow } = MASTERS[master];
+      this.later(1300, () => this.say(name, SCHOOLS[school!].color, bow));
+    }
     if (legend === undefined) return;
     this.event = null;
     const { name, color, boon } = LEGENDS[legend];
@@ -1116,6 +1131,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     let busyHands = false;
     if (this.slow > 0.8) {
       if (!hidden) this.omens(this.slow, busy);
+      if (!hidden) this.dares(this.slow, busy);
       this.slow = 0;
       this.survey();
     } else if (this.errands.size) {
@@ -1490,7 +1506,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           a.root.visible = false;
           a.rise();
           // Made to look like the player as dressed that time.
-          if (b.g.unique === SELF || b.g.legend !== undefined) return a.dispose();
+          if (b.g.school || b.g.unique === SELF || b.g.legend !== undefined) return a.dispose();
           const id = b.g.monster + (this.lord(b.g) ? '*' : '');
           const kept = this.spare.get(id) ?? [];
           if (kept.length < 2) this.spare.set(id, [...kept, a]);
@@ -1696,7 +1712,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       .filter((b) => b.actors.length < b.enc.foes.length && this.gap(b) < NEAR() * 1.3)
       // Those of a bit further away are sent for already.
       .filter(
-        (b) => (b.g.unique === SELF || drawn(b.g.monster, this.lord(b.g))) && this.gap(b) < NEAR(),
+        (b) =>
+          this.gap(b) < NEAR() &&
+          (b.g.school
+            ? summon(b.enc.foes[b.actors.length].hunter!.hero.look)
+            : b.g.unique === SELF || drawn(b.g.monster, this.lord(b.g))),
       )
       .sort((a, b) => this.gap(a) - this.gap(b))[0];
     if (!need) return false;
@@ -1704,23 +1724,44 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const lord = this.lord(need.g);
     const mirror = need.g.unique === SELF;
     const seven = need.g.legend;
+    const person = need.enc.foes[need.actors.length].hunter;
     const pool =
-      mirror || seven !== undefined
+      person || mirror || seven !== undefined
         ? undefined
         : this.spare.get(need.g.monster + (lord ? '*' : ''));
     const old = pool?.pop();
     const a =
-      old ?? patiently(() => (mirror ? this.reflection() : buildMonster(need.g.monster, lord)));
+      old ??
+      patiently(() =>
+        person
+          ? buildHunter(person.hero, person.equip)
+          : mirror
+            ? this.reflection()
+            : buildMonster(need.g.monster, lord),
+      );
     a.rig.skin.outdoors(this.world.haze);
     a.rig.skin.u.uFade.value = 0;
     if (!old) {
-      this.settle(a, lord && !mirror ? 3 : 1.9);
+      this.settle(a, person ? 1.5 : lord && !mirror ? 3 : 1.9);
       this.brood.add(this.world.finish(a.rig));
       this.stage.scene.add(a.root);
     }
     const huge = unique && UNIQUES[need.g.unique!].huge;
     a.root.scale.setScalar(
-      a.size * (huge ? HUGE : mirror ? 1.12 : unique ? 1.3 : need.g.chief ? 0.9 : 1),
+      a.size *
+        (person
+          ? need.g.master === undefined
+            ? 1
+            : 1.07
+          : huge
+            ? HUGE
+            : mirror
+              ? 1.12
+              : unique
+                ? 1.3
+                : need.g.chief
+                  ? 0.9
+                  : 1),
     );
     need.actors.push(a);
     if (need.actors.length === need.enc.foes.length)
@@ -1736,6 +1777,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       u.uRimA.value.set(color);
       u.uHue.value.set(color);
       u.uTinge.value = 0.3;
+    }
+    if (need.g.master !== undefined && !need.tag) {
+      need.tag = label(need.enc.title, SCHOOLS[need.g.school!].color, 0.95);
+      this.stage.scene.add(need.tag);
     }
     if (unique && !need.tag) {
       need.tag = label(UNIQUES[need.g.unique!].name, '#ff8094', 1.25);
@@ -1764,7 +1809,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const unique = b.g.unique !== undefined || seven;
     // The mark of one of the Seven frightens whatever is weaker than its bearer.
     const shy = this.marked && !unique && (b.enc.foes[0]?.level ?? 99) <= this.level();
-    const sight = seven ? 40 : unique ? 12 : shy ? 0 : 7.5;
+    // The masters wait to be asked; whoever has come looking for a fight does not.
+    const sight =
+      seven || b.g.dare ? 40 : unique ? 12 : shy ? 0 : b.g.master !== undefined ? 4 : 7.5;
     b.daze -= dt;
     // Nobody else dares to come in while one of them is here.
     if (this.event && !seven) b.daze = Math.max(b.daze, 1.5);
@@ -1833,6 +1880,13 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected override shout(b: Beast) {
     super.shout(b);
     if (b.g.legend !== undefined) return void (this.stage.shake = 1.2);
+    if (b.g.school) {
+      const s = SCHOOLS[b.g.school];
+      const m = b.g.master === undefined ? undefined : MASTERS[b.g.master];
+      if (m) this.say(m.name, s.color, m.hail);
+      else if (!b.g.dare) this.say(s.name, s.color, 'Pelean como tú. Mira sus manos');
+      return;
+    }
     if (b.g.unique !== undefined) {
       const { name, huge } = UNIQUES[b.g.unique];
       this.say(
@@ -1842,6 +1896,43 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       );
       this.stage.shake = 0.9;
     }
+  }
+
+  /* ---------- those who come looking for a fight ---------- */
+  /** Seconds walking about until the next one: the first does not take long. */
+  private bored = 40;
+  private dares(dt: number, busy: boolean) {
+    if (busy || this.event || this.fight.active || this.shape() || this.building()) return;
+    if (townAt(this.at.x, this.at.z, 18) >= 0 || this.body.aloft || this.mounted()) return;
+    if ((this.bored -= dt) > 0) return;
+    this.bored = 12;
+    const spot = this.before(15, 12);
+    if (!spot) return;
+    this.bored = 200 + Math.random() * 160;
+    const rng = new Rng(randomSeed());
+    const rank = regionAt(this.at.x, this.at.z);
+    const school = schoolOf(rng, rank);
+    const key = 'rd:' + Math.floor(Date.now() / 1000);
+    const until = Date.now() + 60_000;
+    const g: Roamer = { ...spot, key, until: until + 9e8, monster: 'goblin', count: 1, rank, school, dare: true }; // prettier-ignore
+    const enc = { ...roamerFight(g, this.level(), randomSeed()), spotUntil: until };
+    const face = Math.atan2(this.at.x - spot.x, this.at.z - spot.z);
+    this.beasts.set(key, {
+      ...{ g, actors: [], ...spot, face, state: 'calma', goal: { ...spot }, wait: 99 },
+      ...{ daze: 2.6, enc, foes: [], gone: 0 },
+    });
+    sound.fx('aviso', { rate: 0.7 });
+    this.say(enc.title, SCHOOLS[school].color, rng.pick(DARES));
+  }
+  /** Free ground in front of the view, or as near to that as there is. */
+  private before(...far: number[]): At | undefined {
+    return [0, 0.5, -0.5, 1.1, -1.1, 1.8, -1.8, 3.1]
+      .flatMap((a) => far.map((d) => [this.yaw + Math.PI + a, d]))
+      .map(([a, d]) => ({ x: this.at.x + Math.sin(a) * d, z: this.at.z + Math.cos(a) * d }))
+      .find((p) => {
+        const free = wander(p, 0.01, 0, 1.4);
+        return Math.hypot(free.x - p.x, free.z - p.z) < 0.3 && townAt(p.x, p.z, 6) < 0;
+      });
   }
 
   /* ---------- the Seven ---------- */
@@ -1887,13 +1978,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   }
   /** One of the Seven, before the hunter. */
   private summon(i: number) {
-    const spot = [0, 0.5, -0.5, 1.1, -1.1, 1.8, -1.8, 3.1]
-      .flatMap((a) => [13, 10].map((d) => [this.yaw + Math.PI + a, d]))
-      .map(([a, d]) => ({ x: this.at.x + Math.sin(a) * d, z: this.at.z + Math.cos(a) * d }))
-      .find((p) => {
-        const free = wander(p, 0.01, 0, 1.4);
-        return Math.hypot(free.x - p.x, free.z - p.z) < 0.3 && townAt(p.x, p.z, 6) < 0;
-      });
+    const spot = this.before(13, 10);
     if (!spot) return false;
     const { name, title, voice, color, monster } = LEGENDS[i];
     const key = 'lg:' + i;
@@ -2999,7 +3084,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       if (p.k === 'tienda' || p.k === 'hoguera')
         mark(p, '#ffe9b8', 5, p.k === 'tienda' && this.gap(p) < 420);
     for (const c of this.chests.values()) if (!this.used(c.c.key)) mark(c.c, '#ffc94a', 4);
-    for (const b of this.beasts.values()) mark(b, '#ff4f6d', b.g.unique === undefined ? 4 : 8);
+    for (const b of this.beasts.values())
+      mark(
+        b,
+        b.g.school ? SCHOOLS[b.g.school].color : '#ff4f6d',
+        b.g.unique === undefined && b.g.master === undefined ? 4 : 8,
+      );
     if (this.flag()) mark(this.flag()!, '#ff7d92', 7, true);
     for (const r of this.open()) mark(r, RANK_COLORS[r.rank], 6, this.gap(r) < 220);
     g.rotate(-this.face);

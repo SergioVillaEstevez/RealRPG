@@ -33,12 +33,14 @@ import { FORMS } from '../core/forms';
 import { ClassId } from '../core/models';
 import { LAWS } from '../core/tower';
 import { quirkOf } from '../core/quirks';
-import { Combo, comboAt, Limb, MOVES, near } from '../core/strings';
+import { Combo, comboAt, Limb, MOVES, near, placeOf } from '../core/strings';
 import {
   aimed,
   BLAST,
+  Blow,
   Event,
   FUSE,
+  heavy,
   MIRAGE,
   NOVA,
   PLATE,
@@ -127,6 +129,13 @@ export interface Hud {
 }
 
 const TWIN = '#a99bff';
+/** With which of their blows the masters let out what they keep for the end. */
+const LETS: Partial<Record<Blow, string>> = {
+  onda: 'hacha',
+  pisoton: 'meteoro',
+  lluvia: 'palmas',
+  embestida: 'superman',
+};
 const NOVA_HUE = '#ffe07a';
 
 /** Metres that each weapon steps into its blows. */
@@ -302,10 +311,21 @@ export class Brawl {
     return this.swing <= 0 && this.daze <= 0;
   }
   strike(limb: Limb = 'p') {
+    if (this.sway(limb)) return;
     // Pressed as fast as one can, a whole string comes out: three wait while the first is given.
     // Beyond that, the newest takes the place of the last, so that none in the middle is lost.
     if (this.keys.length || !this.blow({ limb }))
       this.keys = [...this.keys.slice(0, 2), { limb, t: 1.2 }];
+  }
+  /** A leg does not wait for a fist, nor a fist for a leg: the new one comes out at once. */
+  private sway(limb: Limb): boolean {
+    const { ring, fight } = this;
+    if (ring.body.spent || ring.body.stamina < 8 || this.daze > 0 || this.sip > 0) return false;
+    const waiting = this.keys.map((k) => k.limb);
+    const force = fight.cede(limb, waiting);
+    if (force === null) return false;
+    this.keys = [];
+    return this.blow({ limb, force });
   }
   /** Blows asked for before the one now is over. */
   private keys: { limb: Limb; t: number }[] = [];
@@ -558,9 +578,8 @@ export class Brawl {
     const falls = body.aloft && body.high > 0.45;
     // Who flies may fall on them from anywhere.
     if (falls && (!fight.melee || (body.high > 7 && !body.flying))) return false;
-    const { limb } = how;
-    if (falls) how = { plunge: body.plunge(), limb };
-    else if (body.sprinting && how.charge === undefined) how = { rush: true, limb };
+    if (falls) how = { ...how, plunge: body.plunge() };
+    else if (body.sprinting && how.charge === undefined) how = { ...how, rush: true };
     const hit = fight.attack(how);
     if (!hit) return false;
     this.want = null;
@@ -619,8 +638,10 @@ export class Brawl {
       const own = how.rush ? 2.5 : (move?.go ?? (STRIDE[fight.hold] ?? 0.8) * (last ? 1.35 : 1));
       const room = mine ? Math.max(0.04, this.far(to) - to.r - 0.95) : own;
       const time = how.rush ? 0.26 : last ? 0.2 : 0.16;
+      const turn = this.nth;
       if (move?.feat === 'aplasta' && !falls)
         ring.later(at * 1000, () => {
+          if (this.nth !== turn) return;
           const p = hero.root.position.clone();
           s.dust(p, '#cbb796', 1.3, 10);
           s.shockwave(p, '#e6dcc4', 1.1);
@@ -1171,7 +1192,9 @@ export class Brawl {
     let near = false;
     for (const r of fight.rivals) {
       if (r.state === 'carga' && r.awake) {
-        if (!this.signs.has(r)) this.signs.set(r, this.pool.pop() ?? new Telegraph(ring.stage));
+        // A light blow is read in the body of whoever gives it.
+        if (!this.signs.has(r) && (r.blow !== 'artes' || heavy(r)))
+          this.signs.set(r, this.pool.pop() ?? new Telegraph(ring.stage));
         near ||= r.t < 0.32 && this.far(r) < 9;
       }
     }
@@ -1248,6 +1271,17 @@ export class Brawl {
         if (!a) break;
         const at = this.at(a);
         this.last = e.to;
+        if (e.held) {
+          // The arms take it: a dry sound, and the two of them stay where they are.
+          this.hear('bloqueo', e.to, { k: 0.8, rate: 1.1 });
+          a.jar(1.1, this.way(e.to));
+          a.tremble(0.7);
+          this.stop = Math.max(this.stop, 0.045);
+          hero.jar(0.4);
+          s.burst(this.front(a, 0.45), '#cfe4ff', 5, 0.7);
+          this.number(at, String(e.amount), '#8fa3c0', false);
+          break;
+        }
         if (!e.proc) a.hit();
         if (!e.proc && !e.pet) [this.row, this.quiet] = [this.row + 1, 0];
         if (!e.proc)
@@ -1258,7 +1292,10 @@ export class Brawl {
         if (!e.proc) a.jar(heavy ? 1.7 : 1, this.way(e.to));
         // Unless it is busy with a blow of its own, it feels this one.
         const free = e.to.state === 'acecha' || e.to.state === 'repone';
-        if (free && !e.proc && !e.pet && (!e.to.foe.boss || e.crit || e.last)) a.play('hurt');
+        const people = !!e.to.school;
+        if (free && !e.proc && !e.pet && (people || !e.to.foe.boss || e.crit || e.last))
+          if (people && e.last) a.play('knock');
+          else a.play('hurt', people ? side(this.way(e.to) + Math.PI - e.to.face) : undefined);
         const own = !e.pet && !e.proc;
         if (own && !e.color && fight.melee) {
           hero.jar(e.last ? 0.45 : 0.2);
@@ -1304,6 +1341,10 @@ export class Brawl {
       }
       case 'windup': {
         const a = ring.view(e.by);
+        if (e.by.school && a) {
+          this.threat(e.by, a);
+          break;
+        }
         a?.wind(e.by.blow, e.by.t);
         this.hear('aviso', e.by, { k: e.by.foe.boss ? 1.2 : 0.8, rate: e.by.foe.boss ? 0.75 : 1 });
         if (e.by.blow !== 'zarpazo') this.hear('grunyido', e.by, { rate: 2 / (a?.tall ?? 2) });
@@ -1328,8 +1369,12 @@ export class Brawl {
       case 'strike': {
         const a = ring.view(e.by);
         if (!a) break;
-        a.strike(e.by.blow);
         const { blow } = e.by;
+        if (blow === 'artes') {
+          this.swish(e.by, a);
+          break;
+        }
+        if (!e.by.school) a.strike(blow);
         this.hear(
           blow === 'pisoton' || blow === 'onda' ? 'seismo' : aimed(blow) ? 'veneno' : 'zarpazo',
           e.by,
@@ -1360,6 +1405,34 @@ export class Brawl {
             Math.random() - 0.5,
           );
         else if (e.by.blow === 'zarpazo') claws(s, this.front(a, 1), '#ffb066', 1.1);
+        break;
+      }
+      case 'cover':
+        this.hear('bloqueo', e.by, { k: 0.35, rate: 1.4 });
+        if (!this.taught) ring.say('Se cubre', '#cfe4ff', 'Remata el combo para romper su guardia');
+        this.taught = true;
+        break;
+      case 'crack': {
+        const a = ring.view(e.by);
+        if (!a) break;
+        a.free();
+        a.play('knock');
+        a.jar(2.6, this.way(e.by));
+        this.hear('postura', e.by, { k: 0.8 });
+        s.loop(this.at(a, 0.7), s.camera.position, '#cfe4ff', 1.1, 0.3);
+        s.burst(this.front(a, 0.4), '#e8f2ff', 14, 1.2);
+        this.number(this.at(a, 1.05), 'Guardia rota', '#cfe4ff', false);
+        this.stop = Math.max(this.stop, 0.09);
+        ring.buzz(30);
+        break;
+      }
+      case 'evade': {
+        const a = ring.view(e.by);
+        if (!a) break;
+        a.free();
+        a.play(e.roll ? 'roll' : 'backstep');
+        s.dust(a.root.position.clone(), '#cbb796', 0.6, 5);
+        this.hear('rueda', e.by, { k: 0.7 });
         break;
       }
       case 'broken': {
@@ -1447,8 +1520,13 @@ export class Brawl {
         const a = Math.atan2(ring.body.at.x - e.by.x, ring.body.at.z - e.by.z);
         const v = e.absorbed || e.held ? 3 : e.firm ? 1.5 : e.heavy ? 11 : 5;
         ring.body.shove(Math.sin(a) * v, Math.cos(a) * v);
-        // What is stopped does not cut.
-        if (!e.held) s.slash(this.at(hero), e.absorbed ? '#7fd4ff' : '#ff4f6d', 0.8);
+        // What is stopped does not cut, and neither does a fist.
+        const fist = e.by.blow === 'artes';
+        if (fist && !e.held) {
+          this.hear(landing('punos', e.heavy, e.heavy), e.by, { k: 1 });
+          s.burst(this.at(hero, 0.7), '#fff1dc', e.heavy ? 12 : 6, e.heavy ? 1.3 : 0.8);
+        }
+        if (!e.held && !fist) s.slash(this.at(hero), e.absorbed ? '#7fd4ff' : '#ff4f6d', 0.8);
         this.number(
           this.at(hero, 1),
           e.absorbed ? 'Bloqueado' : `-${e.amount}`,
@@ -1646,10 +1724,12 @@ export class Brawl {
         break;
       case 'phase': {
         const a = ring.view(e.by);
-        a?.play('roar');
+        if (e.by.school) a?.play('nova');
+        else a?.play('roar');
         const angry = e.by.phase === 2;
-        this.hear('bramido', e.by, { rate: angry ? 0.9 : 1.05 });
-        const c = angry ? '#ff2f4f' : '#ffb02e';
+        if (!e.by.school) this.hear('bramido', e.by, { rate: angry ? 0.9 : 1.05 });
+        else this.hear('carga', e.by, { k: 1.2 });
+        const c = e.by.school?.color ?? (angry ? '#ff2f4f' : '#ffb02e');
         ring.say(
           angry ? 'Se enfurece' : 'Ahora va en serio',
           c,
@@ -1669,7 +1749,8 @@ export class Brawl {
         const a = ring.view(e.who);
         if (!a) break;
         a.die();
-        this.hear(e.who.foe.boss ? 'bramido' : 'muere', e.who, { rate: Math.min(1.3, 2 / a.tall) });
+        if (e.who.school) this.hear('caida', e.who);
+        else this.hear(e.who.foe.boss ? 'bramido' : 'muere', e.who, { rate: Math.min(1.3, 2 / a.tall) }); // prettier-ignore
         s.burst(this.at(a), '#ffe7a0', 34, 1.8);
         s.shockwave(a.root.position, '#ffd257', 1.4);
         this.stop = Math.max(this.stop, 0.08);
@@ -1774,6 +1855,39 @@ export class Brawl {
     });
   }
   private readonly army: { a: Actor; t: number }[] = [];
+  /** Whether it has been told what to do with somebody covered. */
+  private taught = false;
+  /** Somebody like the hunter begins a blow, or lets out what its school keeps for the end. */
+  private threat(r: Rival, a: Actor) {
+    const { ring } = this;
+    const s = ring.stage;
+    a.free();
+    if (r.blow !== 'artes') {
+      a.act(charged('punos'));
+      this.hear('aviso', r, { k: 1.2, rate: 0.75 });
+      if (r.blow === 'onda') ring.say('¡Salta!', '#ffd21f');
+      s.flash(this.at(a, 0.6), r.school!.color, 2.4);
+      return ring.later(Math.max(0, r.t - 0.22) * 1000, () => {
+        if (r.state === 'carga' && r.hp > 0 && r.stun <= 0)
+          a.deal(placeOf(LETS[r.blow] ?? 'meteoro'), 0.22);
+      });
+    }
+    a.deal(r.move, r.t);
+    const great = heavy(r);
+    if (great || r.t > 0.45) this.hear('aviso', r, { k: great ? 0.9 : 0.5, rate: great ? 0.9 : 1.25 }); // prettier-ignore
+    if (great) s.flash(this.at(a, 0.7), '#ff7a1f', 1.4);
+  }
+  /** Its fist or its leg goes through the air. */
+  private swish(r: Rival, a: Actor) {
+    const m = MOVES[r.move];
+    this.hear(SWING['punos'], r, { k: 0.9, rate: m.limb === 'k' ? 0.8 : 1.05 });
+    if (m.feat !== 'aplasta') return;
+    const s = this.ring.stage;
+    s.dust(a.root.position.clone(), '#cbb796', 1.2, 9);
+    s.shockwave(a.root.position, '#e6dcc4', 1);
+    s.shake = Math.max(s.shake, 0.45);
+    this.hear('caida', r);
+  }
   private march(dt: number) {
     for (let i = this.army.length - 1; i >= 0; i--) {
       const o = this.army[i];

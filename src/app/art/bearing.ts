@@ -295,6 +295,16 @@ export function side(from: number): number {
 }
 
 /* ---------- covering oneself ---------- */
+/** With nothing in the hands: the elbows together and the fists before the face. */
+export const SHUT: Pose = pose({
+  t: [0.24, -0.22],
+  h: [0.16, 0.18],
+  ar: [-1.25, 0.1, 0.12],
+  fr: [-2.05, 0.35, 0],
+  al: [-1.25, -0.1, -0.12],
+  fl: [-2.05, -0.35, 0],
+  at: [0, -0.07, -0.02],
+});
 /** While the button is held; it goes over whatever the legs are doing. */
 export const COVERS: Partial<Record<Hold, Pose>> = {
   tanque: pose({

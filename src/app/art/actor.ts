@@ -276,6 +276,29 @@ export class Actor {
     this.begin(this.moves.wind(blow, secs));
     this.swinging = false;
   }
+  /** One of its blows, so slow at first that it lands in those seconds: whoever it is for can see it
+   * come. What comes after goes at its own pace. */
+  deal(step: number, secs: number) {
+    const c = this.clips.attack;
+    if (this.dead || !Array.isArray(c)) return;
+    this.combo = step % c.length;
+    this.since = 0;
+    const own = c[this.combo];
+    const k = secs / impactOf(own);
+    let on = false;
+    this.begin({
+      ...own,
+      keys: own.keys.map(([d, p, n = 0]) => {
+        const late = on;
+        on ||= Math.abs(n) >= 34;
+        return [late ? d : d * k, p, n] as Clip['keys'][number];
+      }),
+    });
+    const takes = this.takes.attack;
+    const take = Array.isArray(takes) ? takes[this.combo % takes.length] : takes;
+    this.mover?.begin(take ? { ...take, at: secs } : null);
+    this.swinging = true;
+  }
   /** Gives the blow it was getting ready for. */
   strike(blow: Blow) {
     if (this.dead) return;

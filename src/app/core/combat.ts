@@ -127,7 +127,11 @@ export class Combat {
     from: Source;
     element?: boolean;
     stun?: number;
+    /** One of the fists or the legs, which the other limb can cut short. */
+    hand?: boolean;
   }[] = [];
+  /** Which limb is giving a blow, and the seconds that it takes in all. */
+  private giving: { limb: Limb; time: number } | null = null;
   private dot = 0;
   private revived = false;
   /** The way out of a blow, and the string that is being given, press by press. */
@@ -184,7 +188,14 @@ export class Combat {
   }
 
   attack(limb: Limb = 'p'): boolean {
-    if (this.busy || this.attackCd > 0 || this.dodging > 0) return false;
+    if (this.busy || this.dodging > 0) return false;
+    let force = 1;
+    if (this.attackCd > 0) {
+      // A leg does not wait for a fist, nor a fist for a leg.
+      if (!this.giving || this.giving.limb === limb) return false;
+      force = 1 - 0.5 * Math.min(1, this.attackCd / this.giving.time);
+      this.queue = this.queue.filter((q) => !q.hand || q.at < this.time + 0.06);
+    }
     const chain = STYLES[this.hold].steps;
     const on = this.time - this.last < 1.15;
     if (this.hold === 'punos') {
@@ -194,14 +205,16 @@ export class Combat {
     this.last = this.time;
     const s = chain[this.link];
     this.attackCd = s.cd / this.me.haste;
+    this.giving = this.hold === 'punos' ? { limb, time: this.attackCd } : null;
     this.events.push({ t: 'attack', who: 0, step: this.link });
     for (let i = 0; i < (s.hits ?? 1); i++)
       this.queue.push({
         at: this.time + (s.at ?? 0.12) + i * (s.gap ?? 0.09),
         // Standing still, some of the time goes in nothing: here all blows land.
-        amount: s.mult * 0.94,
+        amount: s.mult * 0.94 * force,
         color: '',
         from: 'basic',
+        hand: true,
         stun: s.stun,
       });
     this.mana = Math.min(100, this.mana + 7 * s.cd);
@@ -244,6 +257,7 @@ export class Combat {
       this.mana -= s.mana;
     }
     this.attackCd = 0.45;
+    this.giving = null;
     this.events.push({ t: 'skill', skill: s, ultimate: slot === 'ult' });
     const from = slot === 'ult' ? 'ult' : 'skill';
     const echo = slot !== 'ult' && s.hits > 0 && this.rng.next() < bonus.echo;

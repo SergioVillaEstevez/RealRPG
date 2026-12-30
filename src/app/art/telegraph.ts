@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, ShaderMaterial } from 'three';
-import { aimed, BLOWS, Rival } from '../core/skirmish';
+import { aimed, blowOf, Rival } from '../core/skirmish';
 import { Stage } from './stage';
 
 const [U, V] = [28, 7];
@@ -51,7 +51,7 @@ void main(){ float side=round>.5?0.:smoothstep(.93,.97,abs(p.x)); float rim=max(
     u['o'].value += ((on ? 1 : 0) - u['o'].value) * Math.min(1, dt * (on ? 14 : 9));
     this.mesh.visible = u['o'].value > 0.03;
     if (!on) return this.mesh.visible;
-    const b = BLOWS[r.blow];
+    const b = blowOf(r);
     u['k'].value = 1 - Math.max(0, r.t) / r.total;
     u['round'].value = b.half > 3 ? 1 : 0;
     u['c'].value.set(r.blow === 'onda' ? '#ffd21f' : b.power > 1.5 ? '#ff2745' : '#ff7a1f');

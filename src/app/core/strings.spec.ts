@@ -49,6 +49,36 @@ describe('strings of the fists and the legs', () => {
     walk('');
   });
 
+  it('does not make a leg wait for a fist, nor the other way round', () => {
+    const { f, all } = give('');
+    const run = (time: number) => {
+      // Always in front of it, wherever it goes.
+      const near = () => ({ x: all[0].x, z: all[0].z - 1.6, face: 0, high: 0, rolled: 9 });
+      for (let t = 0; t < time; t += 0.01) f.tick(0.01, near());
+    };
+    f.attack({ limb: 'p' });
+    run(0.02);
+    // The same one waits for its turn.
+    expect(f.cede('p')).toBeNull();
+    const force = f.cede('k')!;
+    expect(force).toBeGreaterThan(0.45);
+    expect(force).toBeLessThan(0.6);
+    expect(MOVES[f.attack({ limb: 'k', force })!.step].id).toBe('circular');
+    run(0.5);
+    // Only the kick has landed.
+    expect(all[0].hp).toBeLessThan(1e6);
+    expect(f.combo).toBe(1);
+    run(1.5);
+    // Those that nobody saw count too: fist, fist, fist and leg is still the axe.
+    f.attack({ limb: 'p' });
+    run(0.05);
+    expect(f.cede('k', ['p', 'p'])).toBeLessThan(0.6);
+    expect(MOVES[f.attack({ limb: 'k' })!.step].id).toBe('hacha');
+    // And with nothing under way there is nothing to leave.
+    run(2);
+    expect(f.cede('p')).toBeNull();
+  });
+
   it('ends each one in a blow of its own that does something', () => {
     const ends = COMBOS.map((c) => {
       expect(closes(c.path)).toBe(true);

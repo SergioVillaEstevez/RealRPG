@@ -416,9 +416,11 @@ export function rewards(
     );
     loot.gold *= 6;
     loot.essence += 120;
-  } else if (enc.unique !== undefined) {
+  } else if (enc.unique !== undefined || enc.master !== undefined) {
     loot.items.push(rollLoot(rng, top, cls, Math.min(5, enc.rank + 1)));
-  } else if (rng.next() < (enc.kind === 'rival' ? 0.8 : enc.night ? 0.5 : 0.32)) {
+  } else if (
+    rng.next() < (enc.kind === 'rival' ? (enc.world ? 0.5 : 0.8) : enc.night ? 0.5 : 0.32)
+  ) {
     loot.items.push(
       rollLoot(rng, top, cls, enc.night ? 1 : 0, zone === 'armas' ? 'arma' : undefined),
     );

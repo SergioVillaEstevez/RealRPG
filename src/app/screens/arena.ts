@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { Color, IcosahedronGeometry, Mesh, MeshBasicMaterial, Sprite, Vector3 } from 'three';
 import { Actor, strideOf, turn } from '../art/actor';
 import { Controls, Cue, CUES, PadState, Playable } from '../ui/controls';
+import { SHUT } from '../art/bearing';
 import { bound } from '../art/bound';
 import type { Fx } from '../audio/effects';
 import { battle, heatOf } from '../audio/match';
@@ -922,6 +923,7 @@ export abstract class Arena implements Playable {
         r.face = b.face;
       }
       const { x, z } = r ?? this.beside(b, k);
+      if (b.enc.foes[k].school) return this.fighter(a, b, r, { x, z }, dt);
       const old = a.root.position;
       const went3 = Math.hypot(x - old.x, z - old.z);
       a.toss(r && r.hp > 0 ? r : null, dt);
@@ -944,6 +946,45 @@ export abstract class Arena implements Playable {
       a.update(dt);
     });
   }
+  private readonly paces = new WeakMap<Actor, { x: number; z: number; vx: number; vz: number; back: boolean }>(); // prettier-ignore
+  /** Those who fight like the hunter move like the hunter too. */
+  private fighter(a: Actor, b: Band, r: Rival | undefined, at: At, dt: number) {
+    const hunting = b.state === 'caza' && !!r;
+    const old = this.paces.get(a) ?? { ...at, vx: 0, vz: 0, back: false };
+    const free = !r || (r.state === 'acecha' && r.slip <= 0 && r.flinch <= 0 && r.stun <= 0);
+    const step = Math.hypot(at.x - old.x, at.z - old.z);
+    const ease = 1 - Math.exp(-dt * 14);
+    // Just built or brought from afar, it has not walked all that way.
+    const real = step < 1.2 ? 1 / Math.max(dt, 1e-3) : 0;
+    old.vx += ((at.x - old.x) * real - old.vx) * ease;
+    old.vz += ((at.z - old.z) * real - old.vz) * ease;
+    [old.x, old.z] = [at.x, at.z];
+    this.paces.set(a, old);
+    a.toss(r && r.hp > 0 ? r : null, dt);
+    a.root.position.set(at.x, this.ground.height(at.x, at.z) + a.lift, at.z);
+    const face = r?.face ?? b.face;
+    a.root.rotation.y = turn(a.root.rotation.y, face, dt * (r && r.slip > 0 ? 40 : 18));
+    poise(a, 'punos', hunting ? 'guardia' : 'calma');
+    a.brace = r && r.cover > 0 ? SHUT : null;
+    const v = free ? Math.hypot(old.vx, old.vz) : 0;
+    const k = Math.min(1, dt * 10);
+    a.walking += (Math.min(1, v / 1.4) - a.walking) * k;
+    if (v < 0.25) a.walking *= 1 - k;
+    const g = (a.gait ??= { phase: 0, run: 0 });
+    const lim = (n: number) => Math.max(0, Math.min(1, n));
+    g.run += (lim((v - WALK) / (RUN - WALK)) + lim((v - RUN) / (SPRINT - RUN)) - g.run) * k;
+    const off = v > 0.3 ? Math.atan2(Math.sin(Math.atan2(old.vx, old.vz) - face), Math.cos(Math.atan2(old.vx, old.vz) - face)) : 0; // prettier-ignore
+    old.back = Math.abs(off) > (old.back ? 1.6 : 1.95);
+    const drift = old.back ? off - Math.sign(off) * Math.PI : off;
+    g.drift = (g.drift ?? 0) + (drift - (g.drift ?? 0)) * Math.min(1, dt * 11);
+    g.phase += ((old.back ? -1 : 1) * v * dt * Math.PI * 2) / a.strideOf(g.run);
+    if (r?.foe.boss) {
+      const u = a.rig.skin.u;
+      u.uHue.value.set(r.school!.color);
+      u.uTinge.value += (r.phase * 0.09 - u.uTinge.value) * Math.min(1, dt * 3);
+    }
+    a.update(dt);
+  }
   /** They have seen us. */
   protected rouse(key: string, b: Band) {
     b.state = 'caza';
@@ -952,12 +993,14 @@ export abstract class Arena implements Playable {
   }
   protected shout(b: Band) {
     const a = b.actors[0];
-    a.play('roar');
+    const people = !!b.enc.foes[0].school;
+    if (!people) a.play('roar');
     const s = alarm(this.spot3(b, a.tall + 0.5));
     this.stage.scene.add(s);
     this.marks.push({ s, t: 0 });
     this.controls.buzz(30);
     const boss = b.enc.foes.some((f) => f.boss);
+    if (people) return sound.fx('aviso', { far: this.gap(b), rate: 0.8 });
     sound.fx(boss ? 'bramido' : 'rugido', { far: this.gap(b), rate: Math.min(1.3, 2 / a.tall) });
   }
   /** They lose interest and go back. */

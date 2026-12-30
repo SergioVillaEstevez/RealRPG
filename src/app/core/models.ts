@@ -1,6 +1,7 @@
 import type { Arts } from './arts';
 import type { Piece } from './build';
 import type { ElementId } from './elements';
+import type { SchoolId } from './fighters';
 import type { Life } from './life';
 import type { QuirkId } from './quirks';
 
@@ -278,6 +279,8 @@ export interface Foe {
   boss: boolean;
   monster?: MonsterId;
   hunter?: { hero: Hero; equip: Partial<Record<Slot, Item>> };
+  /** Fights with fists and legs, as the hunter does: where it learnt. */
+  school?: SchoolId;
 }
 
 export interface Encounter {
@@ -295,6 +298,8 @@ export interface Encounter {
   world?: boolean;
   /** One of the unique monsters of that world. */
   unique?: number;
+  /** One of the best with fists and legs: its place in MASTERS. */
+  master?: number;
   /** After dark there is more to win. */
   night?: boolean;
   /** One of the Seven. */

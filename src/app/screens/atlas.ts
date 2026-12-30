@@ -34,6 +34,7 @@ import {
 } from '../core/realm';
 import { GameService } from '../core/game.service';
 import { Rank } from '../core/models';
+import { MASTERS, SCHOOLS } from '../core/fighters';
 import { Controls } from '../ui/controls';
 import { Icon } from '../ui/icon';
 
@@ -233,6 +234,7 @@ export class Atlas implements AfterViewInit, OnDestroy {
   readonly rifts = input.required<Rift[]>();
   readonly camps = input.required<(Camp & { done: boolean })[]>();
   readonly uniques = input.required<typeof UNIQUES>();
+  readonly masters = input<{ x: number; z: number; i: number }[]>([]);
   readonly goal = input<At>();
   readonly flag = input<Flag | null>(null);
   readonly travel = output<number>();
@@ -285,6 +287,15 @@ export class Atlas implements AfterViewInit, OnDestroy {
       sub: `Monstruo único, nivel ${RAID_LEVEL[u.as ?? u.rank]}`,
       text: `${MONSTERS[u.monster].name} con nombre propio. Pega fuerte y guarda buen botín.`,
     })),
+    ...this.masters().map(({ x, z, i }) => {
+      const { name, school } = MASTERS[i];
+      const s = SCHOOLS[school];
+      return {
+        ...{ x, z, rank: i as Rank, key: 'x' + i, kind: 'unico' as const, icon: 'kick', name },
+        ...{ color: s.color, sub: `${s.name}, nivel ${RAID_LEVEL[i as Rank]}` },
+        text: 'Pelea como tú, con puños y patadas, y no perdona un golpe repetido. Un combate al día.',
+      };
+    }),
     ...TOWNS.map((t, i) => this.city(t, i)),
   ]);
   protected readonly shown = computed(() => this.all().filter((p) => !this.off().has(p.kind)));
