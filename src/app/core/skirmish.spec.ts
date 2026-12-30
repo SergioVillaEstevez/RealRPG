@@ -296,7 +296,7 @@ describe('Combate en el mundo', () => {
     expect(foe.awake).toBe(false);
     expect(bossPack(map)).toBe(4);
   });
-  it('indoors there is no sky to open the wings in', () => {
+  it('indoors there is no sky to fly in', () => {
     const { body } = enter('mago', 5, 0, 1, 3);
     body.jump();
     let top = 0;
@@ -305,7 +305,7 @@ describe('Combate en el mundo', () => {
       if (body.high > 1) body.jump();
       top = Math.max(top, body.high);
     }
-    expect(body.gliding).toBe(false);
+    expect(body.flying).toBe(false);
     expect(top).toBeLessThan(1.6);
     expect(body.aloft).toBe(false);
   });

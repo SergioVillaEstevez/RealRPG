@@ -496,11 +496,12 @@ export class Brawl {
   private blow(how: Swing = {}): boolean {
     const { ring, fight } = this;
     const { body } = ring;
-    if (body.gliding || body.spent || this.daze > 0 || this.sip > 0) return false;
+    if (body.spent || this.daze > 0 || this.sip > 0) return false;
     // There is always breath left to get out of the way.
     if (fight.attackCd > 0 || body.stamina < 8) return false;
     const falls = body.aloft && body.high > 0.45;
-    if (falls && (body.high > 7 || !fight.melee)) return false;
+    // Who flies may fall on them from anywhere.
+    if (falls && (!fight.melee || (body.high > 7 && !body.flying))) return false;
     if (falls) how = { plunge: body.plunge() };
     else if (body.sprinting && how.charge === undefined) how = { rush: true };
     const hit = fight.attack(how);
@@ -721,7 +722,7 @@ export class Brawl {
   cast(slot: 0 | 1 | 'ult') {
     const { ring, fight } = this;
     const { stage: s, body } = ring;
-    if (body.gliding || this.daze > 0) return;
+    if (body.flying || this.daze > 0) return;
     const got = fight.cast(slot);
     if (got === 'lejos') return ring.say('No hay nadie a tu alcance', '#8fc9ff');
     if (!got) return;

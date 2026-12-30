@@ -16,6 +16,7 @@ import { drawn } from '../art/sculpt';
 import { Rig, TONE } from '../art/kit';
 import { Stage } from '../art/stage';
 import { aura } from '../art/aura';
+import { ALIGHT, barrel, Ki, METEOR, TAKEOFF } from '../art/soar';
 import { patiently } from '../art/toil';
 import { buildTool, edgeTrail, Tool } from '../art/tools';
 import { CLASSES, RANK_COLORS } from '../core/data';
@@ -33,7 +34,7 @@ import {
 } from '../core/forms';
 import { GameService } from '../core/game.service';
 import { ClassId, Encounter, Loot, Shadow, Spirit } from '../core/models';
-import { Body, JUMP, RUN, SPRINT, WALK } from '../core/motion';
+import { Body, BOOST, FLY, JUMP, RUN, SPRINT, WALK } from '../core/motion';
 import { CROWN, Monarch, REIGN_POWER, REIGN_REST, reignKit, reignTime } from '../core/monarch';
 import { At, Ground } from '../core/realm';
 import { randomSeed } from '../core/rng';
@@ -143,6 +144,7 @@ export abstract class Arena implements Playable {
   readonly breath = signal(1);
   readonly winded = signal(false);
   readonly aloft = signal(false);
+  readonly flying = signal(false);
   readonly running = signal(false);
   readonly veil = signal(true);
   /** The bag is open: the fight waits. */
@@ -179,6 +181,10 @@ export abstract class Arena implements Playable {
   protected stick: { x: number; y: number } | null = null;
   protected readonly keys = new Set<string>();
   protected dash = false;
+  /** The buttons that take one up and down in the air. */
+  private raising = false;
+  private falling = false;
+  private ki?: Ki;
   protected dt = 0.016;
   private readonly blobs = new WeakMap<Actor, Mesh>();
   private marks: { s: Sprite; t: number }[] = [];
@@ -333,6 +339,7 @@ export abstract class Arena implements Playable {
     if (this.fight) this.vitals();
     this.unforge();
     this.robe?.dispose();
+    this.ki?.dispose();
     this.brawl()?.dispose();
     this.timers.forEach(clearTimeout);
     removeEventListener('keydown', this.key);
@@ -407,7 +414,9 @@ export abstract class Arena implements Playable {
     this.peace = up.length ? 0 : this.peace + this.ear;
     this.ear = 0;
     const { piece, air } = this.mood();
-    sound.air(air);
+    // At that speed only the wind is heard.
+    const wind = this.body.flying ? 0.25 + this.body.speed / 28 : 0;
+    sound.air(wind ? { ...air, viento: Math.max(air.viento ?? 0, wind) } : air);
     if (this.fallen()) sound.score('historia');
     else if (up.length) sound.score(battle(up), heatOf(up.length, this.hp()));
     else if (this.peace > 3.2) sound.score(piece);
@@ -489,6 +498,7 @@ export abstract class Arena implements Playable {
       mount,
       pace: this.shape() ? FORMS[this.shape()!.monster].pace : b.sprinting ? 1 : brawl.pace,
       calm: !this.fight.active,
+      rise: busy ? 0 : this.upward(),
     });
     const before = this.face;
     // The eyes stay on the one fixed, whichever way the feet go, unless one runs or rolls.
@@ -498,14 +508,24 @@ export abstract class Arena implements Playable {
     const eye = this.caught ? null : hop && !brawl.watching ? this.face : brawl.gaze(watch);
     this.circling = circling && eye !== null && b.roll <= 0;
     if (eye !== null) this.face = this.veerTo(eye, dt, 24, 20);
-    else if (b.gliding || b.aloft || b.roll > 0 || mount) {
+    else if (b.flying || b.aloft || b.roll > 0 || mount) {
       if (b.speed > 0.4 && l > 0.05 && !this.caught)
-        this.face = turn(this.face, Math.atan2(b.vx, b.vz), dt * (b.gliding ? 3 : mount ? 11 : 16));
+        this.face = turn(
+          this.face,
+          Math.atan2(b.vx, b.vz),
+          dt * (b.flying ? 4.5 : mount ? 11 : 16),
+        );
     } else if (l > 0.15 && !this.caught) this.face = this.veerTo(way, dt, 17, 15);
     else this.veer = 0;
     this.stride(dt, before);
     if (!this.caught) this.bear(dt, l);
     return { x: x / n, l };
+  }
+  /** Up (1) or down (-1), as the hand asks. */
+  private upward(): number {
+    // Beasts jump, but they do not know how to fly.
+    const up = this.raising && (!this.shape() || this.body.flying);
+    return +up - +(this.falling || this.keys.has('x'));
   }
   /** Walking around a foe, and whether that is backwards. */
   private circling = false;
@@ -530,15 +550,16 @@ export abstract class Arena implements Playable {
     const cls = this.grip();
     // On the move the weapon goes low; the guard is for standing in front of someone.
     const still = l < 0.15 || brawl.swing > 0 || this.circling;
-    const calm = !brawl.on && this.packs && brawl.rested > 5.5;
-    const how: Poise = brawl.on && still ? 'guardia' : calm ? 'libre' : 'calma';
+    const soars = this.body.flying;
+    const calm = soars || (!brawl.on && this.packs && brawl.rested > 5.5);
+    const how: Poise = !soars && brawl.on && still ? 'guardia' : calm ? 'libre' : 'calma';
     if (how !== 'libre') {
       this.stowing = 0;
       return poise(h, cls, how);
     }
     if (h.away || !this.game.save()!.equip.arma) return poise(h, cls, 'libre');
     // Standing, the hand takes it there; at a run it is only a glint.
-    if (!this.stowing) {
+    if (!this.stowing && !soars) {
       if (h.acting !== null) return;
       if (l < 0.15 && !this.mounted() && this.lived > 2) h.play('sheathe');
       this.stowing = h.acting === null ? 0.01 : 0.19;
@@ -611,8 +632,9 @@ export abstract class Arena implements Playable {
     h.gait.phase += ((this.back ? -1 : 1) * (v * dt * Math.PI * 2)) / h.strideOf(h.gait.run);
     const spin = Math.atan2(Math.sin(this.face - before), Math.cos(this.face - before)) / dt;
     const lean = Math.max(-0.3, Math.min(0.3, -spin * v * 0.014));
+    this.hover(dt);
     h.lean += (lean - h.lean) * Math.min(1, dt * 7);
-    h.air = !b.aloft ? null : b.gliding ? 'planea' : b.vy > 0 ? 'sube' : 'baja';
+    h.air = !b.aloft ? null : b.flying ? 'vuela' : b.vy > 0 ? 'sube' : 'baja';
     this.trace(Math.floor(old / Math.PI) !== Math.floor(h.gait.phase / Math.PI));
   }
   private trace(step: boolean) {
@@ -664,10 +686,24 @@ export abstract class Arena implements Playable {
         ring(2, 0.3);
       } else if (f === 'gira') {
         ring(3, 0.4);
-      } else if (f === 'planea') {
-        sound.fx('planea');
-        this.hero.free();
-        this.stage.burst(at, this.game.save()!.hero.look.aura, 18, 0.9);
+      } else if (f === 'vuela') {
+        sound.fx('vuela');
+        this.hero.act(TAKEOFF);
+        this.launch(at, dust);
+      } else if (f === 'estalla') {
+        sound.fx('estalla');
+        this.breakaway();
+      } else if (f === 'posa') {
+        sound.fx('aterriza');
+        this.hero.act(ALIGHT);
+        ring(5, 0.4);
+      } else if (f === 'cae') {
+        sound.fx('caida');
+        this.hero.act(METEOR);
+        ring(12, 0.95);
+        this.stage.shockwave(at, this.hue, 1.5);
+        this.stage.shake = Math.max(this.stage.shake, 0.7);
+        this.controls.buzz([40, 30, 25]);
       } else {
         const hard = f === 'golpe';
         sound.fx(hard ? 'caida' : 'aterriza');
@@ -680,6 +716,72 @@ export abstract class Arena implements Playable {
       }
     }
     b.feats.length = 0;
+  }
+  /** The colour of one's own strength. */
+  private get hue() {
+    return this.game.save()!.hero.look.aura;
+  }
+  /** How the body feels the air, and the light that it gives. */
+  private hover(dt: number) {
+    const { body: b, hero: h } = this;
+    const { sky } = h;
+    const k = 1 - Math.exp(-dt * 6);
+    const go = b.flying ? Math.min(1, b.speed / FLY) : 0;
+    const fast = b.flying
+      ? Math.max(0, Math.min(1, (b.speed - FLY * 1.05) / (BOOST - FLY) / 0.8))
+      : 0;
+    // It holds back when the hand lets go of all that speed.
+    const slows = b.flying && !this.brawl()!.wish.l ? Math.max(0, b.speed - 3) / 9 : 0;
+    sky.brake += (Math.min(1, slows) - sky.brake) * (1 - Math.exp(-dt * (slows ? 9 : 5)));
+    sky.go += (go - sky.go) * k;
+    sky.fast += (fast - sky.fast) * k;
+    sky.rise += (Math.max(-1, Math.min(1, b.vy / 9)) - sky.rise) * k;
+    if (!b.flying && !this.ki) return;
+    this.ki ??= new Ki(this.stage, this.hue);
+    const { x, z } = b.at;
+    this.ki.update(
+      dt,
+      b.flying,
+      new Vector3(x, b.y + 1.02 * h.root.scale.y, z),
+      new Vector3(b.vx, b.vy, b.vz),
+      sky,
+    );
+  }
+  /** Leaves the ground: the air opens under the feet, and what is on the floor goes with it. */
+  private launch(at: Vector3, dust: string) {
+    const { stage } = this;
+    this.ki ??= new Ki(stage, this.hue);
+    this.ki.burst(1);
+    const low = this.ground.height(this.at.x, this.at.z);
+    if (at.y - low < 4) {
+      const floor = new Vector3(at.x, low + 0.12, at.z);
+      stage.shockwave(floor, '#ffffff', 1.5);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * 6.28;
+        this.puff(floor.clone().add(new Vector3(Math.sin(a), 0, Math.cos(a))), dust, 0.95, a);
+      }
+    }
+    stage.shake = Math.max(stage.shake, 0.35);
+    this.controls.buzz([20, 20, 35]);
+  }
+  /** With everything it has: the air rings, and stays behind. */
+  private breakaway() {
+    const { stage, body: b, hero } = this;
+    this.ki?.burst(0.8);
+    const way = new Vector3(b.vx, b.vy, b.vz);
+    if (way.length() < 1) way.set(Math.sin(this.face), 0, Math.cos(this.face));
+    way.normalize();
+    [0, 130].forEach((ms, i) =>
+      this.later(ms, () => {
+        if (!b.flying) return;
+        const at = new Vector3(b.at.x, b.y + 1.05, b.at.z);
+        stage.loop(at, at.clone().add(way), '#ffffff', 1.5 - i * 0.45, 0.42);
+      }),
+    );
+    stage.shake = Math.max(stage.shake, 0.3);
+    this.controls.buzz(30);
+    // Into a turn, it goes once around itself.
+    if (hero.sky.go > 0.6 && Math.abs(hero.lean) > 0.1) hero.act(barrel(Math.sign(hero.lean)));
   }
   protected puff(at: Vector3, color: string, size: number, way?: number) {
     const m = new Mesh(
@@ -853,6 +955,7 @@ export abstract class Arena implements Playable {
     this.breath.set(this.body.stamina / 100);
     this.winded.set(this.body.spent);
     this.aloft.set(this.body.aloft && !this.mounted());
+    this.flying.set(this.body.flying);
     this.running.set(this.body.sprinting);
     this.prey.set(
       this.fight.rivals.some(
@@ -955,13 +1058,18 @@ export abstract class Arena implements Playable {
     this.fight.potionCd = this.fight.active ? 2.5 : 0;
     this.stage.burst(this.spot3(this.at, 1), '#4fe08f', 22, 1);
   }
-  jump() {
-    if (this.busy()) return;
-    this.body.jump();
+  /** Pressed, it jumps, or takes off from the air; held, it goes up. */
+  jump(down = true) {
+    this.raising = down && !this.busy();
+    if (this.raising && !(this.shape() && this.body.aloft)) this.body.jump();
+  }
+  /** Held, it comes down from the sky. */
+  sink(down: boolean) {
+    this.falling = down && !this.busy();
   }
   dodge(down: boolean) {
     this.dash = down && !this.busy();
-    if (!this.dash || this.mounted()) return;
+    if (!this.dash || this.mounted() || this.body.flying) return;
     this.heed();
     this.brawl()!.evade(this.face);
   }
@@ -1077,6 +1185,7 @@ export abstract class Arena implements Playable {
     return !this.busy();
   }
   loose() {
+    this.raising = this.falling = false;
     this.lean = { x: 0, y: 0 };
     this.dash = false;
     this.unhold();
@@ -1101,8 +1210,16 @@ export abstract class Arena implements Playable {
     else if (p.freed(CUES.hit.pad) || p.freed(CUES.heavy.pad)) this.unhold();
     if (p.did('dodge')) this.dodge(true);
     else if (p.freed('b')) this.dodge(false);
+    if (p.freed(CUES.jump.pad)) this.jump(false);
+    // In the air there are no powers to call: the same button takes one down.
+    const wing = this.body.flying;
+    this.sink(wing && p.held(CUES.sink.pad));
     for (const c of Object.keys(CUES) as Cue[])
-      if (!['hit', 'heavy', 'dodge', 'lock', 'camera'].includes(c) && p.did(c)) this.perform(c);
+      if (
+        !['hit', 'heavy', 'dodge', 'lock', 'camera', wing ? 'boon' : 'sink'].includes(c) &&
+        p.did(c)
+      )
+        this.perform(c);
     // With nobody to fix, the same button turns the view to one's own.
     if (p.hit(CUES.lock.pad))
       this.perform(this.fight.lock || this.brawl()!.close().length ? 'lock' : 'camera');
@@ -1170,6 +1287,7 @@ export abstract class Arena implements Playable {
     if (e.type === 'keyup') {
       this.keys.delete(k);
       if (k === 'shift') this.dodge(false);
+      if (k === ' ') this.jump(false);
       return;
     }
     if (this.busy()) {
@@ -1302,7 +1420,7 @@ export abstract class Arena implements Playable {
     const s = this.spirit();
     const m = this.gift()?.icon === 'crown' ? this.game.monarch() : undefined;
     if (m) return this.enthrone(m);
-    if (!s || this.busy() || this.span().rest > 0 || this.body.gliding) return;
+    if (!s || this.busy() || this.span().rest > 0 || this.body.flying) return;
     const { monster } = s;
     const boss = s.boss || s.key[0] === 'u';
     if (!drawn(monster, boss)) return void this.later(80, () => this.shift());
@@ -1355,7 +1473,7 @@ export abstract class Arena implements Playable {
   }
   /** One keeps the body and the weapon, and everything else changes. */
   private enthrone(m: Monarch) {
-    if (this.busy() || this.span().rest > 0 || this.body.gliding) return;
+    if (this.busy() || this.span().rest > 0 || this.body.flying) return;
     this.dismount();
     this.vitals();
     this.robe = buildRegalia(m.id);

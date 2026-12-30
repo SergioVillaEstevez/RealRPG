@@ -38,6 +38,13 @@
   right: 134px;
   bottom: calc(118px + env(safe-area-inset-bottom));
 }
+.move.sink {
+  right: 142px;
+  bottom: calc(42px + env(safe-area-inset-bottom));
+}
+.move.sink app-icon {
+  rotate: 180deg;
+}
 .orb {
   position: absolute;
 }
@@ -172,6 +179,10 @@
   .move.jump {
     right: calc(110px + env(safe-area-inset-right));
     bottom: calc(114px + env(safe-area-inset-bottom));
+  }
+  .move.sink {
+    right: calc(130px + env(safe-area-inset-right));
+    bottom: calc(34px + env(safe-area-inset-bottom));
   }
   .orb.one {
     right: calc(138px + env(safe-area-inset-right));

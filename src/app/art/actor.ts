@@ -7,6 +7,7 @@ import { Arms } from './limbs';
 import { Flow } from './flow';
 import { Rig, V3 } from './kit';
 import { Mover } from './mover';
+import { calmSky } from './soar';
 import { Takes, impactOf } from './takes';
 import type { Puppet } from './vroid';
 
@@ -105,8 +106,10 @@ export class Actor {
   carry: { R?: number; L?: number } | null = null;
   /** Times that its own blows last. */
   tempo = 1;
-  /** Off the ground: going up, coming down or on its wings. */
-  air: 'sube' | 'baja' | 'planea' | null = null;
+  /** Off the ground: going up, coming down or flying. */
+  air: 'sube' | 'baja' | 'vuela' | null = null;
+  /** How it flies, while it does. */
+  readonly sky = calmSky();
   /** Leans into a turn. */
   lean = 0;
   /** Carries something in the left hand too. */
@@ -336,10 +339,13 @@ export class Actor {
     this.live(dt);
     if (!this.dead)
       this.arms.shape(dt, {
-        rest: !!this.horse || !!this.clip?.tumble || !!this.brace || this.air === 'planea',
+        rest: !!this.horse || !!this.clip?.tumble || !!this.brace || this.air === 'vuela',
         both: !!this.puppet?.both && !this.away,
       });
-    this.puppet?.spar(this.alert || this.swinging);
+    this.puppet?.spar(
+      this.alert || this.swinging,
+      this.air === 'vuela' && this.sky.go + this.sky.rise > 0.4,
+    );
     const m = this.dead ? null : this.mover;
     if (m) this.embody(m, dt);
     const { wrist } = m?.wear ?? this.arms;
@@ -359,7 +365,7 @@ export class Actor {
       surge: this.surge,
       ready: this.alert || !!this.brace,
       busy: !!this.clip,
-      own: !!this.horse || this.air === 'planea',
+      own: !!this.horse || this.air === 'vuela',
       alert: this.alert || !this.away,
       bare: this.bare && !this.brace,
       armed: {
@@ -367,7 +373,7 @@ export class Actor {
         R: !this.away && this.carry?.R !== undefined,
       },
       both: !!this.puppet?.both && !this.away,
-      air: this.air === 'planea' ? null : this.air,
+      air: this.air === 'vuela' ? null : this.air,
       loft: this.loft,
       gaze: this.eyes,
       wrist: this.arms.wrist,
@@ -488,7 +494,7 @@ export class Actor {
       (this.gait || human) && this.walking > 0.05 && !this.clip && !this.dead && !this.air;
     this.crisp = steps && !this.horse ? Math.min(70, this.crisp + dt * 260) : 7;
     if (steps && human) speed = 22;
-    else if (this.air && !this.clip) speed = 9;
+    else if (this.air && !this.clip) speed = this.air === 'vuela' ? 11 : 9;
     if (this.clip || !pose['footL']) this.flow.level(pose, !!this.air || !!this.horse?.air);
     if (this.horse && !this.clip) speed = 20;
     if (this.dead) {

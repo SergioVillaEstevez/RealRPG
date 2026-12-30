@@ -11,6 +11,7 @@ import { mix } from './ink';
 import { buildHead } from './head';
 import { tuck } from './helm';
 import { facet, loft, lock, Paint, Rig, Skin, sculpt, V3 } from './kit';
+import { soar } from './soar';
 import { addArmor, ANKLE, hunterBody, outfit } from './tailor';
 
 /** Human skeleton shared by hunters and humanoid monsters. +X is the character's left. */
@@ -1817,21 +1818,8 @@ export function humanMotion(a: Actor, t: number, pose: Pose) {
     pose['at'] = [0, w * 0.02 + fast * 0.07 + b * 0.028, fast * 0.03];
     if (w < 0.1) pose['head'] = [-0.05, Math.sin(t * 0.5) * 0.3, 0];
   } else if (a.air) {
-    const f = Math.sin(t * 5) * 0.05;
-    if (a.air === 'planea') {
-      // Hanging from the wings, legs trailing behind.
-      pose['body'] = [0.62, 0, a.lean * 1.5];
-      pose['torso'] = [0.12, 0, 0];
-      pose['head'] = [-0.55, a.lean * 0.4, 0];
-      pose['armR'] = [-0.35, 0, -1.55 + f];
-      pose['armL'] = [-0.35, 0, 1.55 - f];
-      pose['foreR'] = [-0.35, 0, 0];
-      pose['foreL'] = [-0.35, 0, 0];
-      pose['thighL'] = [0.35 + f, 0, 0.06];
-      pose['thighR'] = [0.15 - f, 0, -0.06];
-      pose['shinL'] = [0.35, 0, 0];
-      pose['shinR'] = [0.75, 0, 0];
-    } else flight(a, t, pose);
+    if (a.air === 'vuela') soar(a, t, pose);
+    else flight(a, t, pose);
   } else if (a.walking > 0.05) stride(a, t, pose);
   else stand(a, t, pose, add);
   const relic = a.rig.bones['relic'];

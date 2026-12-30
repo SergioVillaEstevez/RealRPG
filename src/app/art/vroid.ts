@@ -868,10 +868,11 @@ export class Puppet {
   }
   private slack = false;
   private box = false;
-  /** With nothing in its hands it closes them to fight. */
-  spar(on: boolean) {
+  /** With nothing in its hands it closes them to fight, or to fly. */
+  spar(on: boolean, soars = false) {
     const { bones } = this.rig;
     on &&= !this.slack && !['armsL', 'armsR'].some((n) => bones[n]?.children.length);
+    on ||= soars && this.slack;
     if (on === this.box) return;
     this.box = on;
     this.clench(this.slack);

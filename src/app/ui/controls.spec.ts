@@ -50,7 +50,9 @@ describe('controls', () => {
     expect(new Set(all.map((c) => c.key)).size).toBe(all.length);
     // The one that fixes a foe turns the view when there is none.
     expect(CUES.camera.pad).toBe(CUES.lock.pad);
-    expect(new Set(all.map((c) => `${c.hold}${c.pad}`)).size).toBe(all.length - 1);
+    // And the power of the Seven waits while one flies: its button comes down.
+    expect(CUES.sink.pad).toBe(CUES.boon.pad);
+    expect(new Set(all.map((c) => `${c.hold}${c.pad}`)).size).toBe(all.length - 2);
   });
   it('casts with L1 and square, triangle or circle, and does nothing else with them', () => {
     const none = { x: 0, y: 0 };

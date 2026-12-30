@@ -193,10 +193,30 @@ export class DuelBars {
   template: `
     @let a = of();
     @let e = a.evasion();
-    <button class="move jump" (pointerdown)="a.jump()" [class.on]="wings() && a.aloft()">
-      <app-icon [name]="wings() && a.aloft() ? 'wing' : 'jump'" [size]="26" />
-      <span>{{ wings() && a.aloft() ? 'Planear' : 'Saltar' }}</span><app-cue k="jump" />
+    <button
+      class="move jump"
+      (pointerdown)="a.jump()"
+      (pointerup)="a.jump(false)"
+      (pointercancel)="a.jump(false)"
+      (pointerleave)="a.jump(false)"
+      [class.on]="sky() && a.aloft()"
+    >
+      <app-icon name="jump" [size]="26" />
+      <span>{{ a.flying() ? 'Subir' : sky() && a.aloft() ? 'Volar' : 'Saltar' }}</span><app-cue
+        k="jump"
+      />
     </button>
+    @if (a.flying()) {
+      <button
+        class="move sink"
+        (pointerdown)="a.sink(true)"
+        (pointerup)="a.sink(false)"
+        (pointercancel)="a.sink(false)"
+        (pointerleave)="a.sink(false)"
+      >
+        <app-icon name="jump" [size]="26" /><span>Bajar</span><app-cue k="sink" />
+      </button>
+    }
     <button
       class="move dash"
       [class.on]="a.running()"
@@ -208,8 +228,10 @@ export class DuelBars {
       (pointerleave)="a.dodge(false)"
       [attr.aria-label]="a.mounted() ? 'Galopar' : e.label + ': ' + e.text"
     >
-      <app-icon [name]="a.mounted() ? 'paw' : e.icon" [size]="26" />
-      <span>{{ a.mounted() ? 'Galope' : e.label }}</span><app-cue k="dodge" />
+      <app-icon [name]="a.mounted() ? 'paw' : a.flying() ? 'bolt' : e.icon" [size]="26" />
+      <span>{{ a.mounted() ? 'Galope' : a.flying() ? 'Acelerar' : e.label }}</span><app-cue
+        k="dodge"
+      />
       @if ((a.duel()?.dodgeCd ?? 0) > 0.2 && e.rest > 1) {
         <b class="wait num">{{ secs(a.duel()!.dodgeCd) }}</b>
       }
@@ -244,7 +266,7 @@ export class DuelBars {
       </div>
     }
 
-    @if (a.duel(); as d) {
+    @if (a.flying() ? null : a.duel(); as d) {
       @for (k of a.kit().skills; track k.name; let i = $index) {
         <button
           class="orb"
@@ -289,7 +311,7 @@ export class DuelBars {
         ><app-cue k="lock" />
       </button>
     }
-    @if (a.boon(); as g) {
+    @if (a.flying() ? null : a.boon(); as g) {
       @let rest = a.duel()?.boonCd ?? 0;
       <button
         class="orb boon"
@@ -355,8 +377,8 @@ export class DuelBars {
 })
 export class DuelPad {
   readonly of = input.required<Arena>();
-  /** There is a sky to open them in. */
-  readonly wings = input(false);
+  /** There is a sky to fly in. */
+  readonly sky = input(false);
   protected readonly spell = spellOf;
   protected readonly secs = (t: number) => (t < 1 ? t.toFixed(1).replace('.', ',') : Math.ceil(t));
 }

@@ -991,6 +991,8 @@ export interface Ground {
   move(at: At, dx: number, dz: number, r: number): At;
   /** Indoors only: whether nothing but air stands between two points. */
   clear?(a: At, b: At): boolean;
+  /** Outdoors only: how high the building over that point gets, for who comes flying. */
+  roof?(x: number, z: number): number;
 }
 export function wander(at: At, dx: number, dz: number, r: number): At {
   let { x, z } = at;
@@ -1043,9 +1045,21 @@ export function wander(at: At, dx: number, dz: number, r: number): At {
   }
   return { x, z };
 }
+function roof(x: number, z: number): number {
+  const t = TOWNS[townAt(x, z, 4)];
+  for (const h of t?.houses ?? []) {
+    const [ox, oz] = [x - h.x, z - h.z];
+    if (Math.abs(ox) > 5 || Math.abs(oz) > 5) continue;
+    const [c, s] = [Math.cos(h.face), Math.sin(h.face)];
+    const [a, b] = [Math.abs(ox * c - oz * s), Math.abs(ox * s + oz * c)];
+    if (a < h.w + 0.45 && b < h.d + 0.45) return heightAt(h.x, h.z) + SIZES[h.kind][2];
+  }
+  return -99;
+}
 export const LAND: Ground = {
   height: (x, z) => Math.max(heightAt(x, z), BUILT.floor?.(x, z) ?? -99),
   move: wander,
+  roof,
 };
 
 /* ---------- what the clock brings ---------- */

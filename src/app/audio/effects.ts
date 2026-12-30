@@ -351,10 +351,28 @@ export const EFFECTS = {
     },
   },
   frena: { s: 0.4, g: 0.2, fn: (p) => p.noise(0, 0.36, { f: [2400, 900], q: 0.8, g: 1, a: 0.03 }) },
-  planea: {
-    s: 0.9,
-    g: 0.3,
-    fn: (p) => p.noise(0, 0.85, { f: [500, 1100], q: 0.8, g: 1, a: 0.12 }),
+  // The strength gathers, breaks the air and stays as a rumble that goes away.
+  vuela: {
+    s: 1.5,
+    g: 0.5,
+    room: 0.18,
+    fn: (p) => {
+      p.noise(0, 0.16, { f: [300, 1900], q: 1.1, g: 0.5, a: 0.1 });
+      p.thump(0.13, 0.55, 44, 1);
+      p.noise(0.13, 1.1, { f: [2600, 260], q: 0.6, g: 0.85 });
+      p.tone(0.13, 0.7, { f: [150, 420], type: 'triangle', g: 0.22 });
+      p.grains(0.18, 0.8, 16, (t) => p.noise(t, 0.035, { f: p.any(700, 2600), q: 2, g: 0.16 }));
+    },
+  },
+  estalla: {
+    s: 1.4,
+    g: 0.5,
+    room: 0.25,
+    fn: (p) => {
+      p.thump(0, 0.4, 58, 1);
+      p.noise(0, 0.07, { f: [4200, 1800], q: 0.7, g: 0.9 });
+      p.noise(0.03, 1.25, { f: [1700, 320], q: 0.7, g: 0.75, a: 0.03 });
+    },
   },
   casco: step(
     3,

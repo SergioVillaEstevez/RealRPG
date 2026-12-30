@@ -1,5 +1,5 @@
-import { Body, DASHES, RUN, SPRINT, Wish } from './motion';
-import { EDGE, heightAt, propsNear, TOWNS, WATER } from './realm';
+import { Body, BOOST, DASHES, FLY, RUN, SKY, SPRINT, Wish } from './motion';
+import { EDGE, heightAt, propsNear, SIZES, TOWNS, WATER } from './realm';
 
 const still: Wish = { x: 0, z: 0, sprint: false, mount: 0 };
 /** Open ground, away from towns, trees and water. */
@@ -73,16 +73,72 @@ describe('Movimiento', () => {
     expect(b.feats).toEqual(['salta', 'aterriza']);
   });
 
-  it('las alas frenan la caída desde lo alto', () => {
-    const [falls, glides] = [new Body(open), new Body(open)];
-    for (const b of [falls, glides]) b.place(open, 14);
-    glides.jump();
-    run(falls, 1.6);
-    run(glides, 1.6);
-    expect(falls.aloft).toBe(false);
-    expect(falls.feats).toContain('golpe');
-    expect(glides.gliding).toBe(true);
-    expect(glides.high).toBeGreaterThan(9);
+  it('echa a volar en el aire, o con el salto mantenido, y se queda donde se le deja', () => {
+    const [tap, hold] = [new Body(open), new Body(open)];
+    tap.jump();
+    run(tap, 0.25);
+    expect(tap.jump()).toBe(true);
+    hold.jump();
+    run(hold, 0.6, { rise: 1 });
+    for (const b of [tap, hold]) {
+      expect(b.feats).toEqual(['salta', 'vuela']);
+      expect(b.flying).toBe(true);
+      run(b, 1.5);
+      const { y } = b;
+      expect(b.high).toBeGreaterThan(2);
+      run(b, 5);
+      expect(Math.abs(b.y - y)).toBeLessThan(0.1);
+      expect(b.speed).toBeLessThan(0.1);
+    }
+  });
+
+  it('vuela más deprisa que nadie corre, sube hasta el cielo y se posa con suavidad', () => {
+    const b = new Body(open);
+    b.place(open, 3);
+    b.soar();
+    run(b, 12, { rise: 1 });
+    expect(b.high).toBeGreaterThan(SKY * 0.85);
+    expect(b.high).toBeLessThan(SKY + 1);
+    run(b, 3, { x: open.x > 0 ? -1 : 1 });
+    expect(b.speed).toBeGreaterThan(FLY * 0.95);
+    run(b, 2, { x: open.x > 0 ? -1 : 1, sprint: true, calm: true });
+    expect(b.speed).toBeGreaterThan(BOOST * 0.95);
+    expect(b.feats).toContain('estalla');
+    expect(b.stamina).toBe(100);
+    b.place(open, 20);
+    b.soar();
+    b.feats.length = 0;
+    run(b, 8, { rise: -1 });
+    expect(b.aloft).toBe(false);
+    expect(b.feats).toEqual(['posa']);
+    // With all its strength it breaks the ground instead.
+    b.place(open, 20);
+    b.soar();
+    run(b, 5, { rise: -1, sprint: true });
+    expect(b.feats.at(-1)).toBe('cae');
+  });
+
+  it('no atraviesa las casas: las rodea, o pasa por encima', () => {
+    const t = TOWNS[0];
+    const tall = t.houses.find((h) => SIZES[h.kind][2] > 10)!;
+    const from = { x: tall.x + 14, z: tall.z };
+    const [low, over] = [new Body(from), new Body(from)];
+    const top = heightAt(tall.x, tall.z) + SIZES[tall.kind][2];
+    for (const [b, y] of [
+      [low, top - 3],
+      [over, top + 2],
+    ] as const) {
+      b.place(from, y - heightAt(from.x, from.z));
+      b.soar();
+      b.vy = 0;
+      let near = 99;
+      for (let i = 0; i < 150; i++) {
+        b.step(1 / 60, { ...still, x: -1 });
+        near = Math.min(near, Math.hypot(b.at.x - tall.x, b.at.z - tall.z));
+      }
+      if (b === low) expect(near).toBeGreaterThan(Math.min(tall.w, tall.d));
+      else expect(near).toBeLessThan(1);
+    }
   });
 
   it('rueda una distancia corta y no puede repetir a la vez', () => {
@@ -138,7 +194,13 @@ describe('Movimiento', () => {
     expect(heightAt(lake.x, lake.z)).toBeLessThan(WATER - 0.5);
     const b = new Body(open);
     b.place(lake, 8);
-    for (let i = 0; i < 60 * 40 && b.aloft; i++) b.step(1 / 60, still);
+    // Whoever falls into it takes flight over the surface, and nobody comes down there.
+    run(b, 4);
+    expect(b.flying).toBe(true);
+    run(b, 4, { rise: -1 });
+    expect(b.flying).toBe(true);
+    expect(b.y).toBeGreaterThan(WATER);
+    for (let i = 0; i < 60 * 40 && b.aloft; i++) b.step(1 / 60, { ...still, x: 1, rise: -1 });
     expect(b.aloft).toBe(false);
     expect(heightAt(b.at.x, b.at.z)).toBeGreaterThan(WATER - 0.6);
 

@@ -33,7 +33,7 @@ import { debris, warmUp } from '../art/spells';
 import { Stage } from '../art/stage';
 import { aura } from '../art/aura';
 import { buildStele } from '../art/stele';
-import { buildTool, buildWings, Tool, Wings } from '../art/tools';
+import { buildTool, Tool } from '../art/tools';
 import { RAID_LEVEL, RANK_COLORS, RANKS } from '../core/data';
 import {
   aim,
@@ -431,7 +431,7 @@ const CHART = 1024;
       }
 
       @if (!building()) {
-        <app-duel-pad [of]="this" [wings]="true" />
+        <app-duel-pad [of]="this" [sky]="true" />
       }
       @if (fallen()) {
         <div class="over">
@@ -792,7 +792,6 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   private idle = 9;
   /** Smoothed distance and width of the view. */
   private lens = { far: 6, fov: 48 };
-  private wings?: Wings;
   /** Monsters and people being made: they go before houses and camps. */
   private readonly brood = new Toil();
   private readonly pulse = new Pulse();
@@ -831,7 +830,6 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     warmUp(s);
     this.rehearse();
     chart ??= chartOf(CHART);
-    this.wings = buildWings(this.game.save()!.hero.look.aura);
     s.beforeDraw = () => this.world.shine(this.dt, this.treading(), this.at);
     this.pose(1);
     s.onFrame = (dt) => this.frame(dt);
@@ -883,8 +881,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.pose(1);
   }
   protected override shed() {
-    // The wings and the tools were tied to the old figure.
-    this.wings!.root.removeFromParent();
+    // The tools were tied to the old figure.
     this.unarm();
   }
   protected handy() {
@@ -910,7 +907,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     // Finer with the bow drawn, and finer still over somebody without a mouse.
     const k = !keen ? 1 : mark?.to && this.controls.device() !== 'keys' ? 0.36 : 0.6;
     this.yaw += x * k;
-    const [low, top] = keen ? [-0.65, 0.8] : [-0.05, 1.1];
+    const [low, top] = keen ? [-0.65, 0.8] : this.body.flying ? [-0.7, 1.25] : [-0.05, 1.1];
     this.pitch = Math.max(low, Math.min(top, this.pitch + y * k));
     this.idle = 0;
     this.orbit = null;
@@ -1246,23 +1243,23 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       this.pitch = this.level0;
       this.level0 = null;
     }
-    const { sprinting, gliding } = this.body;
+    const { sprinting, flying, boost, high: over } = this.body;
     const riding = this.mounted();
     // Close and low when walking; it opens up with speed and in the air.
     const pace = Math.min(1, Math.max(0, (speed - WALK) / (SPRINT - WALK)));
-    const foe = riding || gliding ? undefined : this.rival();
+    const foe = riding || flying ? undefined : this.rival();
     const locked = !!foe && foe === this.fight.lock;
     // To build, a little further and from higher up.
     const yard = !!this.building();
     const asked = this.posing() ? 0.42 : yard ? Math.max(1.3, this.zoom) : this.zoom;
-    const zoom = foe || riding || gliding || this.shape() ? Math.max(ROOMY, asked) : asked;
+    const zoom = foe || riding || flying || this.shape() ? Math.max(ROOMY, asked) : asked;
     // Colossi do not fit in the usual view.
     const high = foe ? (this.brawl()!.view(foe)?.tall ?? 2) : 0;
     const want =
       (5.1 +
-        pace * 2 +
+        pace * (flying ? 0.7 : 2) +
         (riding ? 2.6 : 0) +
-        (gliding ? 2.2 : 0) +
+        (flying ? 0.7 : 0) +
         (this.shape() ? this.hero.tall * 0.5 : 0) +
         (foe
           ? 0.9 + (foe.foe.boss ? 1.9 + Math.max(0, high - 3.2) * 1.15 : 0) + (locked ? 0.5 : 0)
@@ -1271,7 +1268,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       Math.max(0, 0.62 - s.camera.aspect) * 6 * Math.min(1, zoom);
     const slow = 1 - Math.exp(-this.dt * 2.6);
     this.lens.far += (want - this.lens.far) * (k === 1 ? 1 : slow);
-    const fov = 47 + pace * 5 + (sprinting ? 4 : 0) + (gliding ? 5 : 0);
+    const fov = 47 + pace * 5 + (sprinting ? 4 : 0) + (flying ? 4 : 0) + (boost ? 9 : 0);
     if (Math.abs(fov - this.lens.fov) > 0.05 || k === 1) {
       this.lens.fov += (fov - this.lens.fov) * (k === 1 ? 1 : slow);
       s.camera.fov = this.lens.fov;
@@ -1300,6 +1297,11 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (far < Math.min(1.5, most - 0.1)) [far, pitch] = [6, 1];
     const c = spotAt(pitch, far);
     c.y = Math.max(c.y, heightAt(c.x, c.z) + 0.6);
+    // It keeps up with who flies, or they would be a dot far ahead.
+    if (flying)
+      c.add(
+        new Vector3(this.body.vx, this.body.vy, this.body.vz).multiplyScalar(0.11 * (1 - k) * 0.8),
+      );
     s.camera.position.lerp(c, k);
     const look = new Vector3(x, y + (riding ? 2.1 : 1.35), z);
     // Looks a little ahead of the way, or between the hunter and the foe.
@@ -1308,7 +1310,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         new Vector3(foe.x, heightAt(foe.x, foe.z) + Math.max(1.3, high * 0.45), foe.z),
         locked ? 0.42 : 0.2,
       );
-    else look.add(new Vector3(this.body.vx, 0, this.body.vz).multiplyScalar(0.1));
+    else
+      look.add(
+        new Vector3(this.body.vx, flying ? this.body.vy : 0, this.body.vz).multiplyScalar(0.1),
+      );
     s.look.lerp(look, Math.min(1, k * 1.3));
   }
   /** A turn around the land from the top of a tower. */
@@ -1366,9 +1371,6 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     const mount = this.mounted() ? this.mount : undefined;
     const { x, l } = this.steer(dt, busy, mount ? mountOf(this.game.save()!).speed : 0);
     const v = b.speed;
-    const w = this.wings!;
-    if (w.root.parent !== this.hero.rig.bones['torso']) this.hero.rig.bones['torso'].add(w.root);
-    w.update(dt, b.gliding);
     // The camera drifts behind when walking to a side, so one thumb is enough.
     this.idle += this.gaze || this.brawl()!.keen ? -this.idle : dt;
     // Walking or fighting ends the portrait.
@@ -1381,9 +1383,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (!this.gaze && l > 0.15) {
       const hand = this.controls.device() === 'touch';
       if (!this.fight.lock && hand) this.yaw -= x * dt * (0.7 + Math.min(1, v / RUN) * 0.45);
-      if (hand && this.idle > 2.5) this.pitch += (0.17 - this.pitch) * Math.min(1, dt * 0.5);
+      if (hand && this.idle > 2.5)
+        this.pitch += ((b.flying ? 0.4 : 0.17) - this.pitch) * Math.min(1, dt * 0.5);
     }
-    const foe = !busy && !mount && !b.gliding ? this.rival() : undefined;
+    const foe = !busy && !mount && !b.flying ? this.rival() : undefined;
     const fixed = !!foe && foe === this.fight.lock;
     if (foe && this.idle > (fixed ? 0.35 : 1.5)) {
       // Over the shoulder, or the hunter would hide the foe.
@@ -1423,15 +1426,15 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (bare) for (const s of [-0.5, 0.5]) this.puff(at, dust, 0.5 + v * 0.035, back + s);
     else debris(this.stage, at, LANDS[this.land()].grass, 5, 0.75, 0.07);
   }
-  /** From the top of a tower one comes down on the wings. */
+  /** From the top of a tower one leaves flying. */
   private leave(s: Site) {
     this.flight = null;
     this.face = s.face;
     this.yaw = s.face + Math.PI;
     this.body.place({ x: s.x + Math.sin(s.face) * 3.6, z: s.z + Math.cos(s.face) * 3.6 }, 13.5);
     [this.body.vx, this.body.vz] = [Math.sin(s.face) * 6, Math.cos(s.face) * 6];
-    this.body.jump();
-    this.game.notify('Planeas: dirige con el mando', '#7fd4ff');
+    this.body.soar();
+    this.game.notify('¡Vuelas! Sube, baja y acelera con los botones', '#7fd4ff');
   }
   private used(key: string) {
     return (this.game.save()?.used[key] ?? 0) > Date.now();
@@ -2745,6 +2748,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected saddle() {
     if (this.busy()) return;
     if (this.mounted()) return this.dismount();
+    if (this.body.flying)
+      return this.game.notify('Baja al suelo para llamar a tu montura', '#7fd4ff');
     this.unshape(true);
     const m = mountOf(this.game.save()!);
     if (!drawn(m.monster, m.boss)) return void this.later(80, () => this.saddle());
@@ -2846,8 +2851,12 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected readonly keep = () => {
     this.saved = 0;
     // Whoever has fallen already wakes up somewhere else.
-    if (this.game.save() && !this.fight?.down) this.game.roam({ ...this.at, face: this.face });
+    if (!this.game.save() || this.fight?.down) return;
+    // Nobody wakes up at the bottom of a lake for having flown over it.
+    if (LAND.height(this.at.x, this.at.z) > WATER - 0.4) this.dry = { ...this.at };
+    this.game.roam({ ...(this.dry ?? this.at), face: this.face });
   };
+  private dry?: At;
 
   /* ---------- controls ---------- */
   protected aim(e: PointerEvent, start = false) {
@@ -3013,7 +3022,6 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     );
     this.chests.forEach((c) => c.rig.dispose());
     this.stones.forEach((s) => s.rig.dispose());
-    this.wings?.dispose();
     this.estate?.dispose();
     this.world?.dispose();
     this.stage?.dispose();

@@ -59,8 +59,9 @@ type Way = { key: string; pad: PadKey; hold?: PadKey; text: string };
 const WAYS = {
   hit: { key: 'Clic', pad: 'rb', text: 'Atacar; mantenido, golpe cargado o apuntar con el arco' },
   heavy: { key: 'Clic der.', pad: 'rt', text: 'Golpe fuerte; con el arco, apuntar' },
-  dodge: { key: 'Mayús', pad: 'b', text: 'Esquivar; mantenido, correr' },
-  jump: { key: 'Espacio', pad: 'a', text: 'Saltar y planear' },
+  dodge: { key: 'Mayús', pad: 'b', text: 'Esquivar; mantenido, correr o volar a toda velocidad' },
+  jump: { key: 'Espacio', pad: 'a', text: 'Saltar; en el aire o mantenido, volar y subir' },
+  sink: { key: 'X', pad: 'lt', text: 'Volando: bajar hasta posarse' },
   use: { key: 'E', pad: 'y', text: 'Hablar, abrir, recoger' },
   lock: { key: 'Q', pad: 'r3', text: 'Fijar al enemigo' },
   one: { key: '1', hold: 'lb', pad: 'x', text: 'Primera habilidad' },
