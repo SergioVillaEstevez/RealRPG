@@ -535,6 +535,19 @@ void main() {
   #endif
   base *= 1. - etch * .55;
   base += scar * (base * .5 + .02);
+  float hide = 0.;
+  #ifdef PLATED
+  if (metal < .05 && vFx.x < .05 && !painted) {
+    // Leather: pores, wrinkles and paler where it has been rubbed.
+    vec2 q = abs(vN.y) > .7 ? vP.xz : vec2(abs(vN.x) > abs(vN.z) ? vP.z : vP.x, vP.y);
+    float close = 1. - smoothstep(3., 9., length(cameraPosition - vW));
+    vec4 grit = texture2D(nMap, q * 11.), old = texture2D(nMap, q * 3.7);
+    base *= mix(1., .72 + .5 * grit.g, close) * (.78 + .44 * old.r);
+    base *= 1. - .45 * smoothstep(.55, .9, old.b) * close;
+    base += base * .8 * smoothstep(.6, .9, old.g);
+    hide = .6 + .4 * grit.g;
+  }
+  #endif
   vec3 c = base * mix(dark, vec3(1.), lit);
   // Coloured seam where light turns into shadow.
   float edge = smoothstep(.09, .0, abs(d + .02));
@@ -579,6 +592,7 @@ void main() {
     c += metal * (1. - lit) * smoothstep(.2, .9, -r.y) * uRimA * .10;
   }
   #ifdef PLATED
+  c += hide * pow(max(dot(n, normalize(v + key)), 0.), 18.) * lit * (base * 1.5 + .03);
   if (metal > .5) {
     // Drawn steel: bright right over the horizon that it reflects, dark under it, lit from below.
     vec3 r = reflect(-v, n);
@@ -599,6 +613,7 @@ void main() {
   #ifdef PLATED
   // Cloth in the air would shine all over.
   if (painted) glint *= .22;
+  else if (metal < .1) glint *= .2;
   #endif
   c += rim * smoothstep(.1, .45, abs(side)) * glint * (hair ? .55 * smoothstep(-.2, .2, n.y) : .8);
   c *= mix(vec3(1.), vec3(.56, .6, .76), under);

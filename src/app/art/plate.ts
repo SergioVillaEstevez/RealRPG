@@ -9,10 +9,11 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Item, Slot } from '../core/models';
+import type { Costume, Item, Slot } from '../core/models';
 import { Palette, paletteOf, sagaOf } from './gear';
 import { mix } from './ink';
 import { facet, Paint, panel, Rig, Skin, V3 } from './kit';
+import { buckleUp, STRAPS } from './straps';
 
 /**
  * Armour for the figures of vroid.ts. Nothing here has sizes of its own: each plate is shaped over
@@ -21,7 +22,7 @@ import { facet, Paint, panel, Rig, Skin, V3 } from './kit';
  */
 
 /** Something with an axis and a surface around it: an arm, a leg, the trunk. */
-interface Limb {
+export interface Limb {
   /** Point at `t` along the axis (0 to 1) and `a` degrees around, `lift` over the surface. */
   at(t: number, a: number, lift: number): Vector3;
   /** Straight out of the axis. */
@@ -98,11 +99,19 @@ export class Mould {
   }
   /** What was measured before, that does not change. */
   private readonly known = new Map<string, Limb>();
-  limb(from: Vector3, to: Vector3, zero: V3, of: RegExp, reach = 0.4, span = [0, 1]): Limb {
-    const key = [...from.toArray(), ...to.toArray(), of, reach, span].join();
+  limb(
+    from: Vector3,
+    to: Vector3,
+    zero: V3,
+    of: RegExp,
+    reach = 0.4,
+    span = [0, 1],
+    even = 3,
+  ): Limb {
+    const key = [...from.toArray(), ...to.toArray(), of, reach, span, even].join();
     const old = this.known.get(key);
     if (old) return old;
-    const made = this.measure(from, to, zero, of, reach, span);
+    const made = this.measure(from, to, zero, of, reach, span, even);
     this.known.set(key, made);
     return made;
   }
@@ -113,6 +122,8 @@ export class Mould {
     of: RegExp,
     reach: number,
     span: number[],
+    /** How many times it is made smooth: metal needs it more than a strap. */
+    even: number,
   ): Limb {
     const { pos, idx, rule } = this;
     const bare = limbOf(from, to, zero, () => 0);
@@ -170,7 +181,7 @@ export class Mould {
       );
     const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
     let table = pass(raw, (v) => Math.max(...v));
-    for (let i = 0; i < 3; i++) table = pass(table, mean);
+    for (let i = 0; i < even; i++) table = pass(table, mean);
     return limbOf(from, to, zero, (t, a) => {
       const s = MathUtils.clamp((t - span[0]) / (span[1] - span[0]), 0, 1) * STEPS;
       const k = ((((a % 360) + 360) % 360) / 360) * TURNS;
@@ -280,7 +291,7 @@ function forge(f: Spot, c: Cut, cols = 8, rows = 6): { body: BufferGeometry; hem
   }
   return { body: solid(out.body), hem: solid(out.hem) };
 }
-function solid(list: number[]): BufferGeometry {
+export function solid(list: number[]): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(list), 3));
   g.computeVertexNormals();
@@ -614,7 +625,7 @@ function forgeSet(rig: Rig, m: Mould, equip: Partial<Record<Slot, Item>>, girl: 
     const [kn, an, toe] = [J('leftLowerLeg'), J('leftFoot'), J('leftToes')];
     const shin = m.limb(kn, an, [0, 0, 1], /^left(LowerLeg|UpperLeg|Foot)$|J_Sec_L_LowerLeg/, 0.16, [-0.15, 1]); // prettier-ignore
     const greave = plate('leftShin', shin, { t: [0.16, 0.95], a: 0, half: [78, 92, 74], lift: 0.007, ridge: 0.014, swell: [0.006, 0.002, 0.008], tip: [0.05, 0.02] }, k, 'plate', 14); // prettier-ignore
-    plate('leftShin', shin, { t: [0.2, 0.9], a: 180, half: [80, 84, 72], lift: 0.004, tip: [0.04, 0] }, k, 'dark'); // prettier-ignore
+    plate('leftShin', shin, { t: [0.2, 0.9], a: 180, half: [80, 84, 72], lift: 0.007, swell: [0.012, 0.004, 0.003], tip: [0.04, 0] }, k, 'dark'); // prettier-ignore
     const cap = plate('leftShin', shin, { t: [-0.06, 0.2], a: 0, half: [36, 66, 26], lift: 0.02, ridge: 0.022, tip: [0.1, 0.08] }, k, 'plate'); // prettier-ignore
     gem('leftShin', cap(0, 0.5, 0.004), [0.009, 0.014, 0.007], k);
     put('leftShin', vein(greave, [[-0.36, 0.14], [-0.22, 0.55], [-0.04, 0.95]], 0.0032), k.glow); // prettier-ignore
@@ -868,10 +879,19 @@ export function armourFor(
   body: string,
   girl: boolean,
   mould: () => Mould,
+  /** Which of `STRAPS` it wears over its clothes. */
+  gear = -1,
+  /** The colours of a hero, who has a belt of its own. */
+  suit?: Costume,
 ): Armour | undefined {
   const worn = PLATED.filter((s) => equip[s]);
-  if (!worn.length) return undefined;
-  const key = body + worn.map((s) => s + sagaOf(equip[s]!) + (equip[s]!.tint ?? '')).join();
+  const own = suit && { hide: mix(suit.mask, '#000000', 0.2), worn: suit.cape, metal: '#d8b45a' };
+  const straps = isFull(equip.pecho) ? undefined : (own ?? STRAPS[gear]?.of);
+  if (!worn.length && !straps) return undefined;
+  const key =
+    body +
+    (straps ? gear + Object.values(straps).join() : '') +
+    worn.map((s) => s + sagaOf(equip[s]!) + (equip[s]!.tint ?? '')).join();
   const old = forged.get(key);
   if (old) {
     // The last one used is the last one to go.
@@ -888,6 +908,7 @@ export function armourFor(
   Rig.patient = patient;
   for (const s of SEATS) rig.bone(s.name, null, [0, 0, 0]);
   forgeSet(rig, m, equip, girl);
+  if (straps) buckleUp(rig, m, straps, girl, equip, !!suit);
   const joints: Joint[] = [];
   const cloths = drapesOf(m, equip, girl).map((d, i) => {
     const first = SEATS.length + joints.length;

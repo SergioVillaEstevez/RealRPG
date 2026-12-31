@@ -29,6 +29,8 @@ import type { Fine } from './wear';
 import { piecesFor } from '../core/figure';
 import { bringMoves } from './moves';
 import { DENT_GLSL, NATURE_GLSL } from './nature';
+import { level } from './quality';
+import { bracerOf, STRAPS } from './straps';
 import { armourFor, isFull, Mould, originOf, SEATS } from './plate';
 
 /**
@@ -88,8 +90,8 @@ export const HAIRS = [
   { id: 'f', name: 'Corto con cuernos' },
 ];
 const pick = <T>(list: T[], i: number) => list[i] ?? list[0];
-/** What goes under the plates, that has to be plain and close to the body. */
-const UNDER = { a: 'cuerpo-m', b: 'cuerpo-n' };
+/** What goes under the plates, and the suit of a hero: the body of these, without their clothes. */
+const UNDER = { a: 'cuerpo-o!', b: 'cuerpo-h!' };
 const piecesOf = (body: Look['body'], kit: Kit) => ({
   body: 'cuerpo-' + pick(SUITS[body], kit.suit).id,
   face: 'cara-' + pick(FACES[body], kit.face).id,
@@ -125,6 +127,8 @@ interface Piece {
   geometry: BufferGeometry;
   map: Texture;
   mask: Texture;
+  /** How much light gets to each point; only bodies have it. */
+  soft?: Texture;
 }
 
 /* ---------- loading ---------- */
@@ -159,9 +163,24 @@ function solid(map: Texture): (u: number, v: number) => boolean {
   const at = (x: number) => Math.min(n - 1, Math.max(0, Math.floor(x * n)));
   return (u, v) => data[(at(v) * n + at(u)) * 4 + 3] > 127;
 }
+/** Leaves only the body and what it has on its feet. */
+function strip(g: BufferGeometry, info: Info) {
+  const [what, pos, idx] = [g.attributes['what'], g.attributes['position'], g.index!];
+  const boot = info.bones.find((b) => b.n === 'leftFoot')!.at[1] + 0.06;
+  const kept: number[] = [];
+  for (let i = 0; i < idx.count; i += 3) {
+    const v = idx.getX(i);
+    if (what.getX(v) !== 1 && (what.getX(v) === 7 || pos.getY(v) > boot)) continue;
+    kept.push(v, idx.getX(i + 1), idx.getX(i + 2));
+  }
+  g.setIndex(new BufferAttribute(new Uint16Array(kept), 1));
+  g.clearGroups();
+  g.addGroup(0, kept.length, 0);
+}
 async function fetchPiece(id: string): Promise<Piece> {
   const half = id.endsWith('~');
-  const name = half ? id.slice(0, -1) : id;
+  const bare = id.includes('!');
+  const name = id.replace(/[!~]/g, '');
   const r = await fetch(`modelos/${name}.bin`);
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
   const raw = await r.arrayBuffer();
@@ -195,13 +214,21 @@ async function fetchPiece(id: string): Promise<Piece> {
     }
   g.setIndex(new BufferAttribute(new Uint16Array(raw, at('index'), info.spec['index'][1]), 1));
   info.runs.forEach(([a, c], i) => c && g.addGroup(a, c, i));
-  if (name.startsWith('cuerpo')) sculpt(g, info.bones, buildOf(name));
+  if (bare) strip(g, info);
+  if (name.startsWith('cuerpo')) sculpt(g, info.bones, buildOf(bare ? name + '!' : name));
   const cut = (k: string) => raw.slice(at(k), at(k) + info.spec[k][1]);
-  const [map, mask] = await Promise.all([
-    painting(cut('map'), true, half),
-    painting(cut('mask'), false, half),
-  ]);
-  const piece = { info, geometry: g, map, mask };
+  const paint = async () => {
+    // The paintings are those of the one with clothes.
+    if (bare) return ask(id.replace('!', ''));
+    const [map, mask, soft] = await Promise.all([
+      painting(cut('map'), true, half),
+      painting(cut('mask'), false, half),
+      info.spec['soft'] ? painting(cut('soft'), false, false) : undefined,
+    ]);
+    return { map, mask, soft };
+  };
+  const { map, mask, soft } = await paint();
+  const piece = { info, geometry: g, map, mask, soft };
   here.set(id, piece);
   return piece;
 }
@@ -246,7 +273,8 @@ attribute float what;
 #ifdef BODY
 attribute vec4 brawn;
 attribute vec2 breath;
-uniform vec4 uFlex, uFrame, uReach;
+uniform vec4 uFlex, uFrame, uReach, uCinch;
+uniform float uPalm;
 uniform float uBreath;
 varying float vFold, vSuit;
 varying vec3 vO;
@@ -280,6 +308,12 @@ void main() {
     p += normal * (dot(brawn, uFlex) * .009 + breath.x * uBreath);
     // The cloth gathers where a limb bends.
     float x = abs(p.x);
+    if (uCinch.w > 0.) {
+      // A bracer gathers the sleeve that it holds.
+      float in_ = smoothstep(uCinch.x - .035, uCinch.x, x) * (1. - smoothstep(uCinch.y, uCinch.y + .035, x));
+      vec2 c = vec2(uCinch.w, uPalm * .8), r = p.yz - c;
+      p.yz = c + r * mix(1., min(1., uCinch.z / max(length(r), .001)), in_ * step(uFrame.x, p.y));
+    }
     vFold = p.y > uFrame.x && x > uReach.x
       ? (p.x > 0. ? uFlex.x : uFlex.y) * exp(-pow((x - uReach.y) / .062, 2.))
       : (p.x > 0. ? uFlex.z : uFlex.w) * exp(-pow((p.y - uFrame.z) / .085, 2.));
@@ -312,6 +346,8 @@ uniform vec3 uKey, uRimA, uRimB, uFlashColor, uFog, uHue, uTone;
 uniform vec3 uHair, uTip, uSkin, uFlesh, uIris;
 uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uTinge, uShade, uFade;
 uniform vec4 uCloth;
+// Second colour of a tight suit, and whether it has a mark on the chest.
+uniform vec4 uTrim;
 // Second skin: up to where on the neck, from where the hands, and whether they have gloves.
 uniform vec3 uWrap;
 uniform float uFace, uLocks, uOver;
@@ -325,6 +361,9 @@ varying vec3 vP;
 #ifdef BODY
 varying float vFold, vSuit;
 varying vec3 vO;
+uniform sampler2D uSoft;
+// How much sooner the small things go in a phone that has little to spare.
+uniform float uFine;
 ${FLESH_GLSL}
 #endif
 ${GRAIN}
@@ -353,6 +392,10 @@ void main() {
   vec4 tex = texture2D(uMap, vM);
   if (tex.a < (uOver > .5 ? .02 : .5)) discard;
   vec3 m = texture2D(uMask, vM).rgb;
+  #ifdef BODY
+  // The nape is shaved when nothing covers it.
+  if (uCloth.a > 1.5 && m.r > .5 && vP.y < uFrame.y + .1) { m = vec3(0., 1., 0.); tex.rgb = uFlesh; }
+  #endif
   // Hair and iris come in greys, with .214 as the middle one.
   float grey = tex.r / .214;
   float k = pow(grey, .82);
@@ -364,8 +407,8 @@ void main() {
   base = mix(base, lock, m.r);
   base = mix(base, min(tex.rgb / uFlesh, vec3(1.25)) * uSkin, m.g);
   base = mix(base, uIris * min(k, 2.2) + max(0., k - 1.5) * .12, m.b);
-  if (uWrap.x > 0. && vP.y < uWrap.x && m.g > .5 && (uWrap.z > .5 || abs(vP.x) < uWrap.y)) {
-    base = uCloth.rgb * (.3 + 1.1 * dot(tex.rgb, vec3(.33)));
+  if (uWrap.x > 0. && vP.y < uWrap.x && (m.g > .5 || uCloth.a > 1.5) && (uWrap.z > .5 || abs(vP.x) < uWrap.y)) {
+    base = uCloth.rgb;
     m = vec3(0.);
   }
   if (uEyes.z > 0. && vWhat < 1.5) {
@@ -389,53 +432,86 @@ void main() {
   vec3 v = normalize(cameraPosition - vW), n = normalize(vN);
   if (dot(n, v) < 0. && !eye) n = -n;
   vec3 whole = n;
-  float groove = 1., gloss = 0.;
+  float groove = 1., gloss = 0., open = 1., oil = 0.;
   #ifdef BODY
+  if (uCloth.a < 1.5) open = smoothstep(.04, .82, texture2D(uSoft, vM).r);
+  if (skin) {
+    // Painted by hand: muscles with their edge, colour in the joints and light on what stands out.
+    float near = 1. - smoothstep(5., 15., length(cameraPosition - vW) * uFine);
+    vec3 o = normalize(vO);
+    base = mix(base, base * vec3(1.06, .80, .77), blushOf(vP, o) * .55);
+    base *= .965 + .07 * texture2D(nMap, flat2(vP, o) * 2.3).r;
+    // From afar nobody sees it, and it is not free.
+    if (near > 0.) {
+      vec2 body = brawnOf(vP, o);
+      float strong = uReach.w * near;
+      base *= mix(vec3(1.), vec3(.84, .62, .58), body.y * limbOf(vP) * .8 * strong);
+      n = dent(n, vW, body.x, .013 * strong);
+      oil = smoothstep(.45, .95, body.x) * near;
+    }
+  }
   if (!skin && !hair) {
-    float near = 1. - smoothstep(3.5, 11., length(cameraPosition - vW));
+    float away = length(cameraPosition - vW) * uFine;
+    float near = 1. - smoothstep(3.5, 11., away), mid = 1. - smoothstep(14., 24., away);
     vec3 o = normalize(vO);
     vec2 q = flat2(vP, o);
     float relief = 0.;
     if (uCloth.a > 1.5) {
-      // A suit made to fight: leather over the muscles, ribbed where the body bends.
-      float body = muscle(vP, o) * vSuit, rib = smoothstep(.52, .3, body) * vSuit;
-      vec2 w = weave(q, 210.), c = q * vec2(62., 118.);
-      float ribs = abs(fract(c.y + c.x * .5) - .5) * 2.;
-      float fine = 1. - smoothstep(.25, .7, fwidth(c.y));
-      float pore = texture2D(nMap, q * 9.).g;
-      relief = body * uReach.w * 1.5 + rib * ribs * .22 * fine + (1. - rib) * pore * .16;
-      base *= mix(1. + .5 * body * uReach.w, .62 + .3 * ribs * fine, rib * .8);
-      base *= 1. + (w.x - .5) * .24 * w.y * rib;
-      base *= .84 + .32 * texture2D(nMap, q * 3.1).r;
-      // Seams with their stitches, along the edge of each panel.
-      float seam = 1. - smoothstep(.0, max(fwidth(body) * 1.4, .02), abs(body - .4));
-      base = mix(base, base * .3, seam * .8);
-      float next = 1. - smoothstep(.0, max(fwidth(body) * 1.2, .018), abs(body - .47));
-      base += next * step(.45, fract((q.x + q.y) * 74.)) * uCloth.rgb * .7 * near;
-      gloss = (1. - rib) * .85 * (.3 + .7 * vSuit) + .1;
-      base *= 1.45;
+      // A suit made to fight: tight over the muscles, in two colours with a line between them.
+      vec2 body = brawnOf(vP, o), w = weave(q, 190.);
+      vec4 cut = panels(vP, o);
+      vec3 dusk = base * .3 + vec3(.004, .004, .009), line = vec3(.78, .53, .17);
+      if (uTrim.a < .5) line = base * 1.7 + .02;
+      base *= 1.1;
+      base = mix(base, dusk, cut.x);
+      base = mix(base, uTrim.rgb, cut.y);
+      base = mix(base, line, max(cut.z, cut.w * uTrim.a));
+      base *= mix(vec3(1.), vec3(.42, .4, .52), body.y * limbOf(vP) * .8 * mix(.5, 1., uReach.w));
+      base *= 1. + (w.x - .5) * .3 * w.y;
+      base *= .9 + .2 * texture2D(nMap, q * 3.1).r;
+      relief = body.x * mix(.7, 2.1, uReach.w) + max(cut.z, cut.w * uTrim.a) * .35;
+      gloss = .5 + .4 * cut.y;
+      oil = smoothstep(.5, 1., body.x) * .8 * near;
     } else {
       // Cloth: its own threads, and the painted folds as real ones.
       float ink = dot(tex.rgb, vec3(.33)), bright = smoothstep(.04, .4, ink);
-      vec2 w = weave(q, 250.);
-      float worn = texture2D(nMap, q * 2.7).r, fuzz = texture2D(nMap, q * 13.).g;
-      relief = ink * .3 + w.x * .05 * w.y + fuzz * .1;
-      base *= 1. + ((w.x - .5) * .22 * w.y + (fuzz - .5) * .16) * near;
+      // The folds that the painting has, brought out: what is darker than its surroundings goes down.
+      float around = dot(textureLod(uMap, vM, 4.5).rgb, vec3(.33));
+      float ply = clamp((ink + .012) / (around + .012), .5, 1.7);
+      // Black cloth is never black: it is a dark colour that lets its folds be seen.
+      base = mix(pow(base, vec3(.74)) * vec3(.86, .9, 1.08), base, smoothstep(.02, .22, ink));
+      base *= mix(1., ply, .55);
+      // Broad creases, that go down from where the cloth is held.
+      vec3 fold = mid > 0. ? drape(vP, o) * mid : vec3(0.);
+      base *= mix(vec3(1.), vec3(.66, .64, .78), fold.x);
+      base += base * fold.y * .38;
+      relief = ink * .3 + ply * .14 + fold.z * .9;
+      float worn = texture2D(nMap, q * 2.7).r;
       base *= .88 + .24 * worn;
+      vec2 w = vec2(.5);
+      if (near > 0.) {
+        w = weave(q, 250.);
+        float fuzz = texture2D(nMap, q * 13.).g;
+        relief += fuzz * .03 * near;
+        base *= 1. + ((w.x - .5) * .22 * w.y + (fuzz - .5) * .16) * near;
+      }
       base += (1. - bright) * vec3(.010, .011, .016) * (w.x * w.y + worn);
       gloss = .16;
     }
     // Wrinkles of the elbows and the knees, only while they are bent.
     float way = onArm(vP) ? abs(vP.x) : vP.y;
-    float lines = sin(way * 230. + sin(q.y * 60. + q.x * 45.) * 1.3);
-    relief += lines * vFold * .55;
-    base *= 1. - vFold * .28 * smoothstep(.1, -.8, lines);
+    if (vFold > .01) {
+      float lines = sin(way * 230. + sin(q.y * 60. + q.x * 45.) * 1.3);
+      relief += lines * vFold * .55;
+      base *= 1. - vFold * .28 * smoothstep(.1, -.8, lines);
+    }
     n = dent(n, vW, relief, .006 * near);
     groove = near;
   }
   #endif
   vec3 key = normalize(uKey);
-  float d = dot(n, key), under = uShade > 0. ? shade(vW, uShade) : 0.;
+  // Where little light gets, the shadow comes sooner.
+  float d = dot(n, key) - (1. - open) * .55, under = uShade > 0. ? shade(vW, uShade) : 0.;
   // The paintings bring their own folds: what is added is one clean shadow with a coloured edge.
   float lit = skin ? smoothstep(-.1, .02, d) : smoothstep(-.12, .1, d);
   if (eye) lit = .75 + .25 * lit;
@@ -444,6 +520,11 @@ void main() {
   float edge = smoothstep(.1, 0., abs(d + .04));
   if (!eye) c += base * edge * (skin ? vec3(.12, -.01, -.02) : vec3(.04, 0., .03));
   if (!skin && !eye) c *= mix(.84, 1., smoothstep(-.8, -.4, d));
+  c *= mix(skin ? vec3(.86, .66, .64) : vec3(.5, .5, .64), vec3(1.), open);
+  // Relief is seen in the light and in the shadow, as if somebody had shaded it with a brush.
+  float brush = dot(n - whole, normalize(key + vec3(0., .7, 0.) + v * .3));
+  c *= 1. + clamp(brush * (skin ? 1. : 1.5), -.38, .3);
+  if (oil > 0.) c += base * vec3(.16, .13, .12) * oil * smoothstep(.8, .93, dot(n, normalize(v + key))) * lit;
   // The edges are those of the figure, not those of each thread.
   float f = 1. - max(dot(whole, v), 0.);
   if (hair) {
@@ -545,6 +626,12 @@ const LONG: [RegExp, number][] = [
 ];
 /** The cape grows with the back and the legs. */
 const LONG_CLOTH = 1.09;
+/** From how far the skin and the cloth are drawn in full, that depends on the quality chosen. */
+const FINE = {
+  get value() {
+    return { baja: 3, media: 1.6, alta: 1, ultra: 0.8 }[level()];
+  },
+};
 /** Passers-by have the build that they came with. */
 const grows = (look: Look) => !look.extra || !!look.tall;
 /** Makes something longer along the arm, or along the rest of the body. */
@@ -569,6 +656,8 @@ export class Puppet {
   /** How bent elbows and knees are, left and right, and the air in the chest. */
   private readonly flex = { value: new Vector4() };
   private readonly air = { value: 0 };
+  /** From where to where on the forearm a bracer goes, how thick, and at what height the arm is. */
+  private readonly cinch = { value: new Vector4(0, 0, 0, 0) };
   /** How tired it is, and where it goes in its breath. */
   private toil = 0;
   private lung = 0;
@@ -695,6 +784,10 @@ export class Puppet {
         : look.cloth;
     const dye = new Color(tone ?? '#fff');
     const cloth = new Vector4(dye.r, dye.g, dye.b, full ? 2 : tone ? 1 : 0);
+    const second = new Color(
+      suit ? suit.cape : full ? mix(paletteOf(equip.pecho!).dark, '#08080c', 0.35) : '#000',
+    );
+    const trim = new Vector4(second.r, second.g, second.b, suit ? 1 : 0);
     const wrap = new Vector3(
       full && p.info.flesh && !face ? this.rest['neck'].y + (equip.casco ? 1 : 0.035) : 0,
       this.rest['leftHand'].x - 0.01,
@@ -705,6 +798,7 @@ export class Puppet {
       uFierce: this.mood,
       uMap: { value: p.map },
       uMask: { value: p.mask },
+      uSoft: { value: p.soft ?? null },
       uHair: { value: new Color(look.hairColor) },
       uTip: { value: new Color(look.hairTip ?? look.hairColor) },
       uSkin: { value: new Color(look.skin) },
@@ -716,6 +810,7 @@ export class Puppet {
       uVeil: { value: new Color(suit ? suit.mask : '#000') },
       uEyes: { value: suit && face ? eyesOf(p.geometry) : new Vector4() },
       uWrap: { value: wrap },
+      uTrim: { value: trim },
       uLocks: { value: p.info.flesh ? 0 : 1 },
       uFlex: this.flex,
       uBreath: this.air,
@@ -724,6 +819,9 @@ export class Puppet {
           ...['hips', 'neck', 'leftLowerLeg', 'leftFoot'].map((n) => this.rest[n].y),
         ),
       },
+      uCinch: this.cinch,
+      uFine: FINE,
+      uPalm: { value: this.rest['leftHand'].z },
       uReach: {
         value: new Vector4(
           ...['leftUpperArm', 'leftLowerArm', 'leftHand'].map((n) => this.rest[n].x),
@@ -775,12 +873,22 @@ export class Puppet {
     const { rig, look, equip } = this;
     const { info, geometry } = body;
     const joint = (n: string) => this.rest[n].clone();
+    // Neither the neighbours nor who hides in a suit wear straps.
+    const gear = grows(look) && !look.masked ? (piecesFor(look).gear ?? 0) : -1;
     const set = armourFor(
       equip,
       name,
       look.body === 'b',
       () => new Mould(geometry, info.bones.map((b) => b.n), joint, solid(body.map)), // prettier-ignore
+      gear,
+      look.masked ? look.hero : undefined,
     );
+    if (STRAPS[gear]?.of && !equip.guantes && !isFull(equip.pecho)) {
+      const { mid, half, most } = bracerOf(look.body === 'b');
+      const [el, wr] = [joint('leftLowerArm'), joint('leftHand')];
+      const x = (k: number) => el.x + (wr.x - el.x) * (mid + half * k);
+      this.cinch.value.set(x(-1), x(1), most - 0.002, (el.y + wr.y) / 2);
+    }
     if (!set) return;
     const seats = SEATS.map((s) => {
       const seat = new Bone();

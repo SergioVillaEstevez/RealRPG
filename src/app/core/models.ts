@@ -57,6 +57,8 @@ export interface Kit {
   face: number;
   suit: number;
   hair: number;
+  /** Belts, straps and bracers over the clothes. Missing in the first saves: the first of the list. */
+  gear?: number;
 }
 
 export interface Item {

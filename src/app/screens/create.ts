@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FACES, HAIRS, SUITS } from '../art/vroid';
+import { STRAPS } from '../art/straps';
 import { FIRST_LOOK, piecesFor } from '../core/figure';
 import { GameService } from '../core/game.service';
 import { Costume, Hero, Kit, Look, Save } from '../core/models';
@@ -66,6 +67,7 @@ const rowsOf = (body: Look['body']): Record<Tab, Row[]> => {
     ],
     gesto: [
       part('suit', 'Ropa', SUITS[body]),
+      part('gear', 'Correaje', STRAPS),
       { key: 'cloth', label: 'Tono', colors: CLOTHS },
       { key: 'aura', label: 'Aura', colors: AURAS },
     ],
@@ -481,7 +483,7 @@ export class Create {
     this.look.update((v) => ({ ...v, ...l }));
   }
   protected value({ key, part }: Row) {
-    return part ? piecesFor(this.look())[part] : this.look()[key!];
+    return part ? (piecesFor(this.look())[part] ?? 0) : this.look()[key!];
   }
   protected tone({ key, dye }: Row): string | undefined {
     return dye ? (this.look().hero ?? COSTUME)[dye] : (this.look()[key!] as string | undefined);
