@@ -315,6 +315,9 @@ export abstract class Arena implements Playable {
     );
     addEventListener('keydown', this.key);
     addEventListener('blur', this.adrift);
+    addEventListener('pointerdown', this.touching, true);
+    addEventListener('pointerup', this.touching);
+    addEventListener('pointercancel', this.touching);
     const v = this.view;
     v.addEventListener('mousedown', this.mouse);
     v.addEventListener('mousemove', this.mouse);
@@ -383,6 +386,9 @@ export abstract class Arena implements Playable {
     this.timers.forEach(clearTimeout);
     removeEventListener('keydown', this.key);
     removeEventListener('blur', this.adrift);
+    removeEventListener('pointerdown', this.touching, true);
+    removeEventListener('pointerup', this.touching);
+    removeEventListener('pointercancel', this.touching);
     removeEventListener('mouseup', this.mouse);
     if (this.controls.host === this) this.controls.host = null;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -1072,6 +1078,12 @@ export abstract class Arena implements Playable {
     this.breath.set(this.body.stamina / 100);
     this.winded.set(this.body.spent);
     this.aloft.set(this.body.aloft && !this.mounted());
+    if (this.flying() !== this.body.flying) {
+      // Some buttons go away as one takes off or lands, and never say that the finger left them.
+      this.falling = false;
+      this.guard(false);
+      this.unhold();
+    }
     this.flying.set(this.body.flying);
     this.running.set(this.body.sprinting);
     this.prey.set(
@@ -1316,6 +1328,17 @@ export abstract class Arena implements Playable {
   private readonly adrift = () => {
     this.keys.clear();
     this.loose();
+  };
+  /** Fingers on the screen. With none, no button can be down, even one that went away under them. */
+  private readonly touches = new Set<number>();
+  private readonly touching = (e: PointerEvent) => {
+    if (e.pointerType !== 'touch') return;
+    if (e.type === 'pointerdown') return void this.touches.add(e.pointerId);
+    this.touches.delete(e.pointerId);
+    if (this.touches.size) return;
+    this.raising = this.falling = this.dash = false;
+    this.guarding.set(false);
+    this.unhold();
   };
   /** Whether the right stick has been back to the middle. */
   private flicked = true;
