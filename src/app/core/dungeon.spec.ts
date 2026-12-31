@@ -96,8 +96,11 @@ describe('caves', () => {
   it('leads everywhere, and nobody waits at the entrance', () => {
     for (let i = 0; i < 90; i++) {
       const [seed, rank] = [i * 7919 + 3, (i % 6) as Rank];
-      const l = cavern(seed, rank, 20);
-      expect(l).toEqual(cavern(seed, rank, 20));
+      const deep = i % 3 === 0;
+      const l = cavern(seed, rank, 20, deep);
+      expect(l).toEqual(cavern(seed, rank, 20, deep));
+      expect(l.chests.length).toBe(deep ? 7 : 4);
+      expect(l.packs[bossPack(l)].boss).toBe(true);
       expect(l.chests[3].kind).toBe('jefe');
       const free = reach(l, false);
       l.chests.forEach((c) => expect(close(free, c, 1.5)).toBe(true));

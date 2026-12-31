@@ -1,3 +1,4 @@
+import { CEL_GLSL } from './cel';
 import { coats, dress, isSculpted, Mould, redress } from './sculpt';
 import { DENT_GLSL, NATURE_GLSL, sow } from './nature';
 import {
@@ -421,6 +422,7 @@ uniform sampler2D uMap;
 uniform vec2 uMapSize;
 varying vec3 vN, vW, vC, vP, vS;
 varying vec2 vFx, vM;
+${CEL_GLSL}
 ${GRAIN}
 float h1(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
 float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
@@ -454,6 +456,12 @@ void main() {
   if (uOutline > 0.) {
     // Ink takes the colour of what it surrounds.
     vec3 line = vFx.y < -1.5 ? vC * .16 : vFx.y < -.5 ? vC * vec3(.2, .09, .1) : vC * mix(.1, .26, uReal);
+    #ifdef CEL
+    line = mix(celInk(base), base * base * .55, vFx.x);
+    gl_FragColor = vec4(mix(line, uFog, haze), 1.);
+    #include <colorspace_fragment>
+    return;
+    #endif
     gl_FragColor = vec4(mix(mix(line + vec3(.004, .003, .01), vC * 1.2, vFx.x * .6) * mix(vec3(1.), uTone, uReal), uFog, haze), 1.);
     #include <colorspace_fragment>
     return;
@@ -497,6 +505,22 @@ void main() {
     #include <colorspace_fragment>
     return;
   }
+  #ifdef CEL
+  if (uReal < .5) {
+    float hot = painted ? smoothstep(.8, .88, max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b))) : max(vFx.x, 0.);
+    vec3 c = celOf(base, n, v, normalize(uKey), max(vFx.y, 0.), uRimA);
+    c *= mix(vec3(1.), vec3(.56, .6, .76), uShade > 0. ? shade(vW, uShade) : 0.);
+    c = (c * uTone + base * lamps(vW, n) * .8) * uDim;
+    // Light has two tones as well: the middle of it is nearly white.
+    vec3 core = mix(base * 1.2, pow(base, vec3(.5)) * 1.05, smoothstep(.62, .68, dot(n, v)));
+    c = mix(c, core * (1.05 + .15 * sin(uTime * 2.6)), hot > .7 ? 1. : hot);
+    c = mix(c, uHue * (.18 + dot(c, vec3(.3, .55, .15)) * 1.5), uTinge * (1. - hot));
+    c = mix(c, uFlashColor, uFlash);
+    gl_FragColor = vec4(mix(c, uFog, haze), 1.);
+    #include <colorspace_fragment>
+    return;
+  }
+  #endif
   float etch = 0., scar = 0.;
   #ifdef PLATED
   if (vFx.y > .5 && vM.x <= 0.) {
@@ -508,6 +532,10 @@ void main() {
     etch = (1. - smoothstep(.05, .05 + w * 1.5, line)) * smoothstep(.5, .15, w) * step(.42, wide.g) * close;
     vec2 k = vec2(q.x * .8 + q.y * .6, q.y * .8 - q.x * .6);
     scar = smoothstep(.72, .9, texture2D(nMap, k * vec2(1.9, 31.)).b) * step(.55, fine.r) * close;
+    // On something white they would look like dirt.
+    float pale = 1. - .9 * smoothstep(.3, .6, dot(base, vec3(.3, .55, .15)));
+    etch *= pale;
+    scar *= pale;
 // Soft tones and not relief: light with hard edges would break into squares.
     base *= .84 + .2 * fine.r + .12 * wide.g;
   }

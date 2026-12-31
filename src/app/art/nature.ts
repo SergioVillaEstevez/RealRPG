@@ -117,7 +117,9 @@ vec3 lamps(vec3 w, vec3 n){
 }
 // Air: thicker far away, and lit from behind on the side of the sun.
 vec3 airy(vec3 o, vec3 w, vec3 fog, float k){
-  vec3 e=w-cameraPosition; float l=length(e), f=l*k;
+  vec3 e=w-cameraPosition; float l=length(e);
+  // It lies low: over it the tops are clear, and from the tops, what is below.
+  float f=min(l,150.+(l-150.)*.25)*k*(1.-.64*smoothstep(8.,70.,max(w.y,cameraPosition.y*.7)));
   float near=max(0.,dot(e/max(l,.01),sSun)); near*=near; near*=near;
   return mix(o,fog*mix(vec3(1.),vec3(1.16,1.04,.9),near),1.-exp(-f*f));
 }`;
@@ -310,7 +312,13 @@ void main(){
   // Steep ground is bare rock; its layers lie flat.
   vec2 side=vec2(abs(n.x)>abs(n.z)?u.y:u.x,w.y);
   float bare=smoothstep(.13,.3,1.-n.y+(mid.r-.5)*.1);
-  if(bare>0.) t.a=mix(t.a,texture2D(map,side/4.6).a,.75);
+  if(bare>0.){
+    t.a=mix(t.a,texture2D(map,side/4.6).a,.75);
+    // On a great wall the beds are seen from afar, some darker and some paler, and where water runs.
+    float tall=smoothstep(6.,16.,w.y), wide=texture2D(map,side/vec2(58.,39.)).a;
+    float run=texture2D(nMap,vec2(side.x/23.,side.y/170.)).g;
+    t.a=mix(t.a,clamp((t.a*.55+wide*.6-.06)*(.72+.56*run),0.,1.),tall*.85);
+  }
   // Loose sand holds no rock: it is marked as sand and rock at the same time.
   float loose=clamp(mixes.g+mixes.a-1.,0.,1.);
   vec4 g=mixes; g.a=max(g.a,bare)*(1.-loose); g.rgb*=1.-g.a;

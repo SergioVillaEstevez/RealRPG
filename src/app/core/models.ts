@@ -45,6 +45,8 @@ export interface Look {
   hero?: Costume;
   /** Wearing it right now. */
   masked?: boolean;
+  /** One of the warriors of art/guise.ts, with everything that is theirs. */
+  guise?: string;
 }
 /** What a hero hides in. */
 export interface Costume {
@@ -340,6 +342,8 @@ export interface Run {
   drunk: boolean;
   /** A cave: nothing is locked, and there are veins to work on. */
   cave?: boolean;
+  /** One of those in the mountains, that go much further down. */
+  deep?: boolean;
   mined?: number[];
   /** Rift of the virtual world it was entered by; it closes with the boss. */
   rift?: { key: string; until: number };

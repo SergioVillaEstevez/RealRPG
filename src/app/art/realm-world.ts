@@ -34,6 +34,7 @@ import {
   CAMP,
   camps,
   EDGE,
+  GRAND,
   heightAt,
   heights,
   Prop,
@@ -72,6 +73,7 @@ import type { Life } from '../core/life';
 import { buildFarm, Homestead } from './farm';
 import { LANDS } from './lands';
 import { CAVE_THEMES } from './cavern';
+import { crestAt, paintCrest, Range, ROCKS } from './range';
 import { Meadow, relief, soilByte, soilOf } from './meadow';
 import { level, QUALITY } from './quality';
 import { heaven, lamp, LAMPS, lampsOut, landOf, NATURE, pavedOf, sea } from './nature';
@@ -221,6 +223,8 @@ export function label(text: string, color: string, size = 1): Sprite {
 }
 
 /* ---------- the world ---------- */
+/** Colour of the flags on the tops of each region. */
+const RANK_FLAGS = ['#6fbf5a', '#7fd4ff', '#ff9a4c', '#3fc88a', '#ff5a3c', '#a47bff'];
 /** How much grass grows in each region. */
 const LUSH = [1, 0.3, 0.55, 1, 0.34, 0.72, 0.8, 1, 0.3, 0.05, 1, 0.12, 0.6, 1, 1, 0.6];
 /** Share of grass and of sand or snow in the ground of each region; the rest is earth. */
@@ -306,6 +310,8 @@ export class RealmWorld {
   private readonly spots = sites().map((s) => ({ s, rig: undefined as Rig | undefined }));
   /** Crystals over the stones of the ruins, by ruin and stone. */
   private readonly gems = new Map<string, Mesh<OctahedronGeometry, MeshBasicMaterial>>();
+  /** All that lies further than the land one walks on. */
+  private readonly range: Range;
   /** What is being made at the moment, a little in each frame. */
   readonly toil = new Toil();
   private readonly names: { s: Sprite; at: At }[] = [];
@@ -323,6 +329,8 @@ export class RealmWorld {
     this.ground();
     grindStones();
     this.lay(at, 999);
+    this.range = new Range(this.turf, this.sky.haze, AIR, TONE);
+    stage.scene.add(this.range.group);
     this.water = new Mesh(
       new PlaneGeometry(SPAN, SPAN),
       sea({
@@ -454,6 +462,13 @@ export class RealmWorld {
           b += (m.b + (s.b - m.b) * dark) * (1 - road) + p.b * road;
         }
         const low = h[k];
+        // Halfway up a mountain there is only rock, and on it, snow.
+        const crest = crestAt(x, z, low);
+        if (crest) {
+          // Five samples have been added up.
+          paintCrest(this.dye.setRGB(r / 5, g / 5, b / 5), crest);
+          [r, g, b] = [this.dye.r * 5, this.dye.g * 5, this.dye.b * 5];
+        }
         const wet = (low < WATER + 0.3 ? 0.72 : 1) * 51;
         const rank = zone[k];
         const bare =
@@ -462,7 +477,9 @@ export class RealmWorld {
           low < WATER + 0.35 ||
           townAt(x, z, 2.5) >= 0 ||
           onLand(x, z, 1);
-        const full = bare ? 0 : LUSH[rank] * (1 - road);
+        const full = bare
+          ? 0
+          : LUSH[rank] * (1 - road) * (crest ? 1 - Math.max(crest.rock, crest.way) : 1);
         const o = k * 4;
         this.turf[o] = r * wet;
         this.turf[o + 1] = g * wet;
@@ -470,6 +487,7 @@ export class RealmWorld {
         this.turf[o + 3] = soilByte(rank, full);
       }
   }
+  private readonly dye = new Color();
   /** Puts the nearest pieces of land that are missing, and takes away those left behind. */
   private lay(at: At, most: number) {
     const size = TILE * STEP;
@@ -531,6 +549,18 @@ export class RealmWorld {
         const g8 = grass * (1 - bare) * (1 - low);
         cover.set([g8 * 255, soft * 255, Math.max(0, 1 - g8 - soft) * 255, 0], q * 4);
         if (rank === SANDS) cover.set([0, 255, 0, 255], q * 4);
+        const crest = crestAt(x, z, h[k]);
+        if (crest) {
+          const { rock, cap, way } = crest;
+          const at = q * 4;
+          cover[at] *= 1 - way;
+          cover[at + 2] += (255 - cover[at + 2]) * way;
+          const lies = 1 - Math.max(rock * 0.75, cap);
+          for (let n = 0; n < 4; n++) cover[at + n] *= lies;
+          cover[at + 1] += cap * 255;
+          // Snow holds on to the walls too, but for the steepest.
+          cover[at + 3] += Math.max(cap * 0.72, rock * 0.75) * 255;
+        }
         tint.set(this.turf.subarray(k * 4, k * 4 + 3), q * 3);
       }
     const g = new BufferGeometry();
@@ -651,6 +681,55 @@ export class RealmWorld {
       g?.scale.setScalar(on.includes(i) ? 1.35 : 1);
     }
   }
+  /** The top of a mountain: a ring of stones, ropes with flags and a light that is seen from below. */
+  private crown(rig: Rig, s: Site, y0: number) {
+    const color = RANK_FLAGS[s.rank];
+    const stone: Paint = { color: '#b9bccb', metal: 0 };
+    const wood: Paint = { color: '#7c5a44', metal: 0 };
+    const rng = new Rng(s.peak! * 7 + 3);
+    rig.add('all', facet(new CylinderGeometry(3.1, 3.5, 0.5, 12)), stone, { p: [0, 0.05, 0] });
+    rig.add('all', facet(new CylinderGeometry(1.15, 1.5, 0.9, 9)), stone, { p: [0, 0.6, 0] });
+    for (let i = 0; i < 5; i++)
+      rig.add('all', facet(new IcosahedronGeometry(1, 1)), stone, {
+        p: [rng.range(-0.1, 0.1), 1.15 + i * 0.34, rng.range(-0.1, 0.1)],
+        s: [0.78 - i * 0.13, 0.24 - i * 0.02, 0.7 - i * 0.12],
+        r: [0, i * 1.3, 0.05 * (i % 2)],
+      });
+    for (let i = 0; i < 4; i++) {
+      const a = s.face + 0.5 + (i * Math.PI) / 2;
+      const [ux, uz] = [Math.sin(a), Math.cos(a)];
+      const high = 3.6 + (i % 2) * 0.7;
+      rig.add('all', facet(new CylinderGeometry(0.09, 0.13, high, 7)), wood, {
+        p: [ux * 5.2, high / 2 - 0.1, uz * 5.2],
+        r: [uz * 0.07, 0, -ux * 0.07],
+      });
+      // Flags on a rope that hangs from each post to the middle.
+      for (let k = 0; k < 7; k++) {
+        const t = (k + 0.5) / 7;
+        const d = 5.1 - t * 4.7;
+        const y = high - 0.2 + (3.1 - high) * t - Math.sin(t * Math.PI) * 0.75;
+        rig.add(
+          'all',
+          new BoxGeometry(0.42, 0.44, 0.02),
+          { color: [color, '#f4ead2', '#e8503f', '#4f8fe0'][k % 4], sway: 0.5 },
+          { p: [ux * d, y - 0.24, uz * d], r: [0, a + Math.PI / 2, 0] },
+        );
+      }
+      const line = [0, 0.25, 0.5, 0.75, 1].map((t): V3 => {
+        const d = 5.1 - t * 4.7;
+        return [ux * d, high - 0.2 + (3.1 - high) * t - Math.sin(t * Math.PI) * 0.75, uz * d];
+      });
+      rig.add('all', lock(line, 0.025, 0.02, 12, 4), wood);
+    }
+    const gem = new Mesh(
+      new OctahedronGeometry(0.5),
+      new MeshBasicMaterial({ fog: false, color: '#ffd97a' }),
+    );
+    gem.position.set(s.x, y0 + 3.9, s.z);
+    gem.scale.y = 1.6;
+    this.gems.set(siteKey(s), gem);
+    this.stage.scene.add(gem);
+  }
   private erect(s: Site): Rig {
     const land = LANDS[s.rank];
     const skin = new Skin('#ffe6a8', 0.004);
@@ -737,6 +816,8 @@ export class RealmWorld {
           r: [0.06 * i, 0, 0.05],
         });
       }
+    } else if (s.kind === 'cumbre') {
+      this.crown(rig, s, y0);
     } else {
       // A mouth in the rock: an arch of boulders, a mound behind it and what hangs in front.
       const [fx, fz] = [Math.sin(s.face), Math.cos(s.face)];
@@ -746,19 +827,15 @@ export class RealmWorld {
         fz * out - fx * side,
       ];
       const t = CAVE_THEMES[s.rank];
+      const wall = s.peak === undefined ? t.wall : ROCKS[s.rank];
       const rng = new Rng(s.rank * 31 + (s.n ?? 0) + 5);
       const rock = (p: V3, w: V3, i: number) =>
-        rig.add(
-          'all',
-          facet(new IcosahedronGeometry(1, 2)),
-          P(shade(t.wall, 0.86 + (i % 4) * 0.1)),
-          {
-            p,
-            s: w,
-            r: [i * 1.3, s.face + i * 0.7, 0],
-          },
-        );
-      rock(at(0, 1.3, -1.5), [3.3, 2.9, 2.5], 1);
+        rig.add('all', facet(new IcosahedronGeometry(1, 2)), P(shade(wall, 0.86 + (i % 4) * 0.1)), {
+          p,
+          s: w,
+          r: [i * 1.3, s.face + i * 0.7, 0],
+        });
+      rock(at(0, 1.3, -1.9), [3.3, 2.9, 2.5], 1);
       rock(at(-2.1, 0.7, -1), [2, 2.1, 1.9], 2);
       rock(at(2.1, 0.8, -1), [2.1, 2.3, 1.9], 3);
       for (let i = 0; i < 9; i++) {
@@ -770,15 +847,22 @@ export class RealmWorld {
         'all',
         new CircleGeometry(1.5, 22),
         { color: '#05060c', ink: false },
-        { p: at(0, 1.15, 1.12), r: [0, s.face, 0], s: [1, 1.12, 1] },
+        { p: at(0, 1.15, 1.5), r: [0, s.face, 0], s: [1, 1.12, 1] },
       );
-      // Something shines further in.
-      rig.add(
-        'all',
-        new CircleGeometry(0.75, 16),
-        { color: shade(t.lamp, 0.4), glow: 0.8, ink: false },
-        { p: at(0, 0.75, 1.15), r: [0, s.face, 0], s: [1, 0.8, 1] },
-      );
+      // The tunnel goes on, and something shines at the end of it.
+      const depth = [shade(wall, 0.1), shade(wall, 0.2), shade(t.lamp, 0.1), shade(t.lamp, 0.3)];
+      depth.forEach((color, i) => {
+        const r = 1.16 - i * 0.28;
+        rig.add(
+          'all',
+          new CircleGeometry(r, 18),
+          { color, glow: i > 1 ? 0.8 : 0.4, ink: false },
+          {
+            p: at((i % 2 ? -1 : 1) * i * 0.05, r * 0.96 + i * 0.05, 1.52 + i * 0.02),
+            r: [0, s.face, 0],
+          },
+        );
+      });
       for (let i = 0; i < 9; i++) {
         const x = -1.15 + i * 0.29;
         const top = 2.35 - x * x * 0.42;
@@ -809,6 +893,27 @@ export class RealmWorld {
           },
         );
       }
+      // Two lanterns of stone show from below that there is a way in.
+      if (s.peak !== undefined)
+        for (const k of [-1, 1]) {
+          const post = (g: BufferGeometry, p: Paint, y: number, w: V3 = [1, 1, 1]) =>
+            rig.add('all', facet(g), p, { p: at(k * 2.55, y, 2.5), s: w, r: [0, s.face, 0] });
+          post(new CylinderGeometry(0.34, 0.42, 0.3, 6), P('#a9acba'), 0.12);
+          post(new CylinderGeometry(0.15, 0.2, 1.1, 6), P('#a9acba'), 0.75);
+          post(new BoxGeometry(0.42, 0.4, 0.42), { color: '#ffd98a', glow: 1, ink: false }, 1.45);
+          for (const [i, j] of [
+            [-1, -1],
+            [-1, 1],
+            [1, -1],
+            [1, 1],
+          ])
+            // prettier-ignore
+            rig.add('all', box(0.07, 0.44, 0.07), P('#8d90a0'), {
+              p: at(k * 2.55 + i * 0.21, 1.45, 2.5 + j * 0.21),
+              r: [0, s.face, 0],
+            });
+          post(new ConeGeometry(0.52, 0.42, 4), P('#8d90a0'), 1.84);
+        }
       for (const k of [-1, 1])
         for (let i = 0; i < 4; i++)
           rig.add(
@@ -833,6 +938,7 @@ export class RealmWorld {
     }
     rig.bake();
     rig.root.position.set(s.x, y0, s.z);
+    if (s.kind === 'cueva' && s.peak !== undefined) rig.root.scale.setScalar(GRAND);
     this.stage.scene.add(rig.root);
     if (s.kind === 'ruina') this.light(s, []);
     return rig;
@@ -1201,6 +1307,7 @@ void main(){
     this.meadow?.dispose();
     this.sky.dispose();
     this.garden.dispose();
+    this.range.dispose();
     this.home.dispose();
     this.farm?.rig.dispose();
     this.land.forEach((l) => l.m.geometry.dispose());

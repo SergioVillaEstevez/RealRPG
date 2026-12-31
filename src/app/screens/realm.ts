@@ -84,6 +84,7 @@ import {
   doorOf,
   GONE,
   guardsOf,
+  GRAND,
   heightAt,
   LAND,
   House,
@@ -127,6 +128,7 @@ import {
   VALE,
   CRATER,
 } from '../core/realm';
+import { PEAKS, peakAt } from '../core/peaks';
 import { randomSeed, Rng } from '../core/rng';
 import { chestLoot, neighbour, pale, rollLoot } from '../core/rules';
 import { CueKey } from '../ui/cue';
@@ -176,7 +178,7 @@ type Act =
   | { kind: 'fuente'; source: Source }
   | { kind: 'talar'; prop: Prop }
   | { kind: 'pagina'; page: number }
-  | { kind: 'mirador' | 'tablilla' | 'cueva'; site: Site }
+  | { kind: 'mirador' | 'tablilla' | 'cueva' | 'cumbre'; site: Site }
   | { kind: 'piedra'; site: Site; stone: number }
   | { kind: 'brecha'; rift: Rift }
   | { kind: 'cofre'; chest: Cache }
@@ -505,11 +507,22 @@ const CHART = 1024;
       @if (gate(); as g) {
         <div class="over">
           <div class="win stack" role="dialog" aria-label="Brecha">
-            <h1>{{ cave(g) ? 'Cueva escondida' : 'Brecha de rango ' + ranks[g.rank] }}</h1>
+            <h1>
+              {{
+                deep(g)
+                  ? 'Cueva de la montaña'
+                  : cave(g)
+                    ? 'Cueva escondida'
+                    : 'Brecha de rango ' + ranks[g.rank]
+              }}
+            </h1>
             <p class="impact" [style.color]="colors[g.rank]">
               {{ (cave(g) ? caves : dungeons)[g.rank].name }}
             </p>
             <p class="dim">{{ (cave(g) ? caves : dungeons)[g.rank].text }}</p>
+            @if (deep(g)) {
+              <p style="color: var(--gold)">Baja mucho más que las demás, y guarda más cofres.</p>
+            }
             @if (!allowed(g)) {
               <p>Te rechaza. Vuelve cuando seas nivel {{ levels[g.rank] - 3 }}.</p>
             } @else {
@@ -842,6 +855,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.game.setMode('virtual');
     const s = (this.stage = new Stage(this.canvas().nativeElement, { open: true, bloom: 0.22 }));
     s.camera.fov = 48;
+    this.game.unearth();
     raiseAll(this.game.save()!.built ?? []);
     this.world = new RealmWorld(s, this.at);
     this.estate = new Estate(s, this.world.haze, this.game.save()!.hero.look.aura);
@@ -2211,7 +2225,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
 
     const region = regionAt(this.at.x, this.at.z);
     const land = landAt(this.at.x, this.at.z);
-    const name = town >= 0 ? TOWNS[town].name : landName(land).name;
+    const peak = PEAKS[peakAt(this.at.x, this.at.z, -12)];
+    const name = town >= 0 ? TOWNS[town].name : (peak ?? landName(land)).name;
     this.region.set(region);
     this.land.set(land);
     if (name !== this.spot) {
@@ -2227,7 +2242,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
           ? `Peligro: monstruos de nivel ${RAID_LEVEL[region]} o más`
           : town >= 0
             ? 'Zona segura'
-            : landName(land).text,
+            : (peak ?? landName(land)).text,
       );
     }
     // The way to the nearest rift one may enter.
@@ -2291,10 +2306,13 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (site) {
       const key = siteKey(site);
       const [fx, fz] = [Math.sin(site.face), Math.cos(site.face)];
-      const front = { x: site.x + fx * 2.2, z: site.z + fz * 2.2 };
+      const out = 2.2 * (site.kind === 'cueva' && site.peak !== undefined ? GRAND : 1);
+      const front = { x: site.x + fx * out, z: site.z + fz * out };
       if (site.kind === 'mirador' && by(site, 3.6)) return { kind: 'mirador', site };
       if (site.kind === 'cueva' && by(front, 2) && !this.used('cv:' + site.rank + (site.n ?? '')))
         return { kind: 'cueva', site };
+      if (site.kind === 'cumbre' && by(site, 3) && !this.finds().has(key))
+        return { kind: 'cumbre', site };
       if (site.kind === 'ruina' && !this.finds().has(key)) {
         if (by(site, 2.1)) return { kind: 'tablilla', site };
         const stone = stonesOf(site).findIndex((p) => by(p, 1.9));
@@ -2408,6 +2426,8 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         return { icon: 'tower', label: 'Subir' };
       case 'cueva':
         return { icon: 'portal', label: 'Entrar' };
+      case 'cumbre':
+        return { icon: 'crown', label: 'Conquistar' };
       case 'piedra':
         return { icon: 'star', label: SYMBOLS[a.stone].name };
     }
@@ -2446,6 +2466,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         break;
       case 'mirador':
         this.climb(a.site);
+        break;
+      case 'cumbre':
+        this.conquer(a.site);
         break;
       case 'cueva':
         // From now on it is on the map.
@@ -2747,6 +2770,26 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       this.game.did({ do: 'ruina', id: s.rank });
     });
   }
+  /** The first time on the top of a mountain. */
+  private conquer(s: Site) {
+    const peak = PEAKS[s.peak!];
+    this.act.set(null);
+    if (!this.game.found(siteKey(s))) return;
+    const done = PEAKS.filter((_, i) => this.finds().has('k' + i)).length;
+    this.caught = true;
+    this.stage.pillar(this.spot3(s, 0), '#ffe08a', 2.6);
+    this.stage.shake = 0.5;
+    sound.fx('legendario', { late: 0.3 });
+    this.say(peak.name, '#ffd257', `Cumbre ${done} de ${PEAKS.length}`);
+    this.later(1500, () => {
+      this.caught = false;
+      const { level, hero } = this.game.save()!;
+      const rank = Math.min(5, s.rank + 1) as Rank;
+      const loot = chestLoot(randomSeed(), rank, level, hero.cls, 'armas');
+      loot.essence += 10 + (peak.high > 100 ? 15 : 0);
+      this.found.set({ title: 'Cumbre conquistada', loot, overflow: this.game.collect(loot) });
+    });
+  }
   private climb(s: Site) {
     this.dismount();
     this.flight = { t: 0, site: s };
@@ -2893,6 +2936,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
   protected cave(r: Rift) {
     return r.key.startsWith('cv');
   }
+  /** Those of the mountains go further down. */
+  protected deep(r: Rift) {
+    return this.cave(r) && Number(r.key.slice(4)) >= 10;
+  }
 
   /* ---------- mount and menu ---------- */
   protected saddle() {
@@ -2973,7 +3020,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     this.keep();
     this.caught = true;
     if (this.game.run()?.rift?.key !== r.key)
-      this.game.startRun(r.rank, { key: r.key, until: r.until }, this.cave(r));
+      this.game.startRun(r.rank, { key: r.key, until: r.until }, this.cave(r), this.deep(r));
     this.veil.set(true);
     this.later(320, () => void this.router.navigateByUrl('/mazmorra'));
   }
@@ -3141,7 +3188,10 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     };
     for (const s of this.near) mark(s, s.kind === 'pesca' ? '#bfe6ff' : '#9cf07a', 2.5);
     TOWNS.forEach((t) => mark(t, '#7fd4ff', 7, this.gap(t) < 420));
-    for (const s of sites()) if (s.kind === 'mirador') mark(s, '#ff8f6b', 5);
+    for (const s of sites()) {
+      if (s.kind === 'mirador') mark(s, '#ff8f6b', 5);
+      if (s.kind === 'cumbre' && !this.finds().has(siteKey(s))) mark(s, '#ffd257', 5);
+    }
     for (const c of camps())
       if (this.gap(c) < 90) mark(c, this.used(campChest(c)) ? '#8b8fa8' : '#ffb347', 6);
     for (const p of this.game.save()?.built ?? [])

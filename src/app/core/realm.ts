@@ -1,3 +1,4 @@
+import { lift, mouthsOf, peakAt, PEAKS, trailGap } from './peaks';
 import { dungeonLevel } from './dungeon';
 import { FARM, FARM_BLOCKS, FARM_HOUSES, onFarm, onLand } from './farm';
 import { Encounter, MonsterId, Rank } from './models';
@@ -38,7 +39,7 @@ const lattice = (x: number, z: number) => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const smooth = (x: number, z: number) => {
+export const smooth = (x: number, z: number) => {
   const [i, j] = [Math.floor(x), Math.floor(z)];
   const [a, b] = [x - i, z - j];
   const [u, v] = [a * a * (3 - 2 * a), b * b * (3 - 2 * b)];
@@ -844,7 +845,7 @@ export function heights(): Float32Array {
         h *= Math.min(1, Math.max(0, (d - 3) / 12));
         hill *= Math.min(1, Math.max(0, (d - 6) / 40));
       }
-      h = mould(x, z, h + hill, gap);
+      h = lift(x, z, mould(x, z, h + hill, gap), smooth);
       // Lords do not live under water.
       for (const u of UNIQUES) {
         const k = Math.min(1, (26 - Math.hypot(x - u.x, z - u.z)) / 12);
@@ -874,28 +875,40 @@ export function heightAt(x: number, z: number): number {
 }
 
 /* ---------- places worth finding ---------- */
-export type SiteKind = 'mirador' | 'ruina' | 'cueva';
+export type SiteKind = 'mirador' | 'ruina' | 'cueva' | 'cumbre';
 export interface Site extends At {
   kind: SiteKind;
   rank: Rank;
   /** Second of its kind in the region. */
   n?: number;
+  /** The mountain it is on. */
+  peak?: number;
   /** Way it looks. */
   face: number;
   /** Round things one bumps into. */
   blocks: { x: number; z: number; r: number }[];
 }
 /** Metres kept clear of trees around each one. */
-const ROOM: Record<SiteKind, number> = { mirador: 6, ruina: 9, cueva: 7 };
+const ROOM: Record<SiteKind, number> = { mirador: 6, ruina: 9, cueva: 7, cumbre: 8 };
 /** The four stones of a ruin, always in the same corners. */
 export const stonesOf = (s: Site): At[] =>
   [0, 1, 2, 3].map((i) => {
     const a = s.face + 0.9 + i * 1.5;
     return { x: s.x + Math.sin(a) * 4.6, z: s.z + Math.cos(a) * 4.6 };
   });
-export const siteKey = (s: Site) => s.kind[0] + s.rank + (s.n ? '-' + s.n : '');
+export const siteKey = (s: Site) =>
+  s.kind === 'cumbre' ? 'k' + s.peak : s.kind[0] + s.rank + (s.n ? '-' + s.n : '');
+/** How much bigger the doors of the caves in the mountains are. */
+export const GRAND = 1.7;
+/** The rock on both sides of the door of a cave, and the one behind. */
+const jambs = (x: number, z: number, face: number, k: number) =>
+  [-1, 1, 0].map((s) => ({
+    x: x + Math.sin(face + s * 1.9) * (s ? 1.9 : -0.9) * k,
+    z: z + Math.cos(face + s * 1.9) * (s ? 1.9 : -0.9) * k,
+    r: (s ? 1.25 : 1.7) * k,
+  }));
 let places: Site[] | undefined;
-/** A watchtower, a ruin and two hidden caves in each region. They never move. */
+/** A watchtower, a ruin and three hidden caves in each region, and what the mountains hold. */
 export function sites(): Site[] {
   if (places) return places;
   const out: Site[] = [];
@@ -934,15 +947,21 @@ export function sites(): Site[] {
             ? [{ x, z, r: 1.9 }]
             : kind === 'ruina'
               ? [...stonesOf(s).map((p) => ({ ...p, r: 0.6 })), { x, z, r: 0.75 }]
-              : [-1, 1, 0].map((k) => ({
-                  x: x + Math.sin(face + k * 1.9) * (k ? 1.9 : -0.9),
-                  z: z + Math.cos(face + k * 1.9) * (k ? 1.9 : -0.9),
-                  r: k ? 1.25 : 1.7,
-                }));
+              : jambs(x, z, face, 1);
         out.push(s);
         break;
       }
     }
+  });
+  PEAKS.forEach((p, peak) => {
+    const { rank } = p;
+    mouthsOf(p).forEach((m, i) => {
+      const n = 10 + peak * 2 + i;
+      const { x, z, face } = m;
+      out.push({ kind: 'cueva', rank, n, peak, x, z, face, blocks: jambs(x, z, face, GRAND) });
+    });
+    const at = { x: p.x, z: p.z };
+    out.push({ kind: 'cumbre', rank, peak, ...at, face: p.from, blocks: [{ ...at, r: 1.1 }] });
   });
   return (places = out);
 }
@@ -1232,6 +1251,16 @@ export function propIn(i: number, j: number): Prop | null {
     camps().every((c) => Math.hypot(c.x - x, c.z - z) > CAMP + 2.5)
   ) {
     const size = rng.range(0.8, 1.35);
+    const up = peakAt(x, z);
+    if (up >= 0) {
+      const t = heightAt(x, z) / PEAKS[up].high;
+      // Woods at the foot, a few pines among the rocks, and nothing at all near the top.
+      const no = trailGap(up, x, z) < 4.6 || t > 0.78 || (kind !== 'roca' && steep(x, z));
+      if (no || (t > 0.4 && kind !== 'alto' && kind !== 'roca')) {
+        props.set(key, null);
+        return null;
+      }
+    }
     prop = {
       kind,
       x,
@@ -1257,6 +1286,14 @@ export function propsNear(at: At, d: number): Prop[] {
 }
 
 /* ---------- walking ---------- */
+/** Too much of a slope to stand on for long. */
+function steep(x: number, z: number): boolean {
+  if (peakAt(x, z) < 0) return false;
+  const h = heightAt(x, z);
+  return [0, 1, 2, 3].some(
+    (k) => Math.abs(heightAt(x + Math.sin(k * 1.571) * 1.8, z + Math.cos(k * 1.571) * 1.8) - h) > 1,
+  );
+}
 const wet = (x: number, z: number) => heightAt(x, z) < WATER - 0.45;
 /** Moves a round body, sliding along trees, houses, walls and shores. */
 /** Where one walks: how high it is, and what gets in the way. */
@@ -1276,7 +1313,10 @@ export function wander(at: At, dx: number, dz: number, r: number): At {
     const old = { x, z };
     const here = heightAt(x, z);
     /** Not into the water, nor up a wall of rock. */
-    const shut = (a: number, b: number) => wet(a, b) || heightAt(a, b) - here > 0.95;
+    const step = Math.max(Math.abs(dx), Math.abs(dz)) / n;
+    // The mountains are climbed by their trail, or from the air.
+    const most = peakAt(x, z) < 0 ? 0.95 : 0.01 + step * 1.25;
+    const shut = (a: number, b: number) => wet(a, b) || heightAt(a, b) - here > most;
     if (!shut(x + dx / n, z)) x += dx / n;
     if (!shut(x, z + dz / n)) z += dz / n;
     const push = (px: number, pz: number, reach: number) => {
@@ -1351,12 +1391,19 @@ export const LAND: Ground = {
 /* ---------- what the clock brings ---------- */
 const MINUTE = 60_000;
 /** Dry open ground, away from towns and roads. */
-const wild = (x: number, z: number, road: number) =>
+const open = (x: number, z: number, road: number) =>
   Math.hypot(x, z) < EDGE - 8 &&
   townAt(x, z, 9) < 0 &&
   !onLand(x, z, 9) &&
   roadGap(x, z) > road &&
   heightAt(x, z) > WATER + 0.3;
+/** The same, and off the mountains: for what never moves. */
+const wild = (x: number, z: number, road: number) => peakAt(x, z, 4) < 0 && open(x, z, road);
+/** The same, but on a mountain only by its trail. */
+function calm(x: number, z: number, road: number): boolean {
+  const n = peakAt(x, z);
+  return open(x, z, road) && (n < 0 || trailGap(n, x, z) < 3);
+}
 
 /** Keeps what has been worked out for each square of land while its time lasts. */
 function remember<T>() {
@@ -1481,7 +1528,7 @@ function roamerIn(i: number, j: number, slot: number, dark: boolean): Roamer | n
   const rng = new Rng(seedOf('m', i, j, slot));
   const x = (i + rng.range(0.25, 0.75)) * BLOCK;
   const z = (j + rng.range(0.25, 0.75)) * BLOCK;
-  if (rng.next() > 0.85 || !wild(x, z, 5)) return null;
+  if (rng.next() > 0.85 || !calm(x, z, 5)) return null;
   if (taken(x, z, 26) || Math.hypot(x - ARRIVAL.x, z - ARRIVAL.z) < PEACE) return null;
   if (onLand(x, z, 40)) return null;
   const rank = regionAt(x, z);
@@ -1551,7 +1598,7 @@ const riftsOf = (slot: number): Rift[] =>
     for (let tries = 0; out.length < 6 && tries < 1400; tries++) {
       const [a, d] = [rng.range(0, Math.PI * 2), rng.range(95, 355)];
       const [x, z] = [r.x + Math.cos(a) * d, r.z + Math.sin(a) * d];
-      if (regionAt(x, z) !== rank || !wild(x, z, 6) || !bare(x, z)) continue;
+      if (regionAt(x, z) !== rank || !calm(x, z, 6) || !bare(x, z)) continue;
       if (taken(x, z, 22)) continue;
       if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 90)) continue;
       out.push({
@@ -1588,7 +1635,7 @@ function cacheIn(i: number, j: number, midnight: number): Cache | null {
     const x = (i + rng.range(0.1, 0.9)) * B;
     const z = (j + rng.range(0.1, 0.9)) * B;
     if (
-      wild(x, z, 4) &&
+      calm(x, z, 4) &&
       bare(x, z) &&
       !camps().some((c) => Math.hypot(c.x - x, c.z - z) < CAMP + 4)
     )
@@ -1639,7 +1686,7 @@ function sourceIn(i: number, j: number, slot: number): Source | null {
         (q) => heightAt(x + Math.cos(q * 0.785) * 4.4, z + Math.sin(q * 0.785) * 4.4) > WATER + 0.1,
       );
       if (shore) kind = 'pesca';
-    } else if (dice < 0.74 && wild(x, z, 3.4) && bare(x, z))
+    } else if (dice < 0.74 && calm(x, z, 3.4) && bare(x, z))
       kind = dice < 0.34 ? 'planta' : dice < 0.46 ? 'escudo' : dice < 0.68 ? 'veta' : 'diamante';
     if (!kind || camps().some((c) => Math.hypot(c.x - x, c.z - z) < CAMP + 2)) continue;
     if (sites().some((s) => Math.hypot(s.x - x, s.z - z) < ROOM[s.kind])) continue;

@@ -124,7 +124,7 @@ describe('virtual world', () => {
         if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(20);
 
     // Towers, ruins, caves, pages and lost people.
-    expect(new Set(sites().map(siteKey)).size).toBe(30);
+    expect(new Set(sites().map(siteKey)).size).toBe(66);
     for (const p of sites()) {
       expect(can({ x: p.x + Math.sin(p.face) * 2.6, z: p.z + Math.cos(p.face) * 2.6 }, 1.5)).toBe(
         true,

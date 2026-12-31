@@ -160,7 +160,7 @@ void main(){
   float snow=smoothstep(66.,92.,h+(mid.g-.5)*30.-steep*9.);
   vec3 rock=mix(vec3(.25,.31,.25),vec3(.43,.41,.46),smoothstep(26.,54.,h+(mid.r-.5)*22.))*(.8+.4*fine.g);
   rock=mix(rock,vec3(.9,.94,1.),snow);
-  c=mix(c,rock,out_);
+  c=mix(c,rock,max(out_,smoothstep(20.,38.,h)*.85));
   c*=mix(vec3(.4,.43,.6),vec3(1.24,1.19,1.08),smoothstep(-.05,.98,lit));
   // Lines of the same height, like those of a good map.
   float gap=px<.32?2.:px<.8?5.:12.; float l=h/gap, wd=fwidth(l);
@@ -687,6 +687,11 @@ export class Chart {
         1.5 * k,
         '#0b0a14',
       );
+    }
+    if (s.kind === 'cumbre') {
+      this.dot(x + 0.8 * k, y + 1.2 * k, 3 * k, 'rgba(12,16,34,.35)');
+      this.dot(x, y, 2.8 * k, '#e9e4d8');
+      return this.dot(x, y, 1.3 * k, '#ffc44c');
     }
     this.dot(x, y, 6 * k, 'rgba(150,140,128,.5)');
     this.dot(x, y, 1.4 * k, '#cfc4b0');

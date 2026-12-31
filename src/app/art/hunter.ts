@@ -1,3 +1,4 @@
+import { WARRIORS } from './guise';
 import { isHere, Puppet } from './vroid';
 import { ClassId, Hero, Item, Slot } from '../core/models';
 import { Hold, holdOf } from '../core/styles';
@@ -1888,6 +1889,7 @@ export function buildHunter(hero: Hero, equip: Partial<Record<Slot, Item>>): Act
 /** The one that is not drawn here: only the weapon is, and the bones that move it. */
 function buildPuppet(rig: Rig, hero: Hero, equip: Partial<Record<Slot, Item>>): Actor {
   arm(rig, hero, equip);
+  WARRIORS.find((w) => w.id === hero.look.guise)?.wield?.(rig);
   const puppet = new Puppet(rig, hero.look, !!equip.arma && hero.cls === 'guerrero', equip);
   const a = finish(rig, hero, equip, puppet.stature);
   a.puppet = puppet;

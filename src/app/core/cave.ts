@@ -8,14 +8,17 @@ interface Spot {
 }
 const W = 47;
 const EDGE = 5;
-/** Chambers on the way to the bottom, and those one finds by getting lost. */
-const ROAD = 5;
 const gap = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
 
-/** A cave dug by water: chambers without corners, joined by tunnels that wind. Nothing is locked. */
-export function cavern(seed: number, rank: Rank, level: number): Layout {
+/**
+ * A cave dug by water: chambers without corners, joined by tunnels that wind. Nothing is locked.
+ * Those of the mountains are `deep`: more chambers on the way, and more to find by getting lost.
+ */
+export function cavern(seed: number, rank: Rank, level: number, deep = false): Layout {
   const rng = new Rng(seed);
-  const D = 92;
+  /** Chambers on the way to the bottom. */
+  const ROAD = deep ? 8 : 5;
+  const D = deep ? 138 : 92;
   const tiles = new Uint8Array(W * D);
   const dig = (x: number, z: number, r: number, v: number, rag = 0) => {
     const [a, b] = [rng.range(0, 6), rng.range(0, 6)];
@@ -42,8 +45,8 @@ export function cavern(seed: number, rank: Rank, level: number): Layout {
     z -= rng.range(13, 15.5);
   }
   const boss = room('jefe', W / 2 + side * rng.range(0, 4), z - 1, 8);
-  // Three nooks on the free side of a chamber: treasure, water and more treasure.
-  const nooks = ([1, 2, 3] as const).map((n) => {
+  // Nooks on the free side of a chamber: treasure, water and more treasure.
+  const nooks = (deep ? [1, 2, 3, 5, 6, 7] : [1, 2, 3]).map((n) => {
     const r = rooms[n];
     const away = r.x < W / 2 ? 1 : -1;
     return {
@@ -116,10 +119,11 @@ export function cavern(seed: number, rank: Rank, level: number): Layout {
     pack(2, 2),
     pack(3, rng.int(1, 2)),
     pack(4, 2),
-    pack(nooks[2].from + 5, 1),
-    { room: 5, x: boss.x, z: boss.z - 1, monster: chief, count: 1, boss: true },
+    ...(deep ? [pack(5, 2), pack(6, 2), pack(7, 3)] : []),
+    ...nooks.slice(2).map((n) => pack(rooms.indexOf(n.at), 1)),
+    { room: ROAD, x: boss.x, z: boss.z - 1, monster: chief, count: 1, boss: true },
   ];
-  const [first, water, last] = nooks.map((n) => rooms.indexOf(n.at));
+  const [first, water, last, ...more] = nooks.map((n) => rooms.indexOf(n.at));
   const spring = place(rooms[water], 1.5, 0, 0.3);
   const portal = place(boss, 1.4, 0.4, 0.6);
   // The one of the boss is always the fourth.
@@ -127,9 +131,10 @@ export function cavern(seed: number, rank: Rank, level: number): Layout {
     { room: first, ...place(rooms[first], 0.9, 0, 0.5), kind: 'cofre' },
     { room: last, ...place(rooms[last], 0.9, 0.2, 0.6), kind: 'cofre' },
     { room: 4, ...place(rooms[4], 0.9, 0.4, 0.7), kind: 'cofre' },
-    { room: 5, ...place(boss, 1.2, 0.35, 0.6), kind: 'jefe' },
+    { room: ROAD, ...place(boss, 1.2, 0.35, 0.6), kind: 'jefe' },
+    ...more.map((room) => ({ room, ...place(rooms[room], 0.9, 0, 0.5), kind: 'cofre' as const })),
   ];
-  const veins = [1, 2, 3, 4, first, last, 5].flatMap((i) =>
+  const veins = [1, 2, 3, 4, first, last, ...(deep ? [5, 6, 7, ...more] : []), ROAD].flatMap((i) =>
     Array.from({ length: rng.int(1, 2) }, () => ({
       ...place(rooms[i], 0.9, 0.55, 0.85),
       rare: rng.next() < 0.3,
@@ -176,14 +181,24 @@ export function cavern(seed: number, rank: Rank, level: number): Layout {
 }
 
 /** The ground of a run, be it a dungeon or a cave. */
-export const mapOf = (r: Pick<Run, 'seed' | 'rank' | 'level' | 'cave'>) =>
-  (r.cave ? cavern : layout)(r.seed, r.rank, r.level);
+export const mapOf = (r: Pick<Run, 'seed' | 'rank' | 'level' | 'cave' | 'deep'>) =>
+  r.cave ? cavern(r.seed, r.rank, r.level, r.deep) : layout(r.seed, r.rank, r.level);
 
-export function newCave(seed: number, rank: Rank, playerLevel: number): Run {
+export function newCave(seed: number, rank: Rank, playerLevel: number, deep = false): Run {
   const level = dungeonLevel(rank, playerLevel);
-  const { x, z } = cavern(seed, rank, level).rooms[0];
+  const { x, z } = cavern(seed, rank, level, deep).rooms[0];
   return {
-    ...{ v: RUN_VERSION, seed, rank, level, x, z, face: Math.PI, cave: true },
+    ...{
+      v: RUN_VERSION,
+      seed,
+      rank,
+      level,
+      x,
+      z,
+      face: Math.PI,
+      cave: true,
+      ...(deep && { deep }),
+    },
     ...{ dead: [], opened: [], seen: [0], key: false, door: true, drunk: false },
   };
 }

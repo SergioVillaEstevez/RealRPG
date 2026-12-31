@@ -32,6 +32,7 @@ import {
   TOWNS,
   UNIQUES,
 } from '../core/realm';
+import { PEAKS } from '../core/peaks';
 import { GameService } from '../core/game.service';
 import { Rank } from '../core/models';
 import { MASTERS, SCHOOLS } from '../core/fighters';
@@ -375,12 +376,25 @@ export class Atlas implements AfterViewInit, OnDestroy {
         ? [
             {
               ...{ ...at, kind: 'cueva', icon: 'rock', color: '#9ff0d8' },
-              name: CAVES[s.rank].name,
+              name: s.peak === undefined ? CAVES[s.rank].name : `Cueva: ${PEAKS[s.peak].name}`,
               sub: `Cueva, nivel ${RAID_LEVEL[s.rank]}`,
               text: CAVES[s.rank].text,
             },
           ]
         : [];
+    if (s.kind === 'cumbre') {
+      const { name, text, high } = PEAKS[s.peak!];
+      return [
+        {
+          ...{ ...at, kind: 'lugar', icon: 'crown', color: '#ffd257', done: found },
+          name,
+          sub: `Montaña de ${high} metros`,
+          text: found
+            ? `${text}. Ya la has conquistado.`
+            : `${text}. Hay un sendero que da la vuelta hasta la cumbre. También se puede volar.`,
+        },
+      ];
+    }
     if (s.kind === 'mirador')
       return [
         {

@@ -8,6 +8,7 @@ import {
   Group,
   LinearMipmapLinearFilter,
   Matrix4,
+  Mesh,
   Quaternion,
   ShaderMaterial,
   Skeleton,
@@ -27,11 +28,16 @@ import { Fingers } from './fingers';
 import { riseOf } from './limbs';
 import type { Fine } from './wear';
 import { piecesFor } from '../core/figure';
+import { WARRIORS } from './guise';
+import { CEL_GLSL } from './cel';
+import { HIDE_GLSL } from './hide';
+import { reshaper } from './reshape';
+import type { Warrior } from './smith';
 import { bringMoves } from './moves';
 import { DENT_GLSL, NATURE_GLSL } from './nature';
 import { level } from './quality';
 import { bracerOf, STRAPS } from './straps';
-import { armourFor, isFull, Mould, originOf, SEATS } from './plate';
+import { armourFor, isFull, Mould, originOf } from './plate';
 
 /**
  * Figures made of pieces from VRoid Studio: a body, a face and some hair that fit on each other.
@@ -348,6 +354,9 @@ uniform float uTime, uOutline, uFlash, uDissolve, uDim, uHaze, uHole, uGhost, uT
 uniform vec4 uCloth;
 // Second colour of a tight suit, and whether it has a mark on the chest.
 uniform vec4 uTrim;
+// Light of the spirit that one has turned into, and what it is made of.
+uniform vec4 uCurse;
+uniform float uHeat;
 // Second skin: up to where on the neck, from where the hands, and whether they have gloves.
 uniform vec3 uWrap;
 uniform float uFace, uLocks, uOver;
@@ -365,6 +374,10 @@ uniform sampler2D uSoft;
 // How much sooner the small things go in a phone that has little to spare.
 uniform float uFine;
 ${FLESH_GLSL}
+#ifdef HIDE
+${CEL_GLSL}
+${HIDE_GLSL}
+#endif
 #endif
 ${GRAIN}
 float h(vec3 p) { return fract(sin(dot(floor(p * 34.), vec3(12.99, 78.23, 37.72))) * 43758.5); }
@@ -424,6 +437,9 @@ void main() {
   }
   bool hair = m.r > .5, skin = m.g > .5, eye = uFace > .5 && vWhat > 1.5;
   if (uOutline > 0.) {
+    #ifdef HIDE
+    base = uCloth.rgb;
+    #endif
     vec3 line = base * (hair ? vec3(.2) : skin ? vec3(.34, .16, .16) : vec3(.18));
     gl_FragColor = vec4(mix(mix((line + vec3(.004, .003, .01)) * uTone, uFlashColor, uFlash), uFog, haze), 1.);
     #include <colorspace_fragment>
@@ -432,7 +448,7 @@ void main() {
   vec3 v = normalize(cameraPosition - vW), n = normalize(vN);
   if (dot(n, v) < 0. && !eye) n = -n;
   vec3 whole = n;
-  float groove = 1., gloss = 0., open = 1., oil = 0.;
+  float groove = 1., gloss = 0., open = 1., oil = 0., ember = 0.;
   #ifdef BODY
   if (uCloth.a < 1.5) open = smoothstep(.04, .82, texture2D(uSoft, vM).r);
   if (skin) {
@@ -456,6 +472,13 @@ void main() {
     vec3 o = normalize(vO);
     vec2 q = flat2(vP, o);
     float relief = 0.;
+    #ifdef HIDE
+    if (true) {
+      // Not a person: rock, ice, fur, shell, light or smoke.
+      base = hideOf(vP, o, v, whole);
+      ember = kindle;
+    } else
+    #endif
     if (uCloth.a > 1.5) {
       // A suit made to fight: tight over the muscles, in two colours with a line between them.
       vec2 body = brawnOf(vP, o), w = weave(q, 190.);
@@ -471,6 +494,7 @@ void main() {
       base *= .9 + .2 * texture2D(nMap, q * 3.1).r;
       relief = body.x * mix(.7, 2.1, uReach.w) + max(cut.z, cut.w * uTrim.a) * .35;
       gloss = .5 + .4 * cut.y;
+
       oil = smoothstep(.5, 1., body.x) * .8 * near;
     } else {
       // Cloth: its own threads, and the painted folds as real ones.
@@ -544,10 +568,18 @@ void main() {
     vec3 rc = mix(uRimA, uRimB, smoothstep(-.3, .3, whole.x));
     c += rim * (skin ? base * .18 + rc * .06 : base * .4 + rc * .16) * .8;
   }
+  #ifdef HIDE
+  c = celOf(base, whole, v, key, uCurse.a == 3. || uCurse.a == 5. ? .7 : 0., uRimA);
+  #endif
   c *= mix(vec3(1.), vec3(.56, .6, .76), under);
   vec3 glare = lamps(vW, n);
   c = c * uTone + base * glare * .8;
   c *= uDim * min(1., .84 / max(.001, max(c.r, max(c.g, c.b))));
+  if (uCurse.a > .5) {
+    float beat = .85 + .15 * sin(uTime * 2.4 + vP.y * 5.) + uHeat * .5;
+    // Two flat tones here too: the colour outside, and nearly white inside.
+    c = mix(c, mix(uCurse.rgb, pow(uCurse.rgb, vec3(.5)), step(.8, ember)) * beat, step(.4, ember));
+  }
   float lum = dot(c, vec3(.3, .55, .15));
   c = mix(c, uHue * (.18 + lum * 1.5), uTinge);
   if (uGhost > 0.) {
@@ -602,7 +634,8 @@ const SIDES = [
   ['L', 'left', 1],
   ['R', 'right', -1],
 ] as const;
-const [Y, Z] = [new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
+const [X, Y, Z] = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
+const BENT = new Quaternion();
 const NUDGE = new Quaternion();
 /** From arms open to arms down. */
 const DROP = { L: new Quaternion(), R: new Quaternion() };
@@ -641,6 +674,29 @@ const homeOf = (at: Vector3, k = 1, arm = false) =>
   new Matrix4()
     .makeScale(arm ? k : 1, arm ? 1 : k, 1)
     .multiply(new Matrix4().makeTranslation(-at.x, -at.y, -at.z));
+const others = new Map<string, Piece>();
+/** The same body with the measures of who it has turned into, and without what will not be seen. */
+function changed(p: Piece, who: Warrior): Piece {
+  const old = others.get(who.id);
+  if (old) return old;
+  const home = new Map(p.info.bones.map((b) => [b.n, b.at]));
+  const to = reshaper((n) => home.get(n)!, who.build);
+  const geometry = p.geometry.clone();
+  const at = geometry.attributes['position'] as BufferAttribute;
+  // Its feet are its own.
+  const boot = home.get('leftFoot')![1] + 0.03;
+  const all = [...(geometry.index!.array as Uint16Array)];
+  const kept: number[] = [];
+  for (let i = 0; i < all.length; i += 3)
+    if (Math.max(at.getY(all[i]), at.getY(all[i + 1]), at.getY(all[i + 2])) > boot)
+      kept.push(all[i], all[i + 1], all[i + 2]);
+  geometry.setIndex(kept);
+  for (let i = 0; i < at.count; i++) at.setXYZ(i, ...to([at.getX(i), at.getY(i), at.getZ(i)]));
+  const bones = p.info.bones.map((b) => ({ ...b, at: to(b.at) }));
+  const made = { ...p, geometry, info: { ...p.info, bones, springs: [] } };
+  others.set(who.id, made);
+  return made;
+}
 export class Puppet {
   readonly group = new Group();
   private readonly bones: Record<string, Bone> = {};
@@ -662,6 +718,12 @@ export class Puppet {
   private toil = 0;
   private lung = 0;
   fingers!: Fingers;
+  /** Who it has turned into, if it is not itself. */
+  readonly guise?: Warrior;
+  /** What turns or floats by itself, and where it rests. */
+  private readonly alive: Record<string, { bone: Bone; home: Vector3 }> = {};
+  private readonly heat = { value: 0 };
+  private age = Math.random() * 40;
   /** Which hands hold something. */
   readonly full = { L: false, R: false };
   /** Where each joint is once it has grown; `rest` is where the model was drawn. */
@@ -682,10 +744,12 @@ export class Puppet {
     private readonly equip: Partial<Record<Slot, Item>> = {},
   ) {
     const names = piecesOf(look.body, piecesFor(look));
-    if (isFull(equip.pecho) || look.masked) names.body = UNDER[look.body];
-    const [body, face, hair] = [names.body, names.face, names.hair].map((n) =>
+    this.guise = WARRIORS.find((w) => w.id === look.guise);
+    if (isFull(equip.pecho) || look.masked || this.guise) names.body = UNDER[look.body];
+    const [plain, face, hair] = [names.body, names.face, names.hair].map((n) =>
       here.get(n + tail(look))!,
     );
+    const body = this.guise ? changed(plain, this.guise) : plain;
     const { info } = body;
     info.bones.forEach((b) => {
       const bone = (this.bones[b.n] = new Bone());
@@ -714,14 +778,14 @@ export class Puppet {
     this.dress(
       body,
       info.bones.map((b) => this.bones[b.n]),
-      new Vector2(equip.casco ? this.rest['head'].y - 0.01 : 9, -9),
+      new Vector2(equip.casco || this.guise ? this.rest['head'].y - 0.01 : 9, -9),
     );
     this.hang(
       body,
       info.bones.map((b) => this.bones[b.n]),
       1,
     );
-    for (const p of [face, hair]) {
+    for (const p of this.guise ? [] : [face, hair]) {
       // It is stretched until its seam falls on that of this head.
       const [mine, its] = [info.seam, p.info.seam];
       const seat = new Bone();
@@ -776,23 +840,34 @@ export class Puppet {
     const face = !!p.geometry.attributes['blink'];
     const flesh = p.info.flesh ?? [1, 1, 1];
     const suit = look.masked && look.hero;
-    const full = isFull(equip.pecho) || !!suit;
+    const { guise } = this;
+    const full = isFull(equip.pecho) || !!suit || !!guise;
     const tone = suit
       ? suit.suit
-      : full
-        ? mix(paletteOf(equip.pecho!).dark, paletteOf(equip.pecho!).cloth, 0.4)
-        : look.cloth;
+      : guise
+        ? guise.suit[0]
+        : full
+          ? mix(paletteOf(equip.pecho!).dark, paletteOf(equip.pecho!).cloth, 0.4)
+          : look.cloth;
     const dye = new Color(tone ?? '#fff');
     const cloth = new Vector4(dye.r, dye.g, dye.b, full ? 2 : tone ? 1 : 0);
     const second = new Color(
-      suit ? suit.cape : full ? mix(paletteOf(equip.pecho!).dark, '#08080c', 0.35) : '#000',
+      suit
+        ? suit.cape
+        : guise
+          ? guise.suit[1]
+          : full
+            ? mix(paletteOf(equip.pecho!).dark, '#08080c', 0.35)
+            : '#000',
     );
-    const trim = new Vector4(second.r, second.g, second.b, suit ? 1 : 0);
+    const trim = new Vector4(second.r, second.g, second.b, suit || guise ? 1 : 0);
+    const curse = new Color(guise?.glow ?? '#000');
     const wrap = new Vector3(
       full && p.info.flesh && !face ? this.rest['neck'].y + (equip.casco ? 1 : 0.035) : 0,
       this.rest['leftHand'].x - 0.01,
-      equip.guantes || suit ? 1 : 0,
+      equip.guantes || suit || guise ? 1 : 0,
     );
+    if (guise) wrap.x = 99;
     const uniforms = {
       ...u,
       uFierce: this.mood,
@@ -820,6 +895,8 @@ export class Puppet {
         ),
       },
       uCinch: this.cinch,
+      uCurse: { value: new Vector4(curse.r, curse.g, curse.b, guise ? guise.hide : 0) },
+      uHeat: this.heat,
       uFine: FINE,
       uPalm: { value: this.rest['leftHand'].z },
       uReach: {
@@ -833,7 +910,11 @@ export class Puppet {
       const m = new ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
-        defines: face ? { FACE: '' } : p.info.flesh ? { BODY: '' } : { LOCKS: '' },
+        defines: face
+          ? { FACE: '' }
+          : p.info.flesh
+            ? { BODY: '', ...(guise && { HIDE: '' }) }
+            : { LOCKS: '' },
         side: o.line ? BackSide : DoubleSide,
         transparent: !!o.over,
         depthWrite: !o.over,
@@ -866,7 +947,7 @@ export class Puppet {
     // The second half, what lets the skin through, has no line.
     const none = new ShaderMaterial({ visible: false });
     this.made.push(none);
-    add([make({ line: look.body === 'b' ? 0.0026 : 0.003 }), none], true);
+    add([make({ line: guise ? 0.0046 : look.body === 'b' ? 0.0026 : 0.003 }), none], true);
   }
   /** Plates and cape, over the body and with the materials of the rest of the game. */
   private arm(name: string, body: Piece) {
@@ -882,6 +963,7 @@ export class Puppet {
       () => new Mould(geometry, info.bones.map((b) => b.n), joint, solid(body.map)), // prettier-ignore
       gear,
       look.masked ? look.hero : undefined,
+      this.guise,
     );
     if (STRAPS[gear]?.of && !equip.guantes && !isFull(equip.pecho)) {
       const { mid, half, most } = bracerOf(look.body === 'b');
@@ -890,16 +972,18 @@ export class Puppet {
       this.cinch.value.set(x(-1), x(1), most - 0.002, (el.y + wr.y) / 2);
     }
     if (!set) return;
-    const seats = SEATS.map((s) => {
+    const seats = set.seats.map((s, i) => {
       const seat = new Bone();
-      this.reach(s.bone, seat.position.copy(joint(originOf(s))).sub(joint(s.bone)));
+      this.reach(s.bone, seat.position.copy(set.homes[i]).sub(joint(s.bone)));
       this.bones[s.bone].add(seat);
       if (s.half) this.loose.push([seat, this.bones[s.half[0]], s.half[1]]);
+      if (s.bone === 'head' && this.guise) seat.scale.setScalar(this.guise.build.head);
+      if (s.at) this.alive[s.name] = { bone: seat, home: seat.position.clone() };
       return seat;
     });
     const threads: Bone[] = [];
     const cloth = grows(look) ? LONG_CLOTH : 1;
-    for (const { up, at, way } of set.joints) {
+    for (const { up, at, way, give } of set.joints) {
       const bone = new Bone();
       const over = typeof up === 'string';
       bone.position.copy(at).sub(over ? joint(up) : set.joints[up].at);
@@ -916,6 +1000,7 @@ export class Puppet {
         g: 0.5,
         d: 0.36,
         most: over ? 0.8 : 0.93,
+        ...give,
         r: 0.02,
         now: new Vector3(),
         old: new Vector3(),
@@ -924,7 +1009,9 @@ export class Puppet {
     const frame = new Skeleton(
       [...seats, ...threads],
       [
-        ...SEATS.map((s, i) => homeOf(set.homes[i], this.long(s.bone), s.bone.endsWith('Arm'))),
+        ...set.seats.map((s, i) =>
+          homeOf(set.homes[i], s.at ? 1 : this.long(s.bone), s.bone.endsWith('Arm')),
+        ),
         ...set.joints.map((j) => homeOf(j.at, cloth)),
       ],
     );
@@ -932,14 +1019,14 @@ export class Puppet {
       const m = new ShaderMaterial({
         vertexShader: like.vertexShader,
         fragmentShader: like.fragmentShader,
-        defines: { PLATED: '' },
+        defines: { PLATED: '', ...(this.guise && { CEL: '' }) },
         side: like.side,
         polygonOffset: like.polygonOffset,
         polygonOffsetFactor: like.polygonOffsetFactor,
         polygonOffsetUnits: like.polygonOffsetUnits,
         uniforms: {
           ...rig.skin.u,
-          uOutline: { value: like === rig.skin.ink ? 0.0028 : 0 },
+          uOutline: { value: like === rig.skin.ink ? (this.guise ? 0.0044 : 0.0028) : 0 },
           uMap: { value: set.map },
           uMapSize: { value: set.size },
         },
@@ -951,6 +1038,25 @@ export class Puppet {
       mesh.frustumCulled = false;
       mesh.userData['ink'] = like === rig.skin.ink;
       this.group.add(mesh);
+    }
+    // Fire, light and smoke: each with a material of its own, on the bone that it comes out of.
+    if (!this.guise) return;
+    const mould = new Mould(geometry, info.bones.map((b) => b.n), joint, solid(body.map)); // prettier-ignore
+    for (const { seat, geometry: shape, material } of this.guise.lights(mould)) {
+      const i = set.seats.findIndex((s) => s.name === seat);
+      Object.assign(material.uniforms, {
+        uTime: rig.skin.u.uTime,
+        uFade: rig.skin.u.uFade,
+        uDissolve: rig.skin.u.uDissolve,
+        uHeat: this.heat,
+      });
+      const mesh = new Mesh(shape, material);
+      mesh.position.copy(set.homes[i]).negate();
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1;
+      mesh.userData['ink'] = true;
+      seats[i].add(mesh);
+      this.made.push(material);
     }
   }
   private hang(p: Piece, bones: Bone[], scale: number) {
@@ -1072,6 +1178,11 @@ export class Puppet {
     (this.spot['hips'] ??= new Vector3()).copy(root.position);
     // One bend of the old back is shared between three.
     this.set('spine', 'hips', fine?.spine ?? q4.copy(hip).slerp(chest, 0.34));
+    if (this.guise) {
+      // It bends forward from the waist, and keeps looking ahead.
+      const bent = BENT.setFromAxisAngle(X, this.guise.build.hunch);
+      chest.multiply(bent);
+    }
     this.set('chest', 'spine', fine?.chest ?? q4.copy(hip).slerp(chest, 0.7));
     const top = this.bones['upperChest'] ? 'upperChest' : 'chest';
     this.set(top, top === 'chest' ? 'spine' : 'chest', chest);
@@ -1112,6 +1223,11 @@ export class Puppet {
       this.set(n + 'Foot', n + 'LowerLeg', leg.multiply(b['foot' + s].quaternion));
       this.bones[n + 'Toes']?.quaternion.copy(fine?.[`toes${s}`] ?? NONE);
     }
+    this.age += dt;
+    this.heat.value += ((fierce ? 1 : 0) - this.heat.value) * Math.min(1, dt * 6);
+    const { hover } = this.guise ?? {};
+    if (hover) this.group.position.y = hover + Math.sin(this.age * 1.7) * 0.035;
+    this.guise?.live?.(this.alive, this.age, this.heat.value);
     for (const [seat, bone, k] of this.loose) seat.quaternion.copy(NONE).slerp(bone.quaternion, k);
     this.fingers.update(dt);
     this.sway(Math.min(dt, 0.034));

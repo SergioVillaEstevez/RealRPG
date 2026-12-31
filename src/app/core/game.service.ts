@@ -22,9 +22,10 @@ import {
   Spot,
   StatId,
 } from './models';
-import { ARRIVAL, MAP, plaza, type Source, TOWNS } from './realm';
+import { ARRIVAL, heightAt, MAP, plaza, type Source, TOWNS } from './realm';
 import { captured, formOf } from './forms';
 import { bossPack, chestIn, newRun, RUN_VERSION } from './dungeon';
+import { peakAt } from './peaks';
 import { mapOf, newCave } from './cave';
 import {
   arsenal,
@@ -1051,6 +1052,22 @@ export class GameService {
     }));
     return true;
   }
+  /** Mountains have risen where there were none: what they buried comes back as materials. */
+  unearth() {
+    const s = this.save();
+    const lost = (s?.built ?? []).filter(
+      (p) => peakAt(p.x, p.z) >= 0 && Math.abs(heightAt(p.x, p.z) - p.y) > 2.5,
+    );
+    if (!lost.length) return;
+    this.patch((s) => ({
+      mats: lost.reduce((all, p) => added(all, PIECES[p.k].needs), s.mats),
+      built: s.built!.filter((p) => !lost.includes(p)),
+    }));
+    this.notify(
+      'Una montaña ha crecido donde construiste: recuperas todos los materiales',
+      '#ffd257',
+    );
+  }
   /** Takes it down and gives back everything it was made of. */
   raze(i: number) {
     const p = this.save()?.built?.[i];
@@ -1255,9 +1272,14 @@ export class GameService {
     return r?.v === RUN_VERSION ? r : null;
   });
   /** Everyone starts rested: at home there is no tavern to go to. */
-  startRun(rank: Rank, rift?: Run['rift'], cave = false) {
+  startRun(rank: Rank, rift?: Run['rift'], cave = false, deep = false) {
     this.patch((s) => ({
-      run: { ...(cave ? newCave : newRun)(randomSeed(), rank, s.level), rift },
+      run: {
+        ...(cave
+          ? newCave(randomSeed(), rank, s.level, deep)
+          : newRun(randomSeed(), rank, s.level)),
+        rift,
+      },
       hp: 1,
     }));
   }

@@ -5,7 +5,7 @@ import type { Take } from './mover';
 
 /** Which move answers to each thing it is asked for. What is not here is drawn for the game. */
 export type Takes = Partial<Record<Anim, Part | (Part | null)[]>>;
-type Part = Omit<Take, 'at'> & { at?: number };
+export type Part = Omit<Take, 'at'> & { at?: number };
 
 /** Seconds until the blow of a clip of the game lands. */
 export function impactOf(c: Clip): number {
@@ -18,7 +18,7 @@ export function impactOf(c: Clip): number {
 }
 
 /** The move, where it begins, where it lands, where it is over, and how fast it goes on after that. */
-const part = (move: string, from: number, hit: number, to: number, rate = 1, more: Partial<Take> = {}): Part => ({ move, from, hit, to, rate, ...more }); // prettier-ignore
+export const part = (move: string, from: number, hit: number, to: number, rate = 1, more: Partial<Take> = {}): Part => ({ move, from, hit, to, rate, ...more }); // prettier-ignore
 const TWO = { both: true };
 const FREE = { free: true, way: 0.25 };
 

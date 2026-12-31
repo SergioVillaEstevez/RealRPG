@@ -31,7 +31,12 @@ export interface Limb {
 const STEPS = 14;
 const TURNS = 36;
 
-function limbOf(from: Vector3, to: Vector3, zero: V3, radius: (t: number, a: number) => number) {
+export function limbOf(
+  from: Vector3,
+  to: Vector3,
+  zero: V3,
+  radius: (t: number, a: number) => number,
+) {
   const axis = to.clone().sub(from);
   const d = axis.clone().normalize();
   const e1 = new Vector3(...zero);
@@ -211,7 +216,7 @@ function swipe(row: number[], [x0, y0, x1, y1]: number[], reach: number) {
 }
 
 /* ---------- plates ---------- */
-interface Cut {
+export interface Cut {
   /** From where to where along the limb. */
   t: [number, number];
   /** Middle and half width in degrees, this at the top, the middle and the end. */
@@ -237,7 +242,7 @@ const bend = (k: [number, number, number], v: number) => {
 };
 
 /** One plate: the point at (s, v), with s from -1 to 1 across and v from 0 to 1 along. */
-function shape(l: Limb, c: Cut) {
+export function shape(l: Limb, c: Cut) {
   const { tip = [0, 0], ridge = 0, swell = [0, 0, 0], lift = 0.006 } = c;
   return (s: number, v: number, over = 0) => {
     const mid = 1 - Math.abs(s);
@@ -246,9 +251,14 @@ function shape(l: Limb, c: Cut) {
     return l.at(t, c.a + s * bend(c.half, v), h);
   };
 }
-type Spot = ReturnType<typeof shape>;
+export type Spot = ReturnType<typeof shape>;
 
-function forge(f: Spot, c: Cut, cols = 8, rows = 6): { body: BufferGeometry; hem: BufferGeometry } {
+export function forge(
+  f: Spot,
+  c: Cut,
+  cols = 8,
+  rows = 6,
+): { body: BufferGeometry; hem: BufferGeometry } {
   const { hem = 0.0065 } = c;
   const across = f(-1, 0.5).distanceTo(f(0, 0.5)) + f(0, 0.5).distanceTo(f(1, 0.5));
   const along = f(0, 0).distanceTo(f(0, 0.5)) + f(0, 0.5).distanceTo(f(0, 1));
@@ -325,7 +335,13 @@ function soften(g: BufferGeometry, cos = 0.8): BufferGeometry {
   return g;
 }
 /** Horn or blade with four faces, that comes to a point along a curve. */
-function thorn(from: Vector3, by: Vector3, to: Vector3, w: number, flat = 0.5): BufferGeometry {
+export function thorn(
+  from: Vector3,
+  by: Vector3,
+  to: Vector3,
+  w: number,
+  flat = 0.5,
+): BufferGeometry {
   const n = 9;
   const at = (t: number) =>
     from
@@ -358,7 +374,7 @@ function thorn(from: Vector3, by: Vector3, to: Vector3, w: number, flat = 0.5): 
   return solid(list);
 }
 /** Line of light over a plate, through points (s, v), thinner at its ends. */
-function vein(f: Spot, path: [number, number][], w: number, over = 0.004): BufferGeometry {
+export function vein(f: Spot, path: [number, number][], w: number, over = 0.004): BufferGeometry {
   const n = 5;
   const line: { p: Vector3; up: Vector3 }[] = [];
   for (let i = 0; i < path.length - 1; i++)
@@ -393,11 +409,13 @@ function vein(f: Spot, path: [number, number][], w: number, over = 0.004): Buffe
 
 /* ---------- the set ---------- */
 /** Places where plates are fastened: a bone, or halfway between two. */
-interface Seat {
+export interface Seat {
   name: string;
   bone: string;
   /** The bone that it follows only in part. */
   half?: [string, number];
+  /** The middle of what turns by itself, when it is not at the joint. */
+  at?: (m: Mould) => Vector3;
 }
 export const SEATS: Seat[] = [
   { name: 'breast', bone: 'upperChest' },
@@ -419,7 +437,29 @@ export const SEATS: Seat[] = [
 /** Joint that is the origin of a seat. */
 export const originOf = (s: Seat) => s.half?.[0] ?? s.bone;
 
-const TRUNK = /^(hips|spine|chest|upperChest|neck|.*Shoulder|J_Sec_._Bust.*)$/;
+export const TRUNK = /^(hips|spine|chest|upperChest|neck|.*Shoulder|J_Sec_._Bust.*)$/;
+
+/** The head without its hair, as something that plates can go round: up from the jaw. */
+export function skullOf(m: Mould, head = m.joint('head')) {
+  // Bigger or smaller like the head under it.
+  const size = m.limb(head, head.clone().add(new Vector3(0, 0.2, 0)), [0, 0, 1], /^head$/, 0.2);
+  const s = MathUtils.clamp((size.at(0.6, 90, 0).x - head.x) / 0.088, 0.85, 1.2);
+  const from = head.clone().add(new Vector3(0, -0.05 * s, 0.006 * s));
+  const to = from.clone().add(new Vector3(0, 0.29 * s, 0));
+  // Half widths from the jaw to the crown: to the sides, in front and behind.
+  const SIDE = [0.046, 0.06, 0.073, 0.083, 0.09, 0.094, 0.093, 0.086, 0.071, 0.045, 0.003];
+  const FACE = [0.088, 0.1, 0.103, 0.102, 0.102, 0.104, 0.104, 0.098, 0.082, 0.052, 0.003];
+  const NAPE = [0.064, 0.075, 0.088, 0.101, 0.111, 0.117, 0.116, 0.107, 0.088, 0.055, 0.003];
+  const skull = limbOf(from, to, [0, 0, 1], (t, a) => {
+    const x = MathUtils.clamp(t, 0, 1) * (SIDE.length - 1);
+    const i = Math.min(SIDE.length - 2, Math.floor(x));
+    const w = (l: number[]) => MathUtils.lerp(l[i], l[i + 1], x - i);
+    const r = MathUtils.degToRad(a);
+    const z = Math.cos(r) / w(Math.cos(r) > 0 ? FACE : NAPE);
+    return s / Math.hypot(z, Math.sin(r) / w(SIDE));
+  });
+  return { skull, s };
+}
 
 function forgeSet(rig: Rig, m: Mould, equip: Partial<Record<Slot, Item>>, girl: boolean) {
   const J = m.joint;
@@ -656,23 +696,7 @@ function forgeSet(rig: Rig, m: Mould, equip: Partial<Record<Slot, Item>>, girl: 
     r: number,
     head: Vector3,
   ) {
-    // Bigger or smaller like the head under it.
-    const size = m.limb(head, head.clone().add(new Vector3(0, 0.2, 0)), [0, 0, 1], /^head$/, 0.2);
-    const s = MathUtils.clamp((size.at(0.6, 90, 0).x - head.x) / 0.088, 0.85, 1.2);
-    const from = head.clone().add(new Vector3(0, -0.05 * s, 0.006 * s));
-    const to = from.clone().add(new Vector3(0, 0.29 * s, 0));
-    // Half widths from the jaw to the crown: to the sides, in front and behind.
-    const SIDE = [0.046, 0.06, 0.073, 0.083, 0.09, 0.094, 0.093, 0.086, 0.071, 0.045, 0.003];
-    const FACE = [0.088, 0.1, 0.103, 0.102, 0.102, 0.104, 0.104, 0.098, 0.082, 0.052, 0.003];
-    const NAPE = [0.064, 0.075, 0.088, 0.101, 0.111, 0.117, 0.116, 0.107, 0.088, 0.055, 0.003];
-    const skull = limbOf(from, to, [0, 0, 1], (t, a) => {
-      const x = MathUtils.clamp(t, 0, 1) * (SIDE.length - 1);
-      const i = Math.min(SIDE.length - 2, Math.floor(x));
-      const w = (l: number[]) => MathUtils.lerp(l[i], l[i + 1], x - i);
-      const r = MathUtils.degToRad(a);
-      const z = Math.cos(r) / w(Math.cos(r) > 0 ? FACE : NAPE);
-      return s / Math.hypot(z, Math.sin(r) / w(SIDE));
-    });
+    const { skull, s } = skullOf(m, head);
     // Darkness inside.
     const { body } = forge(
       shape(skull, { t: [0.03, 0.97], a: 0, half: [180, 180, 180], lift: -0.004 }),
@@ -707,13 +731,36 @@ function forgeSet(rig: Rig, m: Mould, equip: Partial<Record<Slot, Item>>, girl: 
 }
 
 /* ---------- cloth ---------- */
+/** How a joint hangs: how much it wants to stay, its weight, what it loses at each step, and how far
+ * it can turn, as a cosine. */
+export type Give = { k?: number; g?: number; d?: number; most?: number };
+/** A tail of hard pieces. */
+export interface Chain {
+  bone: string;
+  /** Its joints, and the tip. */
+  at: Vector3[];
+  give?: Give;
+  piece: (i: number) => [BufferGeometry, Paint][];
+}
+/** Somebody that one can turn into: what they wear is part of them. */
+export interface Guise {
+  id: string;
+  /** Places of its own, over those of any armour. */
+  seats: Seat[];
+  forge(rig: Rig, m: Mould): void;
+  drapes(m: Mould): Drape[];
+  chains?(m: Mould): Chain[];
+}
 /** A cloth that hangs: a surface, with threads of bones down it. */
-interface Drape {
+export interface Drape {
   /** Bone that it hangs from. */
   bone: string;
   f: (u: number, v: number) => Vector3;
   threads: number;
   joints: number;
+  /** Points across; without it, as many as a cape. */
+  cols?: number;
+  give?: Give;
   paint: (g: CanvasRenderingContext2D, w: number, h: number) => void;
 }
 function clothPaint(p: Palette, back: boolean, mark = back) {
@@ -857,12 +904,14 @@ export interface Joint {
   at: Vector3;
   /** From here to the next one. */
   way: Vector3;
+  give?: Give;
 }
 /** Everything that somebody wears as a single surface. Its first bones are the seats. */
 export interface Armour {
   geometry: BufferGeometry;
   map: Texture;
   size: Vector2;
+  seats: Seat[];
   /** Where the seats are with the arms open. */
   homes: Vector3[];
   joints: Joint[];
@@ -883,13 +932,17 @@ export function armourFor(
   gear = -1,
   /** The colours of a hero, who has a belt of its own. */
   suit?: Costume,
+  /** Somebody else, with a set that nobody can take off. */
+  guise?: Guise,
 ): Armour | undefined {
+  if (guise) equip = {};
   const worn = PLATED.filter((s) => equip[s]);
   const own = suit && { hide: mix(suit.mask, '#000000', 0.2), worn: suit.cape, metal: '#d8b45a' };
-  const straps = isFull(equip.pecho) ? undefined : (own ?? STRAPS[gear]?.of);
-  if (!worn.length && !straps) return undefined;
+  const straps = guise || isFull(equip.pecho) ? undefined : (own ?? STRAPS[gear]?.of);
+  if (!worn.length && !straps && !guise) return undefined;
   const key =
     body +
+    (guise?.id ?? '') +
     (straps ? gear + Object.values(straps).join() : '') +
     worn.map((s) => s + sagaOf(equip[s]!) + (equip[s]!.tint ?? '')).join();
   const old = forged.get(key);
@@ -906,23 +959,25 @@ export function armourFor(
   Rig.patient = false;
   const rig = new Rig(new Skin());
   Rig.patient = patient;
-  for (const s of SEATS) rig.bone(s.name, null, [0, 0, 0]);
-  forgeSet(rig, m, equip, girl);
+  const seats = guise ? [...SEATS, ...guise.seats] : SEATS;
+  for (const s of seats) rig.bone(s.name, null, [0, 0, 0]);
+  if (guise) guise.forge(rig, m);
+  else forgeSet(rig, m, equip, girl);
   if (straps) buckleUp(rig, m, straps, girl, equip, !!suit);
   const joints: Joint[] = [];
-  const cloths = drapesOf(m, equip, girl).map((d, i) => {
-    const first = SEATS.length + joints.length;
+  const cloths = (guise ? guise.drapes(m) : drapesOf(m, equip, girl)).map((d, i) => {
+    const first = seats.length + joints.length;
     for (let t = 0; t < d.threads; t++)
       for (let j = 0; j < d.joints; j++) {
         const at = d.f(t / (d.threads - 1), j / d.joints);
         const way = d.f(t / (d.threads - 1), (j + 1) / d.joints).sub(at);
-        joints.push({ up: j ? joints.length - 1 : d.bone, at, way });
+        joints.push({ up: j ? joints.length - 1 : d.bone, at, way, give: d.give });
       }
     const name = 'cloth' + i;
     rig.bone(name, null, [0, 0, 0]);
     rig.add(
       name,
-      panel((u, v) => d.f(u, v).toArray(), 30, 18),
+      panel((u, v) => d.f(u, v).toArray(), d.cols ?? 30, 18),
       {
         color: '#ffffff',
         map: rig.cloth(500, 640, d.paint),
@@ -930,6 +985,18 @@ export function armourFor(
       },
     );
     return { d, first, name };
+  });
+  // Tails: each piece goes with its own joint.
+  const links = (guise?.chains?.(m) ?? []).flatMap((c, i) => {
+    const first = seats.length + joints.length;
+    return c.at.slice(0, -1).map((at, j) => {
+      const way = c.at[j + 1].clone().sub(at);
+      joints.push({ up: j ? joints.length - 1 : c.bone, at, way, give: c.give });
+      const name = `link${i}_${j}`;
+      rig.bone(name, null, [0, 0, 0]);
+      for (const [g, paint] of c.piece(j)) rig.add(name, g, paint);
+      return { name, index: first + j };
+    });
   });
   rig.bake();
   const parts: BufferGeometry[] = [];
@@ -949,7 +1016,8 @@ export function armourFor(
     g.setAttribute('skinWeight', new BufferAttribute(weight, 4));
     parts.push(g);
   };
-  SEATS.forEach((s, i) => bind(s.name, () => [[i, 0, 0, 0], [1, 0, 0, 0]])); // prettier-ignore
+  seats.forEach((s, i) => bind(s.name, () => [[i, 0, 0, 0], [1, 0, 0, 0]])); // prettier-ignore
+  for (const l of links) bind(l.name, () => [[l.index, 0, 0, 0], [1, 0, 0, 0]]); // prettier-ignore
   for (const { d, first, name } of cloths) {
     // The painting tells where on the cloth each point is.
     const g = (rig.bones[name].children[0] as Mesh).geometry;
@@ -977,7 +1045,8 @@ export function armourFor(
     geometry: mergeGeometries(parts),
     map: uMap.value,
     size: uMapSize.value,
-    homes: SEATS.map((s) => m.joint(originOf(s))),
+    seats,
+    homes: seats.map((s) => s.at?.(m) ?? m.joint(originOf(s))),
     joints,
   };
   parts.forEach((g) => g.dispose());
