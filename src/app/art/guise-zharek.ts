@@ -49,15 +49,17 @@ export const ZHAREK: Warrior = {
     { name: 'wheel', bone: 'upperChest', at: hub },
     ...Array.from({ length: DRUMS }, (_, i) => ({ name: 'orbit' + i, bone: 'upperChest', at: (m: Mould) => spot(m, i) })),
   ],
-  forge(rig, m) {
+  *forge(rig, m) {
     const s = new Smith(rig, m, TONES);
     const { J } = s;
+    yield;
     // Head of a wolf.
     const face = J('head').add(V(0, 0.0, 0.07));
     const at = (x: number, y: number, z: number) => V(x, y, z).add(face);
     const navy: Paint = { color: '#27336f', glow: 0.06 };
     const pale: Paint = { color: '#dfe4f6', glow: 0.06 };
-    s.put('helm', s.flesh(face, [
+    yield;
+    s.put('helm', yield* s.flesh(face, [
       [[0, 0.15, -0.05], [0, 0.155, 0.03], 0.086, 0.074, 0.03],
       [[0, 0.12, 0.05], [0, 0.092, 0.2], 0.056, 0.03, 0.035],
       [[0.03, 0.18, 0.075], [0.066, 0.178, 0.03], 0.021, 0.024, 0.02],
@@ -65,14 +67,17 @@ export const ZHAREK: Warrior = {
       [[0.024, 0.074, 0.18], [0.03, 0.072, 0.09], 0.02, 0.022, 0.014],
       [[0.037, 0.143, 0.098], [0.066, 0.156, 0.068], 0.013, 0.011, 0.008, { dig: true }],
     ], 0.0065), navy); // prettier-ignore
-    s.put('helm', s.flesh(face, [[[0, 0.108, 0.226], [0.012, 0.107, 0.222], 0.015, 0.012, 0.01]], 0.0045), { color: '#0b0c18', metal: 0.5 }); // prettier-ignore
+    yield;
+    s.put('helm', yield* s.flesh(face, [[[0, 0.108, 0.226], [0.012, 0.107, 0.222], 0.015, 0.012, 0.01]], 0.0045), { color: '#0b0c18', metal: 0.5 }); // prettier-ignore
+    yield;
     // Its jaw, open.
-    s.put('helm', s.flesh(face, [
+    s.put('helm', yield* s.flesh(face, [
       [[0, 0.0, 0.17], [0.03, 0.035, 0.05], 0.019, 0.026, 0.02],
       [[0.03, 0.035, 0.05], [0.06, 0.08, -0.02], 0.026, 0.034, 0.02],
     ], 0.0065), pale); // prettier-ignore
     s.put('helm', s.ball(at(0, 0.048, 0.085), [0.03, 0.026, 0.07]), { color: '#e6a21c', glow: 0.5, ink: false }); // prettier-ignore
     const fang: Paint = { color: '#f6f2e4', metal: 0.3 };
+    yield;
     for (const [x, z, l, w] of [
       [0.022, 0.198, -0.046, 0.008],
       [0.033, 0.168, -0.02, 0.006],
@@ -82,9 +87,11 @@ export const ZHAREK: Warrior = {
     ] as const)
       // prettier-ignore
       s.both('helm', thorn(at(x, 0.068, z), V(0, l * 0.5, 0.006), V(0, l, -0.002), w, 0.8), fang);
+    yield;
     for (const [x, z, l, w] of [[0.016, 0.166, 0.038, 0.007], [0.024, 0.138, 0.017, 0.005], [0.029, 0.112, 0.02, 0.0055]] as const) // prettier-ignore
       s.both('helm', thorn(at(x, 0.012 + (0.17 - z) * 0.2, z), V(0, l * 0.5, 0.006), V(0, l, 0), w, 0.8), fang); // prettier-ignore
     s.eye(at(0.031, 0.132, 0.121), at(0.08, 0.172, 0.068), 0.0155);
+    yield;
     // Ears of a hunter, with the light inside.
     s.both(
       'helm',
@@ -92,17 +99,21 @@ export const ZHAREK: Warrior = {
       navy,
     );
     s.both('helm', s.feather(at(0.062, 0.215, -0.008), V(0.05, 0.175, -0.06), 0.027, 0.12, 0.35), s.glow); // prettier-ignore
+    yield;
     // A plate of gold down the muzzle.
     s.put('helm', s.shard(at(0, 0.262, 0.03), at(0, 0.128, 0.2), 0.021, 4, 0.35, 0.8), s.trim);
     s.gem('helm', at(0, 0.215, 0.105), [0.011, 0.02, 0.012]);
     s.both('helm', s.feather(at(0.022, 0.21, 0.085), V(0.09, 0.075, -0.12), 0.015, 0, 0.5), s.trim);
+    yield;
     // Cheeks, and a mane that stands on end down to the shoulders.
     const tuft = (seat: string, p: Vector3, way: Vector3, w: number, i: number, both = true) => {
       const paint = i % 9 === 0 ? { color: '#ffcf3a', glow: 0.12 } : i % 3 ? navy : pale;
       if (both) s.both(seat, s.feather(p, way, w, 0.2, 0.5), paint);
       else s.put(seat, s.feather(p, way, w, 0.2, 0.5), paint);
     };
+    yield;
     for (let i = 0; i < 46; i++) {
+      yield;
       const row = Math.floor(i / 12);
       const a = MathUtils.lerp(12, 150, (i % 12) / 11) + row * 5;
       const r = MathUtils.degToRad(a);
@@ -111,7 +122,9 @@ export const ZHAREK: Warrior = {
       tuft('helm', p, V(Math.sin(r) * 0.75, Math.cos(r) * 0.8, -0.85).multiplyScalar(l), 0.026, i);
     }
     const nape = J('neck');
+    yield;
     for (let i = 0; i < 150; i++) {
+      yield;
       const [row, k] = [Math.floor(i / 30), (i % 30) / 30];
       const a = (k + row * 0.017) * Math.PI * 2;
       const front = Math.max(0, Math.cos(a));
@@ -121,6 +134,7 @@ export const ZHAREK: Warrior = {
       tuft('breast', p, V(Math.sin(a) * 0.75, -0.35 - 0.6 * front, Math.cos(a) * 0.7 - 0.1).multiplyScalar(l), 0.027, i, false); // prettier-ignore
     }
 
+    yield;
     // Light armour, crossed by a bolt.
     const trunk = s.trunk();
     const [low, top] = [s.up('chest'), s.up('upperChest')];
@@ -137,6 +151,7 @@ export const ZHAREK: Warrior = {
       0.009,
     );
     s.plate('breast', trunk, { t: [0.94, low], a: 180, half: [44, 68, 30], lift: 0.009, ridge: 0.012, tip: [0, 0.14] }, s.plate_, s.trim, 10); // prettier-ignore
+    yield;
     for (const x of [-1, 1]) {
       const f = s.plate('breast', trunk, { t: [0.86, top - 0.02], a: x * 58, half: [14, 24, 12], lift: 0.022, ridge: 0.006, tip: [0.02, 0.08] }, WHITE, s.trim); // prettier-ignore
       s.vein(
@@ -150,8 +165,10 @@ export const ZHAREK: Warrior = {
       );
       s.plate('waist', trunk, { t: [low - 0.02, 0.1], a: x * 42, half: [22, 26, 14], lift: 0.008, ridge: 0.008, tip: [0.02, 0.06] }, s.dark, s.trim); // prettier-ignore
     }
+    yield;
     // Shoulders: three fins each, thrown back as if by the wind.
     const arm = s.arm();
+    yield;
     for (const [i, up] of [
       [1, 0.012],
       [0, 0.028],
@@ -172,6 +189,7 @@ export const ZHAREK: Warrior = {
       for (const [k, l] of [[-0.5, 0.2], [0, 0.25], [0.45, 0.18]] as const)
         s.put('leftPauldron', s.feather(f(k, 0.4, -0.008), V(0.42 * l, 0.5 * l, -0.85 * l), 0.03, 0.2, 0.4), k ? s.plate_ : s.trim); // prettier-ignore
     }
+    yield;
     // Forearms, and claws of pure current.
     const fore = s.fore();
     const cuff = s.plate('leftFore', fore, { t: [0.12, 1.02], a: 0, half: [60, 92, 60], lift: 0.01, ridge: 0.018, swell: [0, 0.006, 0.01], tip: [0.12, 0.14] }, s.plate_, s.trim, 10); // prettier-ignore
@@ -187,19 +205,23 @@ export const ZHAREK: Warrior = {
       ],
       0.005,
     );
+    yield;
     for (const [t, l] of [[0.2, 0.17], [0.42, 0.13]] as const)
       s.put('leftFore', s.feather(fore.at(t, 180, 0.014), V(-0.8 * l, 0.1 * l, -0.7 * l), 0.024, 0, 0.45), s.trim); // prettier-ignore
     const hand = J('leftHand');
     const back = s.m.limb(hand, hand.clone().add(V(0.1, 0, 0)), [0, 1, 0], /^leftHand$/, 0.16);
     const glove = s.plate('leftHand', back, { t: [-0.1, 0.85], a: 0, half: [50, 64, 46], lift: 0.008, ridge: 0.008, tip: [0, 0.1] }, s.plate_, s.trim); // prettier-ignore
     s.claws(0.16, 0.015, s.glow);
+    yield;
     // Belt with a drum for a buckle, and leaves at the sides.
     const belt = s.belt();
     s.plate('belt', belt, { t: [0.5, 0.05], a: 0, half: [179.5, 179.5, 179.5], lift: 0.009 }, s.dark, s.trim, 30); // prettier-ignore
     const drum = belt.at(0.26, 0, 0.018);
     s.put('belt', new CylinderGeometry(0.04, 0.046, 0.02, 20).rotateX(Math.PI / 2).translate(drum.x, drum.y, drum.z), s.trim); // prettier-ignore
+    yield;
     for (const g of comma(drum.x, drum.y, drum.z + 0.013, 0.03)) s.put('belt', g, s.glow);
     const thigh = s.thigh();
+    yield;
     for (const [a, l, e, c] of [
       [-120, 0.014, 0.34, s.dark],
       [-52, 0.014, 0.3, s.dark],
@@ -231,26 +253,35 @@ export const ZHAREK: Warrior = {
       ],
       0.005,
     );
+    yield;
     // Fur where there is no plate.
     const fur = (r: number, i: number) => ((i * 3 + r) % 8 === 0 ? pale : navy);
     s.coat('leftThigh', s.thigh(), [0.1, 0.98], 6, 15, 0.1, 0.027, fur);
+    yield;
     s.coat('leftShin', shin, [0.05, 0.95], 4, 11, 0.08, 0.021, fur);
+    yield;
     s.coat('leftArm', s.arm(), [0.0, 1.0], 6, 12, 0.09, 0.024, fur);
+    yield;
     s.coat('leftFore', s.fore(), [-0.05, 0.3], 2, 12, 0.09, 0.022, fur);
+    yield;
     // Paws.
     const an = J('leftFoot');
     const low0 = V(an.x + 0.005, 0, an.z);
-    s.put('leftFoot', s.flesh(low0, [
+    yield;
+    s.put('leftFoot', yield* s.flesh(low0, [
       [[0, an.y + 0.02, -0.035], [0, 0.055, 0.05], 0.042, 0.05, 0.03],
       ...[-0.05, -0.017, 0.017, 0.05].map((x): Row => [[x * 0.8, 0.045, 0.08], [x * 1.1, 0.03, 0.135 - Math.abs(x) * 0.5], 0.028, 0.025, 0.014]),
     ], 0.0075, undefined, false), navy); // prettier-ignore
+    yield;
     for (const x of [-0.055, -0.019, 0.019, 0.055])
       s.put('leftFoot', thorn(V(x, 0.036, 0.152 - Math.abs(x) * 0.5).add(low0), V(0, 0.012, 0.025), V(0, -0.028, 0.055), 0.0085, 0.7), s.glow); // prettier-ignore
+    yield;
     // Small wings at the ankles.
     for (const [t, l] of [[0.5, 0.2], [0.62, 0.16], [0.74, 0.12]] as const)
       for (const a of [-130, 130])
         s.put('leftShin', s.feather(shin.at(t, a, 0.008), V(-0.0022 * a * l, 0.55 * l, -0.85 * l), 0.02, 0, 0.35), a > 0 ? s.trim : WHITE); // prettier-ignore
 
+    yield;
     // The drums, in a wheel of gold behind him.
     const c = hub(m);
     s.put(
@@ -259,7 +290,9 @@ export const ZHAREK: Warrior = {
       s.trim,
     );
     s.put('wheel', s.arc(c.clone().add(V(0, 0, 0.004)), 0.405, -118, 118, (t) => 0.005 * Math.sin(Math.PI * t), 4), s.glow); // prettier-ignore
+    yield;
     for (let i = 0; i < DRUMS; i++) {
+      yield;
       const p = spot(m, i);
       const [r, name] = [i % 2 ? 0.066 : 0.082, 'orbit' + i];
       const disc = (r: number, d: number, z: number) => new CylinderGeometry(r, r, d, 24).rotateX(Math.PI / 2).translate(p.x, p.y, p.z + z); // prettier-ignore

@@ -75,6 +75,9 @@ import { wide } from '../ui/wide';
             <span class="dim small grow">{{ s.xp }} / {{ game.xpNeed() }} XP</span>
             <span style="color: var(--gold)"><app-icon name="coin" [size]="18" />{{ s.gold }}</span>
             <span style="color: #b79dff"><app-icon name="gem" [size]="18" />{{ s.essence }}</span>
+            <span style="color: #ff9ad5"
+              ><app-icon name="wish" [size]="18" />{{ s.gems ?? 0 }}</span
+            >
             <span style="color: var(--life)"
               ><app-icon name="potion" [size]="18" />{{ s.potions }}</span
             >
@@ -106,6 +109,13 @@ import { wide } from '../ui/wide';
               Códice
             </a>
           </div>
+          <a class="btn block spirits" routerLink="/espiritus">
+            <app-icon name="wish" [size]="22" />
+            Espíritus y deseos
+            @if (game.gift()) {
+              <b class="badge">Gemas de hoy</b>
+            }
+          </a>
           <a class="btn gold block go" routerLink="/jugar"
             ><app-icon name="portal" [size]="30" /><span class="impact">Jugar</span
             ><i class="shine"></i

@@ -27,9 +27,9 @@ import { DuelBars, DuelPad } from '../ui/duel';
 import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
 import { Satchel } from '../ui/satchel';
-import { Arena, Band, Soul, Wisp } from './arena';
+import { Arena, Band, Soul } from './arena';
 
-type Act = { kind: 'alma'; soul: Soul } | { kind: 'espiritu'; w: Wisp } | { kind: 'subir' };
+type Act = { kind: 'alma'; soul: Soul } | { kind: 'subir' };
 /** What the exam calls its rounds. */
 const ROUNDS = ['Primera ronda', 'Segunda ronda', 'El Guardián del Trono'];
 
@@ -534,11 +534,9 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
   }
   private sense() {
     const soul = this.feel();
-    const w = this.wisp();
     const up = this.open() ? this.gap(this.map.portal) : 99;
     let act: Act | null = null;
     if (this.body.aloft || this.fight.active) act = null;
-    else if (w) act = { kind: 'espiritu', w };
     else if (soul) act = { kind: 'alma', soul };
     else if (up < 2.4) act = { kind: 'subir' };
     const old = this.act();
@@ -554,12 +552,10 @@ export class Climb extends Arena implements AfterViewInit, OnDestroy {
   /* ---------- actions ---------- */
   protected look(a: Act) {
     if (a.kind === 'alma') return this.soulLook();
-    if (a.kind === 'espiritu') return { icon: 'spirit', label: 'Capturar' };
     return { icon: 'up', label: 'Subir' };
   }
   protected use(a: Act) {
     if (this.busy()) return;
-    if (a.kind === 'espiritu') return this.capture(a.w);
     if (a.kind === 'subir') return this.goUp();
     this.unshape();
     this.raiseSoul(a.soul);

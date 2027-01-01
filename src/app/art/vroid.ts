@@ -37,7 +37,7 @@ import { bringMoves } from './moves';
 import { DENT_GLSL, NATURE_GLSL } from './nature';
 import { level } from './quality';
 import { bracerOf, STRAPS } from './straps';
-import { armourFor, isFull, Mould, originOf } from './plate';
+import { armourFor, forging, isFull, Mould, originOf } from './plate';
 
 /**
  * Figures made of pieces from VRoid Studio: a body, a face and some hair that fit on each other.
@@ -676,6 +676,19 @@ const homeOf = (at: Vector3, k = 1, arm = false) =>
     .multiply(new Matrix4().makeTranslation(-at.x, -at.y, -at.z));
 const others = new Map<string, Piece>();
 /** The same body with the measures of who it has turned into, and without what will not be seen. */
+/** Makes little by little what takes longest of one of the warriors, so that it is ready to wear. */
+export function* rousing(look: Look): Generator<void> {
+  const who = WARRIORS.find((w) => w.id === look.guise);
+  if (!who) return;
+  const name = UNDER[look.body];
+  const body = changed(here.get(name + tail(look))!, who);
+  yield;
+  const { bones } = body.info;
+  const joint = (n: string) => new Vector3(...bones.find((b) => b.n === n)!.at);
+  yield* forging({}, name, look.body === 'b', () => mouldOf(body, joint), -1, undefined, who);
+}
+const mouldOf = ({ geometry, info, map }: Piece, joint: (n: string) => Vector3) =>
+  new Mould(geometry, info.bones.map((b) => b.n), joint, solid(map)); // prettier-ignore
 function changed(p: Piece, who: Warrior): Piece {
   const old = others.get(who.id);
   if (old) return old;
@@ -960,7 +973,7 @@ export class Puppet {
       equip,
       name,
       look.body === 'b',
-      () => new Mould(geometry, info.bones.map((b) => b.n), joint, solid(body.map)), // prettier-ignore
+      () => mouldOf(body, joint),
       gear,
       look.masked ? look.hero : undefined,
       this.guise,

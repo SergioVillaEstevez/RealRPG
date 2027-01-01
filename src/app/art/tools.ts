@@ -98,8 +98,13 @@ const EDGE: Partial<Record<Hold, [string, number, number][]>> = {
   ],
 };
 /** The light a blade leaves behind. What comes back takes it away. */
-export function edgeTrail(s: Stage, a: Actor, cls: Hold, color: string): () => void {
-  const all = (EDGE[cls] ?? []).map(([bone, y0, y1]) =>
+export function edgeTrail(
+  s: Stage,
+  a: Actor,
+  of: Hold | [string, number, number][],
+  color: string,
+): () => void {
+  const all = (typeof of === 'string' ? (EDGE[of] ?? []) : of).map(([bone, y0, y1]) =>
     s.trail(a.rig.bones[bone], y0, y1, color, () => a.cutting),
   );
   return () => all.forEach((f) => f());

@@ -252,12 +252,6 @@ export function weighty(cls: Hold): Step[] {
   }
   return l;
 }
-/** Of whoever has turned into a monster. */
-export const BEAST: Step[] = [
-  { cd: 0.5, mult: 0.92, at: 0.15 },
-  { cd: 0.5, mult: 0.92, at: 0.15 },
-  { cd: 0.72, mult: 1.35, at: 0.15 },
-];
 /** In the order they are shown everywhere. */
 export const ROLES: ClassId[] = ['guerrero', 'asesino', 'tanque', 'mago', 'arquero', 'sanador'];
 export const roleName = (c: ClassId) => CLASSES[c].name;

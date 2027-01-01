@@ -18,12 +18,11 @@ import {
   Save,
   Shadow,
   Slot,
-  Spirit,
   Spot,
   StatId,
 } from './models';
 import { ARRIVAL, heightAt, MAP, plaza, type Source, TOWNS } from './realm';
-import { captured, formOf } from './forms';
+import { formOf } from './forms';
 import { bossPack, chestIn, newRun, RUN_VERSION } from './dungeon';
 import { peakAt } from './peaks';
 import { mapOf, newCave } from './cave';
@@ -105,6 +104,7 @@ import {
   FEATS,
   featsOf,
   measure,
+  dayId,
   modernize,
   noted,
   rolled,
@@ -113,6 +113,7 @@ import {
   tierOf,
   TIERS,
 } from './quests';
+import { DAILY, Prize, TEN, wish, WISH } from './wishes';
 
 const KEY = 'realrpg.save';
 const priceOf = (k: Goods) => (k in BEASTS ? BEASTS[k as BeastId] : cropOf(k as CropId)).price;
@@ -487,7 +488,6 @@ export class GameService {
       };
     });
   }
-  /** The spirit in use when turning into a monster. */
   /** Whether the gift is what comes out with the button of the shapes, and not a spirit. */
   readonly loose = computed(() => {
     const s = this.save();
@@ -497,17 +497,49 @@ export class GameService {
     const s = this.save();
     return s && formOf(s);
   });
-  /** Keeps the spirit of a fallen monster, or ties it closer. */
-  seize(spirit: Omit<Spirit, 'n'>) {
-    this.patch((s) => {
-      const old = s.spirits ?? [];
-      const fresh = !old.some((o) => o.key === spirit.key);
-      return {
-        spirits: captured(old, spirit),
-        ...(!old.length && !this.save()?.quirk && { form: spirit.key }),
-        counts: this.tally(s, { spirits: fresh ? 1 : 0 }),
-      };
-    });
+  /* ---------- wishes ---------- */
+  /** Whether the gems of today are still waiting. */
+  readonly gift = computed(() => !!this.save() && this.save()!.gift !== dayId(this.clock()));
+  private readonly clock = signal(new Date());
+  /** Takes the gems of the day. False when they had already been taken. */
+  unwrap(): boolean {
+    this.clock.set(new Date());
+    if (!this.gift()) return false;
+    this.patch((s) => ({ gift: dayId(this.clock()), gems: (s.gems ?? 0) + DAILY }));
+    this.notify(`+${DAILY} gemas de hoy`, '#ff9ad5');
+    return true;
+  }
+  /** Gems for something that has no loot of its own. */
+  grant(gems: number, why: string) {
+    this.patch((s) => ({ gems: (s.gems ?? 0) + gems }));
+    this.notify(`${why}: +${gems} gemas`, '#ff9ad5');
+  }
+  /** Makes one wish, or ten. Nothing when there are not enough gems. */
+  wish(times: 1 | 10): { prizes: Prize[]; overflow: number } | null {
+    const s = this.save();
+    const cost = times === 10 ? TEN : WISH;
+    if (!s || (s.gems ?? 0) < cost) return null;
+    const { prizes, spirits, hopes } = wish(s, times, new Rng(randomSeed()));
+    const loot: Loot = { xp: 0, gold: 0, essence: 0, potions: 0, items: [], gems: 0 };
+    const mats = { ...s.mats };
+    for (const p of prizes) {
+      if (p.kind === 'espiritu') loot.gems! += p.gems;
+      else if (p.kind === 'pieza') {
+        if (!ARMS) p.item = disarmed(p.item);
+        loot.items.push(p.item);
+      } else if (p.kind === 'material') mats[p.id] = (mats[p.id] ?? 0) + p.n;
+      else if (p.kind === 'esencia') loot.essence += p.n;
+      else if (p.kind === 'oro') loot.gold += p.n;
+      else loot.potions += p.n;
+    }
+    this.patch((v) => ({
+      gems: v.gems! - cost,
+      ...{ spirits, hopes, mats },
+      // The first one that comes is ready to be used.
+      ...(!v.spirits?.length && spirits.length && { form: spirits[0].id }),
+      counts: this.tally(v, { wishes: times }),
+    }));
+    return { prizes, overflow: this.collect(loot) };
   }
   /** The button of the shapes lets the gift loose, and not a spirit. */
   unleash() {
@@ -515,9 +547,7 @@ export class GameService {
   }
   become(key: string) {
     this.patch((s) =>
-      s.spirits?.some((o) => o.key === key) || (key === CROWN && s.monarch?.id)
-        ? { form: key }
-        : {},
+      s.spirits?.some((o) => o.id === key) || (key === CROWN && s.monarch?.id) ? { form: key } : {},
     );
   }
   shifted() {
@@ -562,6 +592,7 @@ export class GameService {
         gold: s.gold + loot.gold,
         essence: s.essence + loot.essence + lost.reduce((a, i) => a + dismantleValue(i), 0),
         potions: s.potions + loot.potions,
+        ...(loot.gems && { gems: (s.gems ?? 0) + loot.gems }),
         bag: [...loot.items.slice(0, room), ...s.bag],
         codex: noted(s, loot.items),
         ...(s.monarch?.id && { monarch: reach(s.monarch, won) }),
@@ -956,7 +987,7 @@ export class GameService {
     for (const step of steps) {
       const { level } = this.save()!;
       this.pay(
-        { xp: Math.round(xpNeeded(level) * 0.2), gold: 60 + level * 14, essence: 4 },
+        { xp: Math.round(xpNeeded(level) * 0.2), gold: 60 + level * 14, essence: 4, gems: 15 },
         step.gift,
       );
       this.news.update((n) => [
@@ -1010,6 +1041,7 @@ export class GameService {
         gold: 70 + s.level * 14 + e.rank * 30,
         essence: 3 + e.rank * 2,
         potions: 1,
+        gems: 5 + e.rank * 2,
       },
       // Going far for someone deserves a piece.
       e.kind === 'llevar' || e.kind === 'buscar' ? e.rank : undefined,
@@ -1236,7 +1268,7 @@ export class GameService {
       hp: Math.min(1, s.hp + 0.15),
     }));
     if (!pays) return null;
-    const loot = prize(floor, s.hero.cls, randomSeed());
+    const loot = { ...prize(floor, s.hero.cls, randomSeed()), gems: 40 };
     return { loot, overflow: this.collect(loot) };
   }
   /** The exam has been passed: there is a throne to choose. */
@@ -1432,6 +1464,7 @@ export class GameService {
       [
         full.gold && `+${full.gold} oro`,
         full.essence && `+${full.essence} esencia`,
+        full.gems && `+${full.gems} gemas`,
         full.potions && `+${full.potions} ${full.potions > 1 ? 'pociones' : 'poción'}`,
         ...items.map((i) => (lost ? `${i.name}, convertido en esencia` : i.name)),
       ]
@@ -1453,12 +1486,13 @@ export class GameService {
     });
     const { level } = this.save()!;
     const week = board === 'week';
-    if (bonus) return this.pay({ essence: week ? 40 : 10 }, week ? 3 : 1);
+    if (bonus) return this.pay({ essence: week ? 40 : 10, gems: week ? 100 : 30 }, week ? 3 : 1);
     this.pay({
       xp: Math.round(xpNeeded(level) * (week ? 0.3 : 0.12)),
       gold: week ? 160 + level * 30 : 45 + level * 10,
       essence: week ? 15 : 4,
       potions: week ? 2 : 1,
+      gems: week ? 30 : 10,
     });
   }
   claimStory(id: string) {
@@ -1474,6 +1508,7 @@ export class GameService {
         xp: Math.round(xpNeeded(level) * 0.25),
         gold: 80 + level * 18,
         essence: 8 + c * 2,
+        gems: 25 + c * 5,
       },
       // The last one of a chapter brings a piece of its rank.
       this.chapter() > c ? c : undefined,
@@ -1484,7 +1519,7 @@ export class GameService {
     if (!f?.ready) return;
     this.patch((s) => ({ feats: { ...s.feats, [id]: f.paid + 1 } }));
     const { level, title } = this.save()!;
-    this.pay({ gold: (f.paid + 1) * (90 + level * 15), essence: [10, 25, 60][f.paid] });
+    this.pay({ gold: (f.paid + 1) * (90 + level * 15), essence: [10, 25, 60][f.paid], gems: [15, 40, 100][f.paid] }); // prettier-ignore
     if (f.paid === 2 && !title) this.wear(id);
   }
   /** Shows the title of an achievement under the name; none takes it off. */

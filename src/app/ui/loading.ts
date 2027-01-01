@@ -42,7 +42,7 @@ const TIPS = [
   'Los cofres de los campamentos no se abren hasta que cae el último guardián.',
   'De noche salen otros monstruos. Pegan más y dan más.',
   'Lo que recoges por el camino sirve para hacer pociones.',
-  'Si te cae mal un monstruo, captura su espíritu y sé tú el monstruo.',
+  'Las gemas solo se ganan jugando: cumbres, cuevas, jefes, misiones y un poco cada día.',
   'Las puertas de casi todas las casas se abren. Llama y entra.',
   'Tu casa espera en la ciudad. Se compra una vez y guarda tus trofeos.',
 ];

@@ -139,7 +139,7 @@ import { LootList } from '../ui/loot-list';
 import { DuelBars, DuelPad } from '../ui/duel';
 import { Recipes } from '../ui/recipes';
 import { Satchel } from '../ui/satchel';
-import { Arena, Band, Soul, Wisp } from './arena';
+import { Arena, Band, Soul } from './arena';
 import { Gear } from './gear';
 import { enterable } from '../core/inside';
 import { Atlas, Flag } from './atlas';
@@ -174,7 +174,6 @@ interface Person extends At {
 }
 type Act =
   | { kind: 'alma'; soul: Soul }
-  | { kind: 'espiritu'; w: Wisp }
   | { kind: 'fuente'; source: Source }
   | { kind: 'talar'; prop: Prop }
   | { kind: 'pagina'; page: number }
@@ -1297,7 +1296,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     // To build, a little further and from higher up.
     const yard = !!this.building();
     const asked = this.posing() ? 0.42 : yard ? Math.max(1.3, this.zoom) : this.zoom;
-    const zoom = foe || riding || flying || this.shape() ? Math.max(ROOMY, asked) : asked;
+    const zoom = foe || riding || flying ? Math.max(ROOMY, asked) : asked;
     // Colossi do not fit in the usual view.
     const high = foe ? (this.brawl()!.view(foe)?.tall ?? 2) : 0;
     const want =
@@ -1305,7 +1304,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
         pace * (flying ? 0.7 : 2) +
         (riding ? 2.6 : 0) +
         (flying ? 0.7 : 0) +
-        (this.shape() ? this.hero.tall * 0.5 : 0) +
+        (this.shape() ? Math.max(0, this.hero.tall - 1.8) * 1.1 : 0) +
         (foe
           ? 0.9 +
             (foe.foe.boss ? 1.9 + Math.max(0, high - 3.2) * 1.15 : 0) +
@@ -2171,11 +2170,9 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       (c) => !this.used(c.c.key) && by(c.c, c.camp ? 2.4 : 1.7),
     );
     const soul = this.feel();
-    const w = this.wisp();
     const held = chest?.camp ? this.guards(chest.camp) : 0;
     this.enterCamp(!!chest && held > 0, held);
     if (this.body.aloft || this.fight.active || this.building()) act = null;
-    else if (w) act = { kind: 'espiritu', w };
     else if (soul) act = { kind: 'alma', soul };
     else if (this.brawl()!.hot) act = null;
     else if (rift) act = { kind: 'brecha', rift };
@@ -2202,25 +2199,23 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
             ? a.chest.key
             : a.kind === 'hablar'
               ? a.who.name
-              : a.kind === 'espiritu'
-                ? a.w.s.key + a.w.x
-                : a.kind === 'alma'
-                  ? a.soul.s.key + a.soul.left
-                  : a.kind === 'fuente'
-                    ? a.source.key
-                    : a.kind === 'talar'
-                      ? a.prop.key
-                      : a.kind === 'pagina'
-                        ? a.page
-                        : a.kind === 'estela'
-                          ? a.i + '' + this.finds().has('e' + a.i)
-                          : 'site' in a
-                            ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
-                            : a.kind === 'obra'
-                              ? a.i + a.piece.k
-                              : a.kind === 'tienda'
-                                ? a.house.x
-                                : '');
+              : a.kind === 'alma'
+                ? a.soul.s.key + a.soul.left
+                : a.kind === 'fuente'
+                  ? a.source.key
+                  : a.kind === 'talar'
+                    ? a.prop.key
+                    : a.kind === 'pagina'
+                      ? a.page
+                      : a.kind === 'estela'
+                        ? a.i + '' + this.finds().has('e' + a.i)
+                        : 'site' in a
+                          ? siteKey(a.site) + (a.kind === 'piedra' ? a.stone : '')
+                          : a.kind === 'obra'
+                            ? a.i + a.piece.k
+                            : a.kind === 'tienda'
+                              ? a.house.x
+                              : '');
     if (id(this.act()) !== id(act)) this.act.set(act);
 
     const region = regionAt(this.at.x, this.at.z);
@@ -2385,8 +2380,6 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     switch (a.kind) {
       case 'alma':
         return this.soulLook();
-      case 'espiritu':
-        return { icon: 'spirit', label: 'Capturar' };
       case 'brecha':
         return { icon: 'portal', label: 'Brecha' };
       case 'cofre':
@@ -2436,7 +2429,6 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
     if (this.busy()) return;
     this.release();
     this.dismount();
-    if (a.kind === 'espiritu') return this.capture(a.w);
     if (a.kind !== 'alma') this.unshape();
     switch (a.kind) {
       case 'alma':
@@ -2473,7 +2465,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       case 'cueva':
         // From now on it is on the map.
         if (this.game.found(siteKey(a.site)))
-          this.game.notify('Cueva apuntada en tu mapa', '#9ff0d8');
+          this.game.grant((a.site.n ?? 0) >= 10 ? 60 : 25, 'Cueva descubierta');
         this.gate.set({
           ...a.site,
           key: 'cv:' + a.site.rank + (a.site.n ?? ''),
@@ -2520,6 +2512,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
             loot.items = [rollLoot(new Rng(c.seed), save.level, save.hero.cls, rank)];
             loot.gold = Math.round(loot.gold * 2.2);
             loot.essence += 10 + c.rank * 4;
+            loot.gems = 10 + c.rank * 3;
             loot.potions += 1;
             this.game.sacked();
             this.stage.pillar(this.spot3(c, 0), RANK_COLORS[rank], 2.2);
@@ -2766,6 +2759,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const loot = chestLoot(randomSeed(), rank, level, hero.cls, 'armas');
       loot.items = [rollLoot(new Rng(randomSeed()), level, hero.cls, rank)];
       loot.essence += 15;
+      loot.gems = 50;
       this.found.set({ title: 'La ruina se abre', loot, overflow: this.game.collect(loot) });
       this.game.did({ do: 'ruina', id: s.rank });
     });
@@ -2787,6 +2781,7 @@ export class Realm extends Arena implements AfterViewInit, OnDestroy {
       const rank = Math.min(5, s.rank + 1) as Rank;
       const loot = chestLoot(randomSeed(), rank, level, hero.cls, 'armas');
       loot.essence += 10 + (peak.high > 100 ? 15 : 0);
+      loot.gems = peak.high > 100 ? 150 : 100;
       this.found.set({ title: 'Cumbre conquistada', loot, overflow: this.game.collect(loot) });
     });
   }

@@ -122,6 +122,11 @@ export const routes: Routes = [
     loadComponent: () => import('./screens/spec').then((m) => m.SpecScreen),
   },
   {
+    path: 'espiritus',
+    canActivate: [hasHero],
+    loadComponent: () => import('./screens/spirits').then((m) => m.Spirits),
+  },
+  {
     path: 'misiones',
     canActivate: [hasHero],
     loadComponent: () => import('./screens/quests').then((m) => m.Quests),

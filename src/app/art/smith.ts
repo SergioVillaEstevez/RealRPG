@@ -174,7 +174,7 @@ export class Smith {
     return facet(solid(list));
   }
   /** Flesh or stone made of lumps, each from a point to another of its seat: from, to, how thick. */
-  flesh(
+  *flesh(
     at: Vector3,
     rows: Row[],
     cell?: number,
@@ -185,7 +185,7 @@ export class Smith {
     const lumps: Lump[] = rows.map(([a, b, ra, rb, melt = 0.02, more]) =>
       lump(V(...a).add(at), V(...b).add(at), ra, rb, melt, more),
     );
-    return clay(lumps, cell, rough, twin);
+    return yield* clay(lumps, cell, rough, twin);
   }
   /** Something round, for eyes and for what burns inside a mouth. */
   ball(at: Vector3, size: V3) {

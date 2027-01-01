@@ -1,174 +1,333 @@
-import { Component, computed, inject } from '@angular/core';
-import { monsterImage } from '../art/thumbs';
-import { MONSTERS, RANK_COLORS, RANKS } from '../core/data';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ELEMENTS } from '../core/elements';
-import { bondOf, formName, formOf, FORMS, formTime, MAX_BOND, MONSTER_IDS } from '../core/forms';
+import { formOf, FORMS, formTime, levelOf, MAX_LEVEL, WARRIOR_IDS } from '../core/forms';
 import { GameService } from '../core/game.service';
+import type { WarriorId } from '../core/models';
 import { CROWN } from '../core/monarch';
 import { Icon } from '../ui/icon';
+import { SpiritView } from '../ui/spirit-view';
+import { SIGNS, Wishes } from './wishes';
 
-/** Captured spirits: which one to turn into, and those still to be found. */
+/** The spirits: who they are, how they fight, and which one comes when it is called. */
 @Component({
   selector: 'app-spirits',
-  imports: [Icon],
+  imports: [Icon, SpiritView, Wishes],
   template: `
-    <div class="page">
-      <h1>Espíritus</h1>
-      <p class="dim">
-        @if (list().length) {
-          Elige en quién te transformas. Captura otra vez el mismo para reforzar el vínculo: dura
-          más y pega más.
-        } @else {
-          Vence a un monstruo y acércate a lo que queda de él para capturar su espíritu. Después
-          podrás transformarte.
-        }
-      </p>
-      @if (game.monarch(); as m) {
-        <button
-          [class.on]="game.save()!.form === crown"
-          (click)="game.become(crown)"
-          [attr.aria-pressed]="game.save()!.form === crown"
-        >
-          <app-icon name="crown" [size]="64" [style.color]="m.color" />
-          <span>
-            <b class="impact">{{ m.name }}</b>
-            <span>{{ m.power }}</span>
-          </span>
+    <div class="hold">
+      <div class="page" [style.--c]="now().color">
+        <header class="row">
+          <h1 class="grow">Espíritus</h1>
+          <span class="gems num" aria-label="Gemas"
+            ><app-icon name="wish" [size]="20" />{{
+              (game.save()!.gems ?? 0).toLocaleString('es')
+            }}</span
+          >
+        </header>
+        <button class="btn gold wishes" (click)="asking.set(true)">
+          <app-icon name="wish" [size]="22" />Pedir deseos
+          @if (game.gift()) {
+            <b class="dot">Gemas de hoy</b>
+          }
         </button>
-      }
-      @for (s of list(); track s.key) {
-        <button [class.on]="s.on" (click)="game.become(s.key)" [attr.aria-pressed]="s.on">
-          <img [src]="s.img" alt="" />
-          <span>
-            <b class="impact">{{ s.title }}</b>
-            <span>{{ s.text }}</span>
-            <span class="small facts">
-              <i class="rank" [style.--rc]="s.color">{{ s.rank }}</i>
-              @if (s.el; as e) {
-                <app-icon [name]="e.icon" [size]="16" [style.color]="e.color" />
+        <div class="faces">
+          @for (f of list(); track f.id) {
+            <button
+              [class.on]="f.id === now().id"
+              [class.none]="!f.level"
+              [style.--c]="f.color"
+              (click)="seen.set(f.id)"
+              [attr.aria-label]="f.name + (f.level ? '' : ', aún no lo tienes')"
+            >
+              <img [src]="'espiritus/' + f.id + (f.level ? '-cara.webp' : '-figura.webp')" alt="" />
+              @if (f.level) {
+                <b class="num">{{ f.level }}</b>
               }
-              {{ s.time }} s
-              <span class="bond" [attr.aria-label]="'Vínculo ' + s.bond + ' de ' + max">
-                @for (p of pips; track p) {
-                  <i [class.full]="p <= s.bond"></i>
-                }
-              </span>
-            </span>
-            <span class="small">{{ s.skills }}</span>
-          </span>
-        </button>
-      }
-      @if (missing().length) {
-        <h2>Por capturar: {{ missing().length }}</h2>
-        <div class="rest">
-          @for (m of missing(); track m.id) {
-            <figure>
-              <img [src]="m.img" alt="" />
-              <figcaption class="small">{{ m.name }}</figcaption>
-            </figure>
+              @if (f.used) {
+                <i class="used"></i>
+              }
+            </button>
           }
         </div>
-      }
+        <div class="show">
+          <span class="kanji" aria-hidden="true">{{ signs[now().element] }}</span>
+          @if (!asking()) {
+            <app-spirit-view [id]="now().id" />
+          }
+          <div class="who">
+            <p class="stars" [class.myth]="now().stars === 6">{{ '★'.repeat(now().stars) }}</p>
+            <p class="impact name">{{ now().name }}</p>
+            <p class="title">{{ now().title }}</p>
+          </div>
+        </div>
+        <div class="info">
+          <p>{{ now().text }} {{ now().way }}</p>
+          <p class="row facts">
+            <span [style.color]="now().el.color"
+              ><app-icon [name]="now().el.icon" [size]="18" />{{ now().el.name }}</span
+            >
+            <span class="num">{{ now().time }} s transformado</span>
+            <span class="pips" [attr.aria-label]="'Nivel ' + now().level + ' de ' + max">
+              @for (p of pips; track p) {
+                <i [class.full]="p <= now().level"></i>
+              }
+            </span>
+          </p>
+          <div class="powers">
+            @for (k of now().powers; track k.name) {
+              <button (click)="view()?.power($any($index))">
+                <b>{{ k.name }}</b>
+                <span class="small">{{ k.text }}</span>
+              </button>
+            }
+          </div>
+          @if (!now().level) {
+            <button class="btn ghost block" (click)="asking.set(true)">
+              Conseguirlo con deseos
+            </button>
+          } @else if (now().used) {
+            <p class="ready">Es quien viene cuando pulsas el botón de transformarte.</p>
+          } @else {
+            <button class="btn block" (click)="game.become(now().id)">
+              Transformarme en {{ now().name }}
+            </button>
+          }
+          @if (game.monarch(); as m) {
+            <button
+              class="crown"
+              [class.on]="game.save()!.form === crown"
+              (click)="game.become(crown)"
+              [attr.aria-pressed]="game.save()!.form === crown"
+            >
+              <app-icon name="crown" [size]="40" [style.color]="m.color" />
+              <span>
+                <b class="impact">{{ m.name }}</b>
+                <span class="small">{{ m.power }}</span>
+              </span>
+            </button>
+          }
+        </div>
+      </div>
     </div>
+    @if (asking()) {
+      <app-wishes (closed)="asking.set(false)" />
+    }
   `,
   styles: `
+    :host {
+      display: block;
+      height: 100%;
+    }
+    .hold {
+      height: 100%;
+    }
     .page {
       height: 100%;
       overflow: auto;
       display: grid;
       grid-auto-rows: max-content;
+      grid-template-columns: minmax(0, 1fr);
       gap: 12px;
       padding: calc(18px + env(safe-area-inset-top)) 16px calc(var(--nav) + 20px);
-    }
-    button {
-      display: grid;
-      grid-template-columns: 112px 1fr;
-      align-items: center;
-      gap: 12px;
-      padding: 8px 16px 8px 8px;
-      text-align: left;
-      color: #fff;
-      background: linear-gradient(100deg, #1f3a6a, #131a36 70%);
-      clip-path: polygon(
-        14px 0,
-        100% 0,
-        100% calc(100% - 14px),
-        calc(100% - 14px) 100%,
-        0 100%,
-        0 14px
+      background: radial-gradient(
+        120% 46% at 50% 38%,
+        color-mix(in srgb, var(--c) 26%, transparent),
+        transparent
       );
     }
-    button.on {
-      background: linear-gradient(100deg, #2ba0c8, #1a2a5c 75%);
+    .gems {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 1.125rem;
+      font-weight: 700;
+      color: #ffc3e6;
     }
-    img {
-      width: 112px;
-      height: 112px;
+    .dot {
+      padding: 4px 8px;
+      font-size: 0.8125rem;
+      color: #fff;
+      background: #c3247d;
+    }
+    .faces {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 6px;
+      max-width: 460px;
+    }
+    .faces button {
+      position: relative;
+      aspect-ratio: 1;
+      padding: 2px;
+      background: color-mix(in srgb, var(--c) 40%, #11142c);
+      clip-path: polygon(16% 0, 100% 0, 84% 100%, 0 100%);
+    }
+    .faces .on {
+      background: var(--c);
+      padding: 3px;
+    }
+    .faces img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      clip-path: polygon(16% 0, 100% 0, 84% 100%, 0 100%);
+    }
+    .faces .none {
+      background: color-mix(in srgb, var(--c) 62%, #11142c);
+    }
+    .none img {
+      filter: brightness(0);
+      scale: 2;
+      transform-origin: 50% 32%;
+      clip-path: none;
       object-fit: contain;
     }
-    button > span {
-      display: grid;
-      gap: 5px;
-      line-height: 1.3;
+    .faces b {
+      position: absolute;
+      left: 12%;
+      bottom: 4px;
+      padding: 1px 6px;
+      font-size: 0.8125rem;
+      background: #05060fe0;
     }
-    b {
-      font-size: 1.1875rem;
-      line-height: 1.1;
+    .used {
+      position: absolute;
+      right: 5px;
+      top: 6px;
+      width: 12px;
+      height: 12px;
+      rotate: 45deg;
+      background: #fff;
+      outline: 2px solid #05060f;
+    }
+    .show {
+      position: relative;
+      isolation: isolate;
+      height: min(56vh, 480px);
+      margin: 0 -16px;
+      overflow: hidden;
+    }
+    .show .kanji {
+      z-index: 1;
+      right: 10px;
+      top: 4px;
+      font-size: 6.5rem;
+      color: var(--c);
+      opacity: 0.4;
+    }
+    .who {
+      position: absolute;
+      inset: auto 0 0;
+      display: grid;
+      gap: 4px;
+      padding: 40px 16px 10px;
+      background: linear-gradient(transparent, #070816d9);
+      pointer-events: none;
+    }
+    .stars {
+      color: #ffc93d;
+      letter-spacing: 2px;
+      line-height: 1;
+    }
+    .myth {
+      background: linear-gradient(90deg, #ff7ad9, #8fe6ff 55%, #ffe27a);
+      background-clip: text;
+      color: transparent;
+      justify-self: start;
+    }
+    .name {
+      font-size: 2.25rem;
+      line-height: 1.05;
+    }
+    .title {
+      font: 700 1.0625rem/1.2 var(--head);
+      color: color-mix(in srgb, var(--c) 60%, #fff);
+    }
+    .info {
+      display: grid;
+      gap: 12px;
+      align-content: start;
     }
     .facts {
-      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+    }
+    .facts span:first-child {
+      display: inline-flex;
+      gap: 5px;
       align-items: center;
-      gap: 8px;
     }
-    .rank {
-      font-style: normal;
-    }
-    .bond {
+    .pips {
       display: flex;
-      gap: 4px;
+      gap: 7px;
     }
-    .bond i {
-      width: 9px;
-      height: 9px;
-      transform: rotate(45deg);
+    .pips i {
+      width: 10px;
+      height: 10px;
+      rotate: 45deg;
       background: #0b1024;
-      outline: 1px solid #7fe0ff;
+      outline: 1px solid var(--c);
     }
-    .bond .full {
-      background: #7fe0ff;
+    .pips .full {
+      background: var(--c);
     }
-    .rest {
+    .powers {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
-      gap: 10px;
+      gap: 6px;
     }
-    figure {
-      margin: 0;
-      text-align: center;
+    .powers button {
+      display: grid;
+      gap: 2px;
+      min-height: 52px;
+      align-content: center;
+      padding: 8px 14px;
+      text-align: left;
+      line-height: 1.3;
+      background: color-mix(in srgb, var(--c) 14%, #10142f);
+      border-left: 4px solid var(--c);
     }
-    figure img {
-      width: 100%;
-      height: 84px;
-      filter: brightness(0) opacity(0.55) drop-shadow(0 0 1px #7fe0ff);
+    .powers b {
+      font: 700 1.0625rem/1.2 var(--head);
+      color: color-mix(in srgb, var(--c) 55%, #fff);
+    }
+    .ready {
+      color: color-mix(in srgb, var(--c) 55%, #fff);
+    }
+    .crown {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 16px;
+      text-align: left;
+      background: linear-gradient(100deg, #1f3a6a, #131a36 70%);
+    }
+    .crown.on {
+      background: linear-gradient(100deg, #2ba0c8, #1a2a5c 75%);
+    }
+    .crown > span {
+      display: grid;
+      gap: 3px;
     }
     @media (max-height: 520px) and (orientation: landscape),
       (min-width: 900px) and (orientation: landscape) {
       .page {
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-rows: auto auto auto 1fr;
+        column-gap: 20px;
         padding: 14px var(--right) 20px var(--left);
       }
-      h1,
-      h2,
-      .dim,
-      .rest {
-        grid-column: 1 / -1;
+      .page > * {
+        grid-column: 2;
       }
-      button {
-        grid-template-columns: 84px 1fr;
+      .page > .show {
+        grid-area: 1 / 1 / 5 / 2;
+        position: sticky;
+        top: 0;
+        height: calc(100cqh - 34px);
+        margin: 0;
       }
-      button img {
-        width: 84px;
-        height: 84px;
+      .hold {
+        container-type: size;
       }
     }
   `,
@@ -176,34 +335,30 @@ import { Icon } from '../ui/icon';
 export class Spirits {
   protected readonly game = inject(GameService);
   protected readonly crown = CROWN;
-  protected readonly max = MAX_BOND;
-  protected readonly pips = Array.from({ length: MAX_BOND }, (_, i) => i + 1);
+  protected readonly signs = SIGNS;
+  protected readonly max = MAX_LEVEL;
+  protected readonly pips = Array.from({ length: MAX_LEVEL }, (_, i) => i + 1);
+  protected readonly view = viewChild(SpiritView);
+  protected readonly asking = signal(false);
+  protected readonly seen = signal<WarriorId | null>(null);
   protected readonly list = computed(() => {
     const save = this.game.save()!;
-    const on = formOf(save);
-    return [...(save.spirits ?? [])].reverse().map((s) => {
-      const f = FORMS[s.monster];
+    const used = save.form === CROWN ? undefined : formOf(save);
+    return WARRIOR_IDS.map((id) => {
+      const own = save.spirits?.find((s) => s.id === id);
+      const f = FORMS[id];
       return {
-        key: s.key,
-        title: formName(s),
-        text: f.text,
-        rank: RANKS[s.rank],
-        color: RANK_COLORS[s.rank],
-        el: f.element && ELEMENTS[f.element],
-        time: formTime(save, s),
-        bond: bondOf(s),
-        skills: [...f.skills, f.ultimate].map((k) => k.name).join(', '),
-        on: s === on && save.form !== CROWN,
-        img: monsterImage(s.monster, s.boss),
+        ...f,
+        el: ELEMENTS[f.element],
+        level: own ? levelOf(own) : 0,
+        time: formTime(save, own ?? { id, n: 1 }),
+        powers: [...f.skills, f.ultimate],
+        used: used?.id === id,
       };
     });
   });
-  protected readonly missing = computed(() => {
-    const own = new Set(this.game.save()!.spirits?.map((s) => s.monster));
-    return MONSTER_IDS.filter((id) => !own.has(id)).map((id) => ({
-      id,
-      name: MONSTERS[id].name,
-      img: monsterImage(id),
-    }));
+  protected readonly now = computed(() => {
+    const l = this.list();
+    return l.find((f) => f.id === this.seen()) ?? l.find((f) => f.used) ?? l[0];
   });
 }

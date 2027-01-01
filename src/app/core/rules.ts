@@ -426,7 +426,17 @@ export function rewards(
     );
   }
   if (rng.next() < 0.18) loot.potions += 1;
-  return applyZone(loot, zone);
+  const gems = gemsOf(enc);
+  return { ...applyZone(loot, zone), ...(gems && { gems }) };
+}
+/** Only those who rule something keep gems. */
+export function gemsOf(enc: Encounter): number {
+  if (enc.legend !== undefined) return 200;
+  if (enc.unique !== undefined) return 30 + enc.rank * 6;
+  if (enc.master !== undefined) return 20 + enc.rank * 4;
+  if (!enc.foes.some((f) => f.boss)) return 0;
+  if (enc.kind === 'incursion') return 25 + enc.rank * 5;
+  return enc.pack !== undefined ? 15 + enc.rank * 5 : 4 + enc.rank * 2;
 }
 
 export function chestLoot(

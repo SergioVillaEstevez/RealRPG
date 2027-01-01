@@ -5,6 +5,7 @@ import { Item, MonsterId, Round, Save } from './models';
 import { hash, Rng } from './rng';
 import { arsenal, derive } from './rules';
 import { bonusOf } from './skills';
+import { traded } from './wishes';
 
 /** Everything is measured from the start of the game; daily and weekly goals subtract where they began. */
 export type Metric =
@@ -36,6 +37,7 @@ export type Metric =
   | 'shadows'
   | 'camps'
   | 'spirits'
+  | 'wishes'
   | 'shifts'
   | 'codex'
   | 'bestiary'
@@ -81,7 +83,8 @@ export function measure(s: Save): Record<Metric, number> {
     uniques: get('uniques'),
     shadows: get('shadows'),
     camps: get('camps'),
-    spirits: get('spirits'),
+    spirits: s.spirits?.length ?? 0,
+    wishes: get('wishes'),
     shifts: get('shifts'),
     codex: s.codex?.items.length ?? 0,
     bestiary: all.filter(([, n]) => n > 0).length,
@@ -497,9 +500,18 @@ export const FEATS: Feat[] = [
     'Mil caras',
     'spirit',
     'spirits',
-    [1, 10, 30],
-    'Captura # espíritus distintos',
+    [1, 3, 6],
+    'Consigue # espíritus distintos',
     'El de las mil caras',
+  ),
+  f(
+    'deseos',
+    'Con los ojos cerrados',
+    'wish',
+    'wishes',
+    [1, 50, 250],
+    'Pide # deseos',
+    'Amigo de las estrellas',
   ),
   f(
     'formas',
@@ -508,7 +520,7 @@ export const FEATS: Feat[] = [
     'shifts',
     [3, 40, 200],
     'Transfórmate # veces',
-    'Bestia entre hombres',
+    'Más que humano',
   ),
   f(
     'unicos',
@@ -804,7 +816,7 @@ export function modernize(s: Save, now = new Date()): Save {
       legends: owned.filter((i) => i?.rank === 5).length,
       bestPlus: Math.max(0, ...owned.map((i) => i?.plus ?? 0)),
     };
-  next = rolled(armed(next), now);
+  next = rolled(armed(traded(next)), now);
   // What was already done today still counts today.
   if (!s.rounds && old?.date === dayId(now)) {
     const { day } = next.rounds!;

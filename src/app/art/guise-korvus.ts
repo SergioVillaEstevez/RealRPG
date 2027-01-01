@@ -48,17 +48,19 @@ export const KORVUS: Warrior = {
     ...NAILS,
     ...Array.from({ length: FLOCK }, (_, i) => ({ name: 'orbit' + i, bone: 'upperChest', at: (m: Mould) => place(m, i) })),
   ],
-  forge(rig, m) {
+  *forge(rig, m) {
     const s = new Smith(rig, m, TONES);
     const { J } = s;
     const face = J('head').add(V(0, 0.0, 0.09));
     const at = (x: number, y: number, z: number) => V(x, y, z).add(face);
+    yield;
     // Head of a raven, of bone from the eyes to the tip of the beak.
-    s.put('helm', s.flesh(face, [
+    s.put('helm', yield* s.flesh(face, [
       [[0, 0.15, -0.06], [0, 0.155, 0.02], 0.086, 0.074, 0.03],
       [[0.03, 0.175, 0.055], [0.06, 0.165, 0.01], 0.022, 0.024, 0.02],
     ], 0.007), INK); // prettier-ignore
-    s.put('helm', s.flesh(face, [
+    yield;
+    s.put('helm', yield* s.flesh(face, [
       [[0, 0.145, 0.05], [0, 0.128, 0.17], 0.056, 0.037, 0.03, { flat: V(1.15, 1, 1) }],
       [[0, 0.128, 0.17], [0, 0.098, 0.29], 0.037, 0.022, 0.03, { flat: V(1.25, 1, 1) }],
       [[0, 0.098, 0.29], [0, 0.045, 0.355], 0.022, 0.005, 0.02],
@@ -66,7 +68,8 @@ export const KORVUS: Warrior = {
       [[0.044, 0.146, 0.078], [0.06, 0.155, 0.05], 0.014, 0.012, 0.008, { dig: true }],
       [[0, 0.07, 0.04], [0, 0.078, 0.31], 0.024, 0.006, 0.01, { dig: true, flat: V(0.4, 1, 1) }],
     ], 0.006), BONE); // prettier-ignore
-    s.put('helm', s.flesh(face, [
+    yield;
+    s.put('helm', yield* s.flesh(face, [
       [[0.012, 0.062, 0.05], [0, 0.056, 0.2], 0.026, 0.017, 0.02],
       [[0, 0.056, 0.2], [0, 0.046, 0.285], 0.017, 0.004, 0.02],
     ], 0.006), DUSK); // prettier-ignore
@@ -74,14 +77,17 @@ export const KORVUS: Warrior = {
     s.eye(at(0.034, 0.138, 0.1), at(0.075, 0.17, 0.048), 0.0165);
     s.both('helm', s.gemAt(at(0.052, 0.19, 0.052), [0.006, 0.0085, 0.006]), s.glow);
     s.both('helm', s.gemAt(at(0.036, 0.206, 0.054), [0.0045, 0.0065, 0.0045]), s.glow);
+    yield;
     // A crown that is also a crest.
     for (let i = 0; i < 30; i++) {
+      yield;
       const row = Math.floor(i / 6);
       const a = MathUtils.degToRad(6 + (i % 6) * 17 + (row % 2) * 8);
       const p = at(Math.sin(a) * 0.075, 0.15 + Math.cos(a) * 0.082, 0.015 - row * 0.027);
       const l = 0.17 + row * 0.035 + 0.06 * chance(i);
       s.both('helm', s.feather(p, V(Math.sin(a) * 0.62, Math.cos(a) * 0.55, -0.85).multiplyScalar(l), 0.024, 0.25, 0.3), i % 4 ? INK : DUSK); // prettier-ignore
     }
+    yield;
     for (const [x, l] of [
       [0.0, 0.34],
       [0.034, 0.3],
@@ -92,21 +98,26 @@ export const KORVUS: Warrior = {
       else s.put('helm', g, s.trim);
     }
 
+    yield;
     // A beard of feathers, that hides where the head begins.
     for (let i = 0; i < 24; i++) {
+      yield;
       const [row, k] = [Math.floor(i / 8), (i % 8) / 7];
       const a = MathUtils.lerp(0.1, 2.6, k);
       const p = at(Math.sin(a) * 0.062, 0.075 - row * 0.03, Math.cos(a) * 0.06 - 0.05);
       s.both('helm', s.feather(p, V(Math.sin(a) * 0.09, -0.12 - 0.03 * chance(i), Math.cos(a) * 0.07), 0.026, 0.2, 0.3), i % 3 ? INK : DUSK); // prettier-ignore
     }
 
+    yield;
     // Bare ribs, and the heart that he took from somebody.
     const trunk = s.trunk();
     const [low, top] = [s.up('chest'), s.up('upperChest')];
     const heart = trunk.at(top + 0.02, 0, 0.012);
     s.put('breast', s.ball(heart, [0.05, 0.062, 0.03]), s.glow);
     s.put('breast', s.horn([0.86, 0.72, 0.58, low + 0.04].map((t) => trunk.at(t, 0, 0.038)), (t) => 0.015 - 0.007 * t, 6, 12), BONE); // prettier-ignore
+    yield;
     for (let i = 0; i < 5; i++) {
+      yield;
       const t = 0.86 - i * 0.092;
       const w = 0.0125 - i * 0.0008;
       const rib = Array.from({ length: 9 }, (_, k) => trunk.at(t - 0.05 * Math.sin((k / 8) * Math.PI) + 0.04 * (k / 8), 4 + k * (15.5 - i * 0.8), 0.036 - 0.014 * (k / 8))); // prettier-ignore
@@ -116,14 +127,19 @@ export const KORVUS: Warrior = {
         BONE,
       );
     }
+    yield;
     for (let i = 0; i < 9; i++) {
+      yield;
       const p = trunk.at(0.95 - i * 0.1, 180, 0.012);
       s.put(i < 5 ? 'breast' : i < 7 ? 'belly' : 'waist', s.feather(p, V(0, -0.045, -0.06), 0.021, 0.1, 0.8), BONE); // prettier-ignore
     }
+    yield;
     // The mantle: feathers as long as knives, in four rows.
     const nape = J('neck');
     const wide = J('leftUpperArm').x;
+    yield;
     for (let i = 0; i < 168; i++) {
+      yield;
       const [row, k] = [Math.floor(i / 42), (i % 42) / 42];
       const a = (k + (row % 2) / 84) * Math.PI * 2;
       const [x, z] = [Math.sin(a), Math.cos(a)];
@@ -136,7 +152,9 @@ export const KORVUS: Warrior = {
       s.put('breast', s.feather(p, way, 0.029, 0.55, 0.22), i % 5 === 2 ? DUSK : INK);
     }
     const arm = s.arm();
+    yield;
     for (let i = 0; i < 40; i++) {
+      yield;
       const [row, k] = [Math.floor(i / 10), (i % 10) / 9];
       const a = -100 + 200 * k + (row % 2) * 9;
       const p = arm.at(-0.2 + row * 0.2, a, 0.012 + (3 - row) * 0.009);
@@ -145,13 +163,15 @@ export const KORVUS: Warrior = {
       s.put('leftPauldron', s.feather(p, V(0.72, -0.02, 0).addScaledVector(out, 0.75).multiplyScalar(l), 0.033, 0.1, 0.22), i % 4 === 1 ? DUSK : INK); // prettier-ignore
     }
     const skull = arm.at(0.0, -8, 0.07);
-    s.put('leftPauldron', s.flesh(skull, [
+    yield;
+    s.put('leftPauldron', yield* s.flesh(skull, [
       [[0, 0.035, 0], [0, 0.03, 0.02], 0.04, 0.036, 0.02],
       [[0, 0.022, 0.03], [0, -0.012, 0.115], 0.024, 0.005, 0.02],
       [[0.02, 0.036, 0.046], [0.026, 0.036, 0.03], 0.011, 0.01, 0.005, { dig: true }],
       [[-0.02, 0.036, 0.046], [-0.026, 0.036, 0.03], 0.011, 0.01, 0.005, { dig: true }],
     ], 0.006, undefined, false), BONE); // prettier-ignore
 
+    yield;
     // Long arms, with quills at the elbows, and hands to take things away.
     const fore = s.fore();
     const cuff = s.plate('leftFore', fore, { t: [0.2, 1.0], a: 0, half: [60, 92, 50], lift: 0.01, ridge: 0.018, tip: [0.14, 0.16] }, s.plate_, s.trim); // prettier-ignore
@@ -166,7 +186,9 @@ export const KORVUS: Warrior = {
       ],
       0.004,
     );
+    yield;
     for (let i = 0; i < 12; i++) {
+      yield;
       const l = 0.24 - 0.012 * i;
       s.put('leftFore', s.feather(fore.at(0.02 + i * 0.07, 180 + (i % 3 - 1) * 16, 0.004), V(-0.45 * l, -0.1 * l, -0.95 * l), 0.024, 0.1, 0.25), i % 4 ? INK : DUSK); // prettier-ignore
     }
@@ -174,14 +196,17 @@ export const KORVUS: Warrior = {
     const belt = s.belt();
     s.plate('belt', belt, { t: [0.55, 0.15], a: 0, half: [179.5, 179.5, 179.5], lift: 0.01 }, s.plate_, s.trim, 30); // prettier-ignore
     s.gem('belt', belt.at(0.35, 0, 0.022), [0.02, 0.034, 0.014]);
+    yield;
     // Feathers for thighs, and the feet of a bird.
     s.coat('leftThigh', s.thigh(), [0.05, 0.95], 6, 15, 0.13, 0.03, (r, i) => ((i * 5 + r) % 7 ? INK : DUSK)); // prettier-ignore
     const shin = s.hock(0.7, 0.118);
+    yield;
     for (let i = 0; i < 6; i++)
       s.plate('leftShin', shin, { t: [0.16 + i * 0.14, 0.36 + i * 0.14], a: 0, half: [70, 84, 60], lift: 0.012 - i * 0.001, ridge: 0.006, tip: [0, 0.05] }, i % 2 ? s.dark : s.plate_, s.trim, 6); // prettier-ignore
     const an = J('leftFoot');
     const low0 = V(an.x, 0, an.z);
     s.put('leftFoot', s.horn([V(0, an.y + 0.06, -0.05), V(0, 0.1, 0.0), V(0, 0.05, 0.03)].map((p) => p.add(low0)), () => 0.027, 8, 8), s.plate_); // prettier-ignore
+    yield;
     for (const [x, z] of [
       [-0.075, 0.14],
       [0.0, 0.18],
@@ -193,8 +218,10 @@ export const KORVUS: Warrior = {
       s.put('leftFoot', s.horn(toe, (t) => 0.021 - 0.006 * t + 0.004 * Math.cos(t * 40), 7, 16), s.plate_); // prettier-ignore
       s.put('leftFoot', s.horn([toe[2].clone(), toe[2].clone().add(V(x * 0.25, 0.012, 0.035 * k)), toe[2].clone().add(V(x * 0.4, -0.02, 0.07 * k))], (t) => 0.014 * (1 - t) ** 0.7 + 0.0004, 6, 8), BONE); // prettier-ignore
     }
+    yield;
     // Feathers that he drops and never reach the ground.
     for (let i = 0; i < FLOCK; i++) {
+      yield;
       const p = place(m, i);
       const l = 0.17 + 0.08 * chance(i + 1);
       s.put('orbit' + i, s.feather(p.clone().add(V(-l * 0.4, l * 0.2, 0)), V(l, -l * 0.5, 0), 0.026, 0.3, 0.2), i % 3 ? INK : DUSK); // prettier-ignore

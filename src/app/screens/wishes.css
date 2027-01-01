@@ -1,0 +1,530 @@
+.altar {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(90% 60% at 50% 40%, color-mix(in srgb, var(--c) 45%, #0a0d24), transparent),
+    #070816;
+  transition: background 0.6s;
+}
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.art {
+  position: absolute;
+  inset: 0 0 30%;
+  z-index: 0;
+  overflow: hidden;
+}
+.art img {
+  position: absolute;
+  left: 50%;
+  top: 7%;
+  height: 128%;
+  translate: -50% 0;
+  opacity: 0;
+  transform: translateX(16%) scale(1.06);
+  filter: drop-shadow(0 0 22px color-mix(in srgb, var(--c) 60%, transparent));
+  transition:
+    opacity 0.45s,
+    transform 0.9s cubic-bezier(0.1, 0.8, 0.2, 1);
+}
+.art .on {
+  opacity: 1;
+  transform: none;
+}
+.altar > .rays {
+  z-index: -2;
+  opacity: 0.8;
+}
+.sign {
+  z-index: -1;
+  left: 50%;
+  top: 6%;
+  translate: -50% 0;
+  font-size: min(92vw, 52vh);
+  color: var(--c);
+  opacity: 0.32;
+}
+header {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: calc(14px + env(safe-area-inset-top)) 20px 30px 18px;
+  background: linear-gradient(#05060fd9, transparent);
+}
+.gems {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #ffc3e6;
+  background: #0b0d22cc;
+  clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+}
+.stars {
+  color: #ffc93d;
+  font-size: 1.125rem;
+  line-height: 1;
+  letter-spacing: 2px;
+}
+.stars b {
+  margin-left: 6px;
+  font: 700 1rem/1 var(--head);
+  letter-spacing: 0;
+}
+.myth {
+  background: linear-gradient(90deg, #ff7ad9, #8fe6ff 55%, #ffe27a);
+  background-clip: text;
+  color: transparent;
+}
+.four {
+  color: #c99bff;
+}
+.three {
+  color: #7fbcff;
+}
+.name {
+  font-size: 2.5rem;
+  line-height: 1.05;
+  text-shadow: 3px 3px 0 #05060f;
+}
+.title {
+  font: 700 1.125rem/1.2 var(--head);
+  color: color-mix(in srgb, var(--c) 60%, #fff);
+  text-shadow: 0 1px 6px #000;
+}
+.who {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: calc(314px + env(safe-area-inset-bottom));
+  display: grid;
+  gap: 6px;
+}
+.way {
+  max-width: 34ch;
+  text-shadow: 0 1px 6px #000;
+}
+.foot {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px calc(16px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #06071a 26%);
+}
+.faces {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 460px;
+}
+.faces button {
+  position: relative;
+  aspect-ratio: 1;
+  background: color-mix(in srgb, var(--c) 40%, #11142c);
+  padding: 2px;
+  clip-path: polygon(16% 0, 100% 0, 84% 100%, 0 100%);
+  opacity: 0.7;
+}
+.faces .on {
+  opacity: 1;
+  background: var(--c);
+}
+.faces img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  clip-path: polygon(16% 0, 100% 0, 84% 100%, 0 100%);
+}
+.faces b {
+  position: absolute;
+  left: 12%;
+  bottom: 4px;
+  padding: 1px 6px;
+  font-size: 0.8125rem;
+  background: #05060fe0;
+}
+.sure b {
+  color: #ffd257;
+}
+.ask .btn {
+  padding-inline: 12px;
+}
+.ask .num {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.daily {
+  --b: #ffc1e8;
+  --b2: #ff5fb8;
+  --t: #2b0820;
+}
+.more {
+  min-height: 40px;
+  color: #b9c6f0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.skip {
+  position: absolute;
+  right: 14px;
+  top: calc(12px + env(safe-area-inset-top));
+  z-index: 3;
+  min-height: 44px;
+  padding: 0 18px;
+  font: 700 1rem var(--head);
+  background: #0b0d22b0;
+}
+
+/* What comes, one by one. */
+.reveal {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  outline: none;
+  background: radial-gradient(
+    circle at 50% 44%,
+    color-mix(in srgb, var(--c) 42%, #0b0e26),
+    #060716 72%
+  );
+}
+.reveal::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  pointer-events: none;
+  animation: white 0.5s forwards;
+}
+.dark {
+  background: radial-gradient(
+    circle at 50% 46%,
+    color-mix(in srgb, var(--c) 85%, #fff),
+    color-mix(in srgb, var(--c) 30%, #05060f) 62%
+  );
+}
+.rays {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 220vmax;
+  height: 220vmax;
+  margin: -110vmax;
+  background: repeating-conic-gradient(
+    color-mix(in srgb, var(--c, #6fb4ff) 26%, transparent) 0 7deg,
+    transparent 7.6deg 20deg
+  );
+  mask-image: radial-gradient(closest-side, #000 8%, transparent 62%);
+  animation: around 40s linear infinite;
+}
+.dark .big {
+  opacity: 0;
+}
+.big {
+  z-index: 0;
+  left: 50%;
+  top: 40%;
+  font-size: min(84vw, 70vh);
+  color: var(--c);
+  opacity: 0.34;
+  translate: -50% -50%;
+  animation: stamp 0.4s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.reveal .rush {
+  z-index: 1;
+  color: color-mix(in srgb, var(--c) 70%, #fff);
+  opacity: 0.35;
+}
+.shade {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  z-index: 2;
+  animation: beat 0.57s ease-in-out infinite;
+}
+.shade img {
+  display: block;
+  height: 86vh;
+  translate: 0 5%;
+  filter: brightness(0) drop-shadow(0 0 3px #fff) drop-shadow(0 0 26px var(--c));
+}
+app-spirit-view {
+  z-index: 1;
+}
+.card {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 90px 22px calc(26px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #05060ff0 46%);
+  pointer-events: none;
+}
+.card .btn {
+  margin-top: 8px;
+  pointer-events: auto;
+}
+.card .name {
+  font-size: clamp(3rem, 15vw, 5.5rem);
+  animation: slam 0.45s 0.12s cubic-bezier(0.2, 1.2, 0.4, 1) backwards;
+}
+.card .title {
+  font-size: 1.375rem;
+}
+.card .stars {
+  font-size: 1.75rem;
+}
+.card .stars i {
+  display: inline-block;
+  font-style: normal;
+  animation: pop 0.35s cubic-bezier(0.2, 1.8, 0.4, 1) backwards;
+}
+.prize {
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 0 20px;
+  text-align: center;
+  animation: slam 0.32s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+.prize .gem {
+  display: grid;
+  place-items: center;
+  width: 200px;
+  height: 200px;
+  margin-bottom: 18px;
+  color: color-mix(in srgb, var(--c) 65%, #fff);
+  background: radial-gradient(circle, color-mix(in srgb, var(--c) 60%, #0b0e26), #0b0e26);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.prize app-item-tile {
+  width: 104px;
+}
+.prize .name {
+  font-size: 1.75rem;
+}
+.prize .stars {
+  font-size: 1.5rem;
+  color: var(--c);
+}
+
+/* All of them together. */
+.all {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  display: grid;
+  align-content: safe center;
+  gap: 18px;
+  padding: calc(20px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+}
+.all .rays {
+  z-index: -1;
+  position: fixed;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 8px;
+  width: min(100%, 860px);
+  margin: 0 auto;
+}
+.tile {
+  grid-column: span 4;
+  display: grid;
+  grid-template-rows: 1fr auto auto;
+  justify-items: center;
+  align-items: center;
+  gap: 5px;
+  height: 138px;
+  padding: 8px 8px 10px;
+  text-align: center;
+  line-height: 1.15;
+  color: #fff;
+  background: linear-gradient(#10142f, color-mix(in srgb, var(--c) 55%, #10142f));
+  border-bottom: 4px solid var(--c);
+  animation: slam 0.3s cubic-bezier(0.2, 1.2, 0.4, 1) backwards;
+}
+.tile.top {
+  grid-column: span 6;
+  height: 210px;
+  box-shadow: 0 0 0 2px var(--c);
+}
+.solo .top {
+  grid-column: 1 / -1;
+}
+.few .tile {
+  grid-column: 3 / -3;
+}
+.tile img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  object-position: 50% 34%;
+}
+.tile app-icon {
+  color: color-mix(in srgb, var(--c) 50%, #fff);
+}
+.tile app-item-tile {
+  width: 62px;
+}
+.tile .stars {
+  font-size: 0.875rem;
+  letter-spacing: 0;
+  color: var(--c);
+}
+.all .ask {
+  width: min(100%, 460px);
+  margin: 0 auto;
+}
+.lost {
+  text-align: center;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+td {
+  padding: 8px 8px 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+td:last-child {
+  text-align: right;
+}
+td.stars {
+  font-size: 0.875rem;
+  letter-spacing: 0;
+}
+ul {
+  margin: 0;
+  padding: 0 0 0 18px;
+  display: grid;
+  gap: 6px;
+}
+
+@keyframes white {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes around {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes stamp {
+  from {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+@keyframes beat {
+  50% {
+    transform: scale(1.06);
+  }
+}
+@keyframes slam {
+  from {
+    transform: scale(1.7) skewX(-12deg);
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  from {
+    transform: scale(0) rotate(-140deg);
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape),
+  (min-width: 900px) and (orientation: landscape) {
+  .art {
+    inset: 0 44% 0 0;
+  }
+  .art img {
+    top: 2%;
+    height: 124%;
+  }
+  .altar > .rays {
+    left: 28%;
+  }
+  .sign {
+    left: 28%;
+    top: 4%;
+    font-size: 88vh;
+  }
+  header {
+    padding-inline: var(--left) max(20px, var(--right));
+  }
+  .who {
+    left: var(--left);
+    right: 50%;
+    bottom: 22px;
+  }
+  .foot {
+    left: auto;
+    top: 64px;
+    width: min(46%, 520px);
+    align-content: end;
+    padding-right: var(--right);
+    background: linear-gradient(90deg, transparent, #06071ae0 22%);
+    padding-left: 40px;
+  }
+  .shade img {
+    height: 112vh;
+    translate: 0 8%;
+  }
+  .card {
+    inset: 0 auto 0 0;
+    width: 52%;
+    align-content: end;
+    padding-left: var(--left);
+    background: linear-gradient(90deg, #05060fe0, transparent);
+  }
+  .card .name {
+    font-size: clamp(2.5rem, 7vw, 6rem);
+  }
+  app-spirit-view {
+    left: 26%;
+    mask-image: linear-gradient(90deg, transparent, #000 24%);
+  }
+  .foot .ask .btn {
+    font-size: 0.9375rem;
+  }
+  .prize .gem {
+    width: 150px;
+    height: 150px;
+    margin-bottom: 0;
+  }
+  .tile,
+  .tile.top {
+    grid-column: span 2;
+    height: 124px;
+  }
+  .solo .top {
+    grid-column: span 2;
+  }
+  .grid {
+    grid-template-columns: repeat(10, 1fr);
+  }
+  .few .tile {
+    grid-column: 4 / -4;
+  }
+}

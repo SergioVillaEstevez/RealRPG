@@ -96,10 +96,18 @@ export interface Shadow {
   rank: Rank;
 }
 
-/** A monster one can turn into. */
-export interface Spirit extends Shadow {
-  /** Times it has been captured: the bond grows with them. */
+/** Those that answer a wish. */
+export type WarriorId = 'rhaz' | 'nivara' | 'zharek' | 'vespera' | 'solarion' | 'korvus';
+/** One that has answered, and that one can turn into. */
+export interface Spirit {
+  id: WarriorId;
+  /** Times it has come: each of them makes it stronger. */
   n: number;
+}
+/** Wishes made since the last time that somebody of each kind came. */
+export interface Hopes {
+  legend: number;
+  myth: number;
 }
 
 /** A board of missions: its goals count from the numbers in `base`. */
@@ -131,7 +139,7 @@ export type CountId =
   | 'uniques'
   | 'shadows'
   | 'camps'
-  | 'spirits'
+  | 'wishes'
   | 'shifts';
 
 export interface Save {
@@ -156,7 +164,7 @@ export interface Save {
   specs?: Partial<Record<ClassId, string>>;
   shadows?: Shadow[];
   squad?: string[];
-  /** Spirits of fallen monsters one can turn into, and the one at hand. */
+  /** The spirits that have answered a wish, and the one at hand. */
   spirits?: Spirit[];
   form?: string;
   /** Skills in the two fight buttons with each weapon. */
@@ -169,6 +177,10 @@ export interface Save {
   roles?: ClassId[];
   gold: number;
   essence: number;
+  /** What wishes cost, how they are going, and the last day that brought its own. */
+  gems?: number;
+  hopes?: Hopes;
+  gift?: string;
   potions: number;
   /** Fraction of max health, 0..1 */
   hp: number;
@@ -355,4 +367,5 @@ export interface Loot {
   essence: number;
   potions: number;
   items: Item[];
+  gems?: number;
 }

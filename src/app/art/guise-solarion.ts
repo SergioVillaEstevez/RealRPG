@@ -45,12 +45,14 @@ export const SOLARION: Warrior = {
     ...['sun', 'ringA', 'ringB', 'ringC'].map((name) => ({ name, bone: 'head', at: sun })),
     ...WINGS.map((name) => ({ name, bone: 'upperChest', at: (m: Mould) => root(m, name) })),
   ],
-  forge(rig, m) {
+  *forge(rig, m) {
     const s = new Smith(rig, m, TONES);
     const { J } = s;
     const c = sun(m);
+    yield;
     // The eye of the sun, and three rings that never stop.
     const off = (x: number, y: number, z: number) => c.clone().add(V(x, y, z));
+    yield;
     // An eye in layers, each one a little more in front than the last.
     const almond = (w: number, h: number, z: number, paint: Paint) => {
       const line = [V(-w, -0.016, z), V(-w * 0.45, 0, z), V(0, 0, z), V(w * 0.45, 0, z), V(w, 0.016, z)]; // prettier-ignore
@@ -65,6 +67,7 @@ export const SOLARION: Warrior = {
       ink: false,
     });
     s.put('sun', s.ball(off(0.018, 0.021, 0.036), [0.0105, 0.0105, 0.006]), { color: '#ffffff', glow: 1, ink: false }); // prettier-ignore
+    yield;
     for (const [x, l] of [
       [0, 0.2],
       [0.035, 0.13],
@@ -73,6 +76,7 @@ export const SOLARION: Warrior = {
       s.both('sun', s.shard(off(x, 0.062 - x * 0.4, 0.004), off(x * 1.9, 0.062 + l, 0.0), 0.017, 4, 0.5, 0.3), GOLD); // prettier-ignore
       if (x < 0.06) s.both('sun', s.shard(off(x, -0.06 + x * 0.4, 0.004), off(x * 1.3, -0.06 - l * 0.7, 0.0), 0.014, 4, 0.5, 0.3), GOLD); // prettier-ignore
     }
+    yield;
     for (const [name, r, w] of [
       ['ringA', 0.105, 0.009],
       ['ringB', 0.152, 0.008],
@@ -88,17 +92,21 @@ export const SOLARION: Warrior = {
         s.put(name, s.shard(c.clone().addScaledVector(way, r - 0.012), c.clone().addScaledVector(way, r + l), 0.012, 4, 0.25), i % 3 ? GOLD : s.plate_); // prettier-ignore
       }
     }
+    yield;
     // A collar with nothing in it but light.
     const neck = s.neck();
+    yield;
     for (const x of [-1, 1]) {
       s.plate('breast', neck, { t: [-0.45, 0.7], a: x * 100, half: [66, 62, 16], lift: 0.034, swell: [0.0, 0.012, 0.045], tip: [0, 0.7], ridge: 0.01 }, s.plate_, GOLD); // prettier-ignore
       s.plate('breast', neck, { t: [-0.5, 0.25], a: x * 42, half: [36, 34, 8], lift: 0.04, swell: [0.0, 0.01, 0.03], tip: [0, 0.4], ridge: 0.008 }, GOLD, s.plate_); // prettier-ignore
     }
 
+    yield;
     // Plates that float a finger away from what they cover.
     const trunk = s.trunk();
     const [low, top] = [s.up('chest'), s.up('upperChest')];
     const front = s.plate('breast', trunk, { t: [0.94, low + 0.03], a: 0, half: [44, 84, 30], lift: 0.022, ridge: 0.034, swell: [0.002, 0.02, 0], tip: [-0.06, 0.2] }, s.plate_, GOLD, 16); // prettier-ignore
+    yield;
     for (const x of [-1, 1]) {
       const f = s.plate('breast', trunk, { t: [0.93, low + 0.16], a: x * 42, half: [10, 24, 8], lift: 0.058, ridge: 0.008, tip: [0.02, 0.1] }, GOLD, s.plate_); // prettier-ignore
       s.vein(
@@ -121,10 +129,13 @@ export const SOLARION: Warrior = {
       GOLD,
     );
     s.plate('breast', trunk, { t: [0.97, low], a: 180, half: [44, 80, 30], lift: 0.02, ridge: 0.022, tip: [0, 0.14] }, s.plate_, GOLD, 10); // prettier-ignore
+    yield;
     for (const i of [0, 1, 2])
       s.plate(i > 1 ? 'waist' : 'belly', trunk, { t: [low + 0.0 - i * 0.1, low - 0.13 - i * 0.1], a: 0, half: [26, 22 - i * 3, 5], lift: 0.014, ridge: 0.012, tip: [-0.03, 0.06] }, i % 2 ? GOLD : s.plate_, i % 2 ? s.plate_ : GOLD); // prettier-ignore
+    yield;
     // Shoulders of feathers of metal.
     const arm = s.arm();
+    yield;
     for (const [i, up] of [
       [2, 0.018],
       [1, 0.032],
@@ -149,6 +160,7 @@ export const SOLARION: Warrior = {
       }
     }
     const fore = s.fore();
+    yield;
     for (const a of [0, 180]) {
       const f = s.plate('leftFore', fore, { t: [0.08, 0.98], a, half: [58, 78, 50], lift: 0.024, ridge: 0.018, swell: [0.012, 0, 0.012], tip: [0.12, 0.1] }, a ? GOLD : s.plate_, a ? s.plate_ : GOLD); // prettier-ignore
       s.vein(
@@ -161,6 +173,7 @@ export const SOLARION: Warrior = {
         0.0045,
       );
     }
+    yield;
     for (const [t, l] of [[0.1, 0.2], [0.3, 0.16], [0.5, 0.12]] as const)
       s.put('leftFore', s.feather(fore.at(t, 180, 0.03), V(-0.75 * l, 0.1 * l, -0.7 * l), 0.022, 0, 0.35), GOLD); // prettier-ignore
     const hand = J('leftHand');
@@ -172,6 +185,7 @@ export const SOLARION: Warrior = {
     s.plate('belt', belt, { t: [0.62, 0.22], a: 0, half: [179.5, 179.5, 179.5], lift: 0.016 }, GOLD, s.plate_, 30); // prettier-ignore
     s.gem('belt', belt.at(0.42, 0, 0.03), [0.026, 0.04, 0.016]);
     const thigh = s.thigh();
+    yield;
     for (const [a, l, e, g] of [[-140, 0.022, 0.5, 0], [-30, 0.02, 0.42, 0], [-58, 0.032, 0.56, 1], [-112, 0.034, 0.6, 1], [-85, 0.046, 0.7, 0]] as const) // prettier-ignore
       s.vein('leftTasset', s.plate('leftTasset', thigh, { t: [-0.1, e], a, half: [15, 24, 5], lift: l, ridge: 0.014, swell: [0, 0.01, 0.03], tip: [0, 0.16] }, g ? GOLD : s.plate_, g ? s.plate_ : GOLD), [[0, 0.2], [0, 0.95]], 0.0035); // prettier-ignore
     const shin = s.shin();
@@ -186,14 +200,17 @@ export const SOLARION: Warrior = {
       ],
       0.005,
     );
+    yield;
     for (const [t, l] of [[0.12, 0.2], [0.28, 0.16], [0.44, 0.12]] as const)
       s.put('leftShin', s.feather(shin.at(t, -95, 0.03), V(0.35 * l, 0.75 * l, -0.6 * l), 0.022, 0, 0.35), GOLD); // prettier-ignore
+    yield;
     // Feet that end in a point, as those of who never treads on the ground.
     const an = J('leftFoot');
     const low0 = V(an.x, 0, an.z);
     s.put('leftFoot', s.horn([V(0, an.y + 0.03, -0.02), V(0, 0.085, 0.02), V(0, 0.04, 0.1), V(0, 0.014, 0.23)].map((p) => p.add(low0)), (t) => 0.046 * (1 - t) ** 0.55 + 0.001, 8, 16), s.plate_); // prettier-ignore
     s.put('leftFoot', s.shard(V(0, 0.07, -0.03).add(low0), V(0, 0.0, -0.075).add(low0), 0.016, 5), GOLD); // prettier-ignore
 
+    yield;
     // Six wings made of swords.
     for (const name of WINGS.filter((n) => n.startsWith('left'))) {
       const i = +name.at(-1)!;

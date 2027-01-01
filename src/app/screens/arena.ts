@@ -18,23 +18,16 @@ import { Rig, TONE } from '../art/kit';
 import { Stage } from '../art/stage';
 import { aura } from '../art/aura';
 import { ALIGHT, barrel, Ki, METEOR, TAKEOFF } from '../art/soar';
+import { EDGES, lookOf, waking } from '../art/spirit';
 import { patiently } from '../art/toil';
+import { summon } from '../art/vroid';
+import { birth, omen, Scene } from '../art/wonders';
 import { buildTool, edgeTrail, Tool } from '../art/tools';
 import { CLASSES, RANK_COLORS } from '../core/data';
-import { blowColor, ELEMENTS } from '../core/elements';
-import {
-  bondOf,
-  FORM_REST,
-  formKit,
-  formName,
-  FORMS,
-  formStats,
-  formTime,
-  MAX_BOND,
-  spiritOf,
-} from '../core/forms';
+import { blowColor } from '../core/elements';
+import { blowsOf, FORM_REST, formKit, FORMS, formStats, formTime } from '../core/forms';
 import { GameService } from '../core/game.service';
-import { ClassId, Encounter, Loot, Shadow, Spirit } from '../core/models';
+import { ClassId, Encounter, Loot, Shadow, Spirit, WarriorId } from '../core/models';
 import { Body, BOOST, FLY, JUMP, RUN, SPRINT, WALK } from '../core/motion';
 import {
   CROWN,
@@ -81,15 +74,6 @@ export interface Soul extends At {
   halo: Mesh;
 }
 
-/** The spirit of a fallen monster, for as long as it stays. */
-export interface Wisp extends At {
-  s: Omit<Spirit, 'n'>;
-  until: number;
-  ghost: Actor;
-  /** From 0 to 1, on its way to the hunter. */
-  taken: number;
-}
-const GHOST = '#7fe0ff';
 /** What the buttons of the gamepad do depends on the moment. */
 const SHARED: Cue[] = [
   ...(['hit', 'kick', 'dodge', 'guard', 'lock', 'camera'] as const),
@@ -114,23 +98,25 @@ export abstract class Arena implements Playable {
   );
   readonly potions = computed(() => this.game.save()?.potions ?? 0);
   readonly level = computed(() => this.game.save()?.level ?? 1);
-  /** The monster one has turned into. */
+  /** The spirit one has turned into. */
   readonly shape = signal<Spirit | null>(null);
   /** The monarch one is being now. */
   readonly reign = signal<Monarch | null>(null);
   /** Seconds left in that shape, and of rest until the next, out of how many. */
   readonly span = signal({ left: 0, total: 1, rest: 0, full: FORM_REST });
   readonly spirit = this.game.form;
-  readonly formName = formName;
+  readonly forms = FORMS;
   /** What the button of the shape turns one into. */
   readonly gift = computed(() => {
     const m = this.game.save()?.form === CROWN ? this.game.monarch() : undefined;
-    if (m) return { name: m.name, color: m.color, icon: 'crown' };
+    if (m) return { name: m.name, color: m.color, icon: 'crown', face: '' };
     const q = this.kit().quirk && quirkOf(this.game.save()!);
     if (q && this.level() >= LOOSE_LEVEL && this.game.loose())
-      return { name: q.mode.name, color: q.color, icon: 'flame' };
+      return { name: q.mode.name, color: q.color, icon: 'flame', face: '' };
     const s = this.spirit();
-    return s ? { name: formName(s), color: GHOST, icon: 'spirit' } : null;
+    if (!s) return null;
+    const { name, color } = FORMS[s.id];
+    return { name, color, icon: 'spirit', face: `espiritus/${s.id}-cara.webp` };
   });
   readonly kit = computed(() => {
     const kit = kitOf(this.game.save()!);
@@ -158,9 +144,7 @@ export abstract class Arena implements Playable {
     }));
   });
   /** How one gets out of the way with what is in hand. */
-  readonly evasion = computed(
-    () => EVASIONS[this.shape() ? 'rueda' : (this.kit().dodge ?? STYLES[this.grip()].dodge)],
-  );
+  readonly evasion = computed(() => EVASIONS[this.kit().dodge ?? STYLES[this.grip()].dodge]);
   readonly banner = signal<{ text: string; color: string; more?: string; brief: boolean } | null>(
     null,
   );
@@ -183,7 +167,7 @@ export abstract class Arena implements Playable {
   readonly satchel = signal(false);
 
   protected stage!: Stage;
-  /** The body one moves: the hunter, or the monster. */
+  /** The body one moves: the hunter, or the spirit. */
   protected hero!: Actor;
   private human!: Actor;
   private robe: Regalia | null = null;
@@ -197,10 +181,8 @@ export abstract class Arena implements Playable {
     .squad()
     .map((s) => ({ s, x: 0, z: 0, face: 0, cd: 1, a: null as Actor | null }));
   protected souls: Soul[] = [];
-  private wisps: Wisp[] = [];
   /** Skills of the hunter that were still resting on changing shape. */
   private kept = [0, 0, 0];
-  private worked = 0;
   protected face = 0;
   /** Where the camera looks from. */
   protected yaw = 0;
@@ -293,6 +275,7 @@ export abstract class Arena implements Playable {
           const b = this.bands.get(r.group);
           return b?.actors[b.foes.indexOf(r)];
         },
+        form: () => (this.shape() ? FORMS[this.shape()!.id] : null),
         hue: () => this.reign()?.color ?? this.essence() ?? blowColor(),
         essence: () => this.essence(),
         reign: () => this.reign(),
@@ -398,7 +381,7 @@ export abstract class Arena implements Playable {
     [
       this.hero,
       this.human,
-      ...this.wisps.map((w) => w.ghost),
+      this.den?.a,
       ...[...this.bands.values()].flatMap((b) => b.actors),
       ...this.pack.map((p) => p.a),
     ].forEach((a) => a?.dispose());
@@ -423,7 +406,6 @@ export abstract class Arena implements Playable {
     // button of getting out of the way.
     brawl.covering =
       !busy &&
-      !this.shape() &&
       (this.guarding() ||
         ((this.dash || this.keys.has('shift')) && this.fight.dodge === 'parada')) &&
       !this.mounted() &&
@@ -437,7 +419,6 @@ export abstract class Arena implements Playable {
     this.tune(dt);
     if (brawl.pain()) this.dismount();
     this.wane(busy ? 0 : dt);
-    this.haunt(dt);
     this.marks = this.marks.filter((m) => {
       m.t += dt;
       m.s.position.y += dt * 0.5;
@@ -540,7 +521,7 @@ export abstract class Arena implements Playable {
         brawl.bow === null &&
         (this.dash || this.keys.has('shift') || (!keys && l > 1.3)),
       mount,
-      pace: this.shape() ? FORMS[this.shape()!.monster].pace : b.sprinting ? 1 : brawl.pace,
+      pace: this.shape() ? FORMS[this.shape()!.id].pace : b.sprinting ? 1 : brawl.pace,
       calm: !this.fight.active,
       rise: busy ? 0 : this.upward(),
       guard: brawl.covering,
@@ -568,9 +549,7 @@ export abstract class Arena implements Playable {
   }
   /** Up (1) or down (-1), as the hand asks. */
   private upward(): number {
-    // Beasts jump, but they do not know how to fly.
-    const up = this.raising && (!this.shape() || this.body.flying);
-    return +up - +(this.falling || this.keys.has('x'));
+    return +this.raising - +(this.falling || this.keys.has('x'));
   }
   /** Walking around a foe, and whether that is backwards. */
   private circling = false;
@@ -590,7 +569,7 @@ export abstract class Arena implements Playable {
   private stowing = 0;
   private bear(dt: number, l: number) {
     const h = this.hero;
-    if (h !== this.human || this.shape()) return;
+    if (this.shape()) return void (h.alert = this.brawl()!.on && !this.body.flying);
     const brawl = this.brawl()!;
     const cls = this.grip();
     // On the move the weapon goes low; the guard is for standing in front of someone.
@@ -636,7 +615,7 @@ export abstract class Arena implements Playable {
   private stride(dt: number, before: number) {
     const b = this.body;
     // Against a wall the legs stop too.
-    const blow = !this.brawl()!.loose && !this.shape();
+    const blow = !this.brawl()!.loose;
     const v = blow ? 0 : b.speed * (b.free < 0.3 && b.roll <= 0 ? 0.12 : 1);
     const h = this.hero;
     const k = Math.min(1, dt * 10);
@@ -645,19 +624,6 @@ export abstract class Arena implements Playable {
     h.loft = [b.vy / JUMP, Math.min(1, b.speed / RUN)];
     // Stopping is not walking slower and slower: the last step is the feet's own.
     if (!this.brawl()!.wish.l && v < 2.4 && b.roll <= 0) h.walking = 0;
-    if (this.shape()) {
-      // Monsters have their own way of walking.
-      h.pace = Math.max(0.8, v / 3.4 / Math.sqrt(h.tall / 1.9));
-      if (h.nimble) {
-        const spin = Math.atan2(Math.sin(this.face - before), Math.cos(this.face - before)) / dt;
-        h.tread(v, dt, spin);
-        h.air = !b.aloft ? null : b.vy > 0 ? 'sube' : 'baja';
-      }
-      this.worked += v * dt;
-      const step = this.worked > 1.7;
-      if (step) this.worked = 0;
-      return this.trace(step);
-    }
     const run = Math.max(0, Math.min(1, (v - WALK) / (RUN - WALK)));
     const fast = Math.max(0, Math.min(1, (v - RUN) / (SPRINT - RUN)));
     h.gait ??= { phase: 0, run: 0 };
@@ -687,7 +653,10 @@ export abstract class Arena implements Playable {
     const at = new Vector3(this.at.x, b.y + 0.12, this.at.z);
     const { dust, bare, step: floor } = this.soil();
     if (step && !b.aloft && b.speed > 0.5)
-      sound.fx(floor, { k: 0.45 + 0.6 * Math.min(1, b.speed / RUN), rate: this.shape() ? 0.7 : 1 });
+      sound.fx(floor, {
+        k: 0.45 + 0.6 * Math.min(1, b.speed / RUN),
+        rate: this.shape()?.id === 'rhaz' ? 0.6 : 1,
+      });
     if (step && bare && !b.aloft && b.speed > RUN * 0.8) {
       this.steps++;
       if (b.speed > RUN * 1.1 || this.steps % 2) this.puff(at, dust, b.sprinting ? 0.55 : 0.32);
@@ -704,7 +673,7 @@ export abstract class Arena implements Playable {
           );
         }
       };
-      const own = !this.mounted() && !this.shape();
+      const own = !this.mounted();
       if (this.mounted() && f !== 'aterriza' && f !== 'golpe') continue;
       if (f === 'salta') {
         sound.fx('salto');
@@ -713,7 +682,6 @@ export abstract class Arena implements Playable {
       } else if (f === 'rueda') {
         sound.fx('rueda');
         if (own) this.hero.play('roll');
-        else this.stage.burst(at, GHOST, 18, 1.2);
         ring(5, 0.45);
       } else if (f === 'atras') {
         sound.fx('rueda', { rate: 1.3, k: 0.8 });
@@ -764,7 +732,8 @@ export abstract class Arena implements Playable {
   }
   /** The colour of one's own strength. */
   private get hue() {
-    return this.game.save()!.hero.look.aura;
+    const s = this.shape();
+    return s ? FORMS[s.id].color : this.game.save()!.hero.look.aura;
   }
   /** How the body feels the air, and the light that it gives. */
   private hover(dt: number) {
@@ -1169,7 +1138,7 @@ export abstract class Arena implements Playable {
     if ((this.busy() && !this.satchel()) || this.fight.potionCd > 0) return;
     const brawl = this.brawl()!;
     // With someone after us it takes a moment, and a blow spoils it.
-    if (this.fight.active && !this.satchel() && !this.shape() && !this.mounted()) {
+    if (this.fight.active && !this.satchel() && !this.mounted()) {
       if (!brawl.loose || brawl.sip || this.body.roll > 0 || this.body.aloft) return;
       if (!this.potions() || this.hp() >= 1) return void this.game.sip();
       brawl.sip = 0.85;
@@ -1190,7 +1159,7 @@ export abstract class Arena implements Playable {
   /** Pressed, it jumps, or takes off from the air; held, it goes up. */
   jump(down = true) {
     this.raising = down && !this.busy();
-    if (this.raising && !(this.shape() && this.body.aloft)) this.body.jump();
+    if (this.raising) this.body.jump();
   }
   /** Held, it comes down from the sky. */
   sink(down: boolean) {
@@ -1205,7 +1174,7 @@ export abstract class Arena implements Playable {
   /** The button of covering oneself is down. */
   readonly guarding = signal(false);
   guard(down: boolean) {
-    const on = down && this.swings() && !this.busy() && !this.shape() && !this.body.flying;
+    const on = down && this.swings() && !this.busy() && !this.body.flying;
     if (on === this.guarding()) return;
     this.guarding.set(on);
     if (!on) return;
@@ -1244,6 +1213,10 @@ export abstract class Arena implements Playable {
     this.forge = null;
   }
   private hammer() {
+    // While nothing happens, the spirit gets ready to come.
+    const next = this.spirit();
+    if (next && !this.shape() && !this.forge && this.lived > 4 && !this.turning)
+      if (this.den?.id !== next.id || this.den.job) this.brew(next.id, this.fight.active ? 1 : 3);
     if (!this.forge) return;
     const { cls, a, job } = this.forge;
     for (const end = performance.now() + 7; performance.now() < end;)
@@ -1484,8 +1457,6 @@ export abstract class Arena implements Playable {
       this.later(loot.items.length ? 5000 : 3200, () => this.haul() === h && this.haul.set(null));
     });
     this.won(b);
-    const ghost = spiritOf(save, b.enc, Math.random());
-    if (ghost) this.later(750, () => this.rise(ghost, last));
     const soul = prey(save, b.enc);
     if (!soul) return;
     const halo = glow(this.game.spec()!.color, 3);
@@ -1501,73 +1472,9 @@ export abstract class Arena implements Playable {
     });
   }
   /* ---------- spirits ---------- */
-  /** What stays of a monster, floating where it fell. */
-  private rise(s: Omit<Spirit, 'n'>, p: At) {
-    const ghost = buildMonster(s.monster, s.boss);
-    const u = ghost.rig.skin.u;
-    u.uGhost.value = 1;
-    u.uHue.value.set(GHOST);
-    u.uRimA.value.set('#ffffff');
-    ghost.root.scale.multiplyScalar(Math.min(0.62, 1.7 / ghost.height));
-    this.stage.scene.add(ghost.root);
-    this.stage.burst(this.spot3(p, 0.6), GHOST, 26, 1.2);
-    this.wisps.push({ s, x: p.x, z: p.z, until: performance.now() + 30_000, ghost, taken: 0 });
-  }
-  private haunt(dt: number) {
-    const now = performance.now();
-    this.wisps = this.wisps.filter((w) => {
-      const g = w.ghost.root;
-      g.rotation.y += dt * (0.9 + w.taken * 14);
-      const at = this.spot3(w, 0.45 + Math.sin(now / 420) * 0.12);
-      if (w.taken) {
-        w.taken = Math.min(1, w.taken + dt * 1.7);
-        at.lerp(new Vector3(this.at.x, this.body.y + 0.9, this.at.z), w.taken ** 2);
-      }
-      g.position.copy(at);
-      const left = Math.min(1, (w.until - now) / 900);
-      g.scale.setScalar(
-        w.ghost.size *
-          Math.min(0.62, 1.7 / w.ghost.height) *
-          Math.max(0.02, left * (1 - w.taken ** 3)),
-      );
-      w.ghost.update(dt);
-      if (left > 0 && w.taken < 1) return true;
-      w.ghost.dispose();
-      return false;
-    });
-  }
-  /** The spirit within reach, if any. */
-  protected wisp(): Wisp | undefined {
-    return this.wisps.find((w) => !w.taken && this.gap(w) < 3.6);
-  }
-  protected capture(w: Wisp) {
-    this.face = Math.atan2(w.x - this.at.x, w.z - this.at.z);
-    this.caught = true;
-    this.forget();
-    this.hero.play(this.hero.has('cast') ? 'cast' : 'roar');
-    this.stage.pillar(this.spot3(w, 0), GHOST, 1.2);
-    w.until = Infinity;
-    w.taken = 0.01;
-    this.controls.buzz(30);
-    sound.fx('captura');
-    this.later(640, () => {
-      this.caught = false;
-      const first = !this.game.save()!.spirits?.length;
-      this.game.seize(w.s);
-      const n = bondOf(this.game.save()!.spirits!.find((s) => s.key === w.s.key)!);
-      this.stage.shockwave(this.spot3(this.at, 0.1), GHOST, 1.8);
-      this.stage.burst(this.spot3(this.at, 1), GHOST, 40, 1.6);
-      this.say(
-        n === 1 ? 'Espíritu capturado' : 'Vínculo más fuerte',
-        GHOST,
-        first
-          ? 'Toca el botón del fantasma para ser como él'
-          : `${w.s.name}, vínculo ${n} de ${MAX_BOND}`,
-      );
-    });
-  }
-  /** Into the monster, or back. */
+  /** Into the spirit, or back. */
   shift() {
+    if (this.turning) return;
     if (this.shape()) return this.unshape();
     if (this.reign()) return this.abdicate();
     const s = this.spirit();
@@ -1576,21 +1483,77 @@ export abstract class Arena implements Playable {
     const q = this.gift()?.icon === 'flame' && this.game.quirk();
     if (q) return this.enthrone(looseOf(q, this.kit().ultimate!));
     if (!s || this.busy() || this.span().rest > 0 || this.body.flying) return;
-    const { monster } = s;
-    const boss = s.boss || s.key[0] === 'u';
-    if (!drawn(monster, boss)) return void this.later(80, () => this.shift());
+    // With nothing to build it from yet, it is sent for.
+    if (!this.brew(s.id, 0) && !this.den)
+      return this.say('El espíritu está despertando', FORMS[s.id].color, 'Prueba en un momento');
     this.dismount();
-    const a = buildMonster(monster, boss);
-    // Bigger than a person, but never so much that it fills the screen.
-    a.root.scale.multiplyScalar(Math.min(1, (this.ground.clear ? 2.3 : 2.7) / a.height));
-    this.settle(a, 1.9);
-    this.stage.scene.add(a.root);
-    this.human.root.visible = false;
-    this.hero = a;
-    const f = FORMS[monster];
+    this.turning = true;
+    const f = FORMS[s.id];
+    omen(this.stage, f, this.scene());
+    this.hero.play('guard');
+    this.brawl()!.slow = 0.22;
+    sound.fx('captura');
+    this.controls.buzz([20, 40, 30]);
+    const born = () => {
+      const { fight, body } = this;
+      if (fight.down || this.caught || this.busy() || body.flying || this.reign())
+        return void (this.turning = false);
+      if (!this.brew(s.id, 14)) return this.later(20, born);
+      this.turning = false;
+      this.embody(s);
+    };
+    this.later(430, born);
+  }
+  /** Between the moment it is called and the one when it comes. */
+  private turning = false;
+  /** The figure of the spirit at hand: made little by little, and kept for the next time. */
+  private den: { id: WarriorId; a?: Actor; job: Generator<void> | null } | null = null;
+  /** Works on it for some milliseconds. True when it can come out. */
+  private brew(id: WarriorId, ms: number): boolean {
+    if (this.den?.id !== id) {
+      if (!summon(lookOf(id))) return false;
+      this.den?.a?.dispose();
+      const made: NonNullable<typeof this.den> = { id, job: null };
+      made.job = waking(id, (a) => (made.a = a));
+      this.den = made;
+    }
+    const { den } = this;
+    for (const end = performance.now() + ms; den.job && performance.now() < end;)
+      if (den.job.next().done) {
+        const a = den.a!;
+        den.job = null;
+        this.settle(a, 1.7);
+        a.rooted = true;
+        a.tempo = TEMPO.punos;
+        a.floor = (x, z) => this.ground.height(x, z);
+        a.root.visible = false;
+        this.stage.scene.add(a.root);
+        this.stage.prime(a.root);
+      }
+    return !den.job;
+  }
+  /** Where the one who changes is, for what happens around. */
+  private scene(): Scene {
+    const [me, foot] = [this.spot3(this.at, 1), this.spot3(this.at, 0.05)];
+    return { me, foot, foe: me, base: foot, later: (ms, fn) => this.later(ms, fn) };
+  }
+  /** Somebody else stands where the hunter was. */
+  private embody(s: Spirit) {
+    const a = this.den!.a!;
+    const f = FORMS[s.id];
+    const { gait, walking } = this.human;
     this.vitals();
+    this.human.root.visible = false;
+    a.root.visible = true;
+    Object.assign(a, { gait: { ...(gait ?? { phase: 0, run: 0 }) }, walking });
+    this.hero = a;
     this.shape.set(s);
-    this.fight.shape = { melee: f.melee, reach: a.tall * 0.22, taken: f.taken };
+    this.plant();
+    a.snap();
+    this.uncut = edgeTrail(this.stage, a, EDGES[s.id], f.color);
+    this.ki?.dispose();
+    this.ki = undefined;
+    this.fight.shape = { steps: blowsOf(s.id), taken: f.taken, firm: !!f.firm };
     this.kept = this.fight.skillCd;
     this.fight.skillCd = [0, 0, 0];
     this.fight.disband();
@@ -1600,17 +1563,21 @@ export abstract class Arena implements Playable {
     const total = formTime(this.game.save()!, s);
     this.span.set({ left: total, total, rest: 0, full: FORM_REST });
     this.game.shifted();
-    this.puffs(f.element ? ELEMENTS[f.element].color : GHOST, 2.4);
-    this.brawl()!.slow = 0.4;
-    a.play('roar');
-    this.say(formName(s), f.element ? ELEMENTS[f.element].color : GHOST, `${total} segundos`);
-    this.controls.buzz([30, 30, 70]);
+    birth(this.stage, f, this.scene());
+    this.brawl()!.slow = 0.45;
+    this.brawl()!.wake();
+    a.play('swap');
+    this.say(f.name, f.color, f.title);
+    this.controls.buzz([30, 30, 90]);
     sound.fx('forma');
-    sound.fx('rugido', { late: 0.6 });
+    sound.fx('definitiva', { late: 0.1, k: 0.7 });
   }
+  /** Takes the trail of its edges away. */
+  private uncut?: () => void;
   /** The hunter again. */
   protected unshape(quiet = false) {
-    if (!this.shape()) return;
+    const s = this.shape();
+    if (!s) return;
     this.vitals();
     const old = this.hero;
     this.shape.set(null);
@@ -1618,13 +1585,21 @@ export abstract class Arena implements Playable {
     this.fight.skillCd = this.kept;
     this.hero = this.human;
     this.human.root.visible = true;
+    const { gait, walking, lean } = old;
+    Object.assign(this.human, { gait, walking, lean });
     this.plant();
     this.shed();
-    old.dispose();
+    this.uncut?.();
+    this.brawl()!.merge();
+    this.fight.decoy = null;
+    old.root.visible = false;
+    this.ki?.dispose();
+    this.ki = undefined;
     this.renew();
     this.span.set({ left: 0, total: 1, rest: FORM_REST, full: FORM_REST });
     if (quiet) return;
-    this.puffs(GHOST, 1.5);
+    this.puffs(FORMS[s.id].color, 1.5);
+    this.hero.play('swap');
     sound.fx('sombra');
   }
   /** One keeps the body and the weapon, and everything else changes. */
@@ -1686,7 +1661,7 @@ export abstract class Arena implements Playable {
     this.flare = 0.5;
     aura(this.stage, this.human.root.position, m.color, 0.72, 0.75);
   }
-  /** Takes off the monster whatever has to be kept. */
+  /** Takes off the body whatever has to be kept. */
   protected shed() {}
   private puffs(color: string, size: number) {
     const at = this.spot3(this.at, 0.1);

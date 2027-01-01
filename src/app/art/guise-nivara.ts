@@ -45,13 +45,15 @@ export const NIVARA: Warrior = {
     { name: 'moon', bone: 'upperChest', at: moon },
     ...Array.from({ length: ORBIT }, (_, i) => ({ name: 'orbit' + i, bone: 'upperChest', at: (m: Mould) => place(m, i) })),
   ],
-  forge(rig, m) {
+  *forge(rig, m) {
     const s = new Smith(rig, m, TONES);
     const { J } = s;
+    yield;
     // The skull of a deer, carved in ice, that looks down on everybody.
     const face = J('head').add(V(0, 0.03, 0.02));
     const at = (x: number, y: number, z: number) => V(x, y, z).add(face);
-    s.put('helm', s.flesh(face, [
+    yield;
+    s.put('helm', yield* s.flesh(face, [
       [[0, 0.15, -0.04], [0, 0.155, 0.04], 0.074, 0.066],
       [[0, 0.135, 0.06], [0, 0.03, 0.215], 0.05, 0.027, 0.03],
       [[0.03, 0.1, 0.05], [0.03, 0.055, 0.13], 0.034, 0.018, 0.02],
@@ -61,13 +63,16 @@ export const NIVARA: Warrior = {
       [[0.013, 0.036, 0.243], [0.02, 0.062, 0.205], 0.009, 0.005, 0.006, { dig: true }],
       [[0.036, 0.09, 0.12], [0.03, 0.062, 0.165], 0.007, 0.006, 0.012, { dig: true }],
     ], 0.0062), s.plate_); // prettier-ignore
-    s.put('helm', s.flesh(face, [
+    yield;
+    s.put('helm', yield* s.flesh(face, [
       [[0, -0.008, 0.185], [0.045, 0.06, 0.02], 0.016, 0.022, 0.02],
       [[0.045, 0.06, 0.02], [0.055, 0.11, 0.0], 0.022, 0.02, 0.02],
     ], 0.0062), s.dark); // prettier-ignore
     s.eye(at(0.036, 0.117, 0.09), at(0.072, 0.147, 0.05), 0.0165);
+    yield;
     // Marks of light down its brow.
     s.put('helm', s.shard(at(0, 0.225, 0.08), at(0, 0.12, 0.172), 0.011, 4, 0.4), s.glow);
+    yield;
     // Ears like leaves.
     s.both(
       'helm',
@@ -79,10 +84,12 @@ export const NIVARA: Warrior = {
       s.feather(at(0.075, 0.173, -0.008), V(0.12, 0.03, -0.035), 0.02, 0.25, 0.4),
       ICE,
     );
+    yield;
     // Antlers: a branch, and what grows out of it.
     const branch = [V(0.035, 0.21, 0.01), V(0.1, 0.32, -0.05), V(0.22, 0.42, -0.08), V(0.31, 0.55, -0.03), V(0.29, 0.7, 0.05)].map((p) => p.add(face)); // prettier-ignore
     s.both('helm', s.horn(branch, (t) => 0.021 * (1 - t) ** 0.55 * (1 + 0.12 * Math.cos(t * 60)) + 0.001, 6, 36), s.plate_); // prettier-ignore
     const beam = new CatmullRomCurve3(branch);
+    yield;
     for (const [t, x, y, z, w] of [
       [0.08, 0.02, 0.09, 0.13, 0.014],
       [0.3, -0.03, 0.17, 0.05, 0.016],
@@ -97,6 +104,7 @@ export const NIVARA: Warrior = {
       s.both('helm', s.horn([from, from.clone().lerp(to, 0.5).add(V(x * 0.25, -y * 0.12, z * 0.2)), to], (k) => w * (1 - k) ** 0.7 + 0.0006, 6, 12), s.plate_); // prettier-ignore
       s.both('helm', s.shard(from.clone().lerp(to, 0.72), to.clone().add(V(x, y, z).multiplyScalar(0.16)), w * 0.85, 5, 0.35), s.glow); // prettier-ignore
     }
+    yield;
     // Drops of ice hang from them.
     for (const [t, l] of [
       [0.36, 0.05],
@@ -107,10 +115,12 @@ export const NIVARA: Warrior = {
       s.both('helm', s.shard(from, from.clone().add(V(0, -l, 0)), 0.009, 5), ICE);
     }
 
+    yield;
     // A breastplate as thin as frost, with the collar open.
     const trunk = s.trunk();
     const [low, top] = [s.up('chest'), s.up('upperChest')];
     const front = s.plate('breast', trunk, { t: [0.72, low - 0.02], a: 0, half: [58, 80, 34], lift: 0.008, ridge: 0.012, swell: [0, 0.006, 0], tip: [-0.1, 0.18] }, s.plate_, s.trim, 16); // prettier-ignore
+    yield;
     for (const x of [-1, 1]) {
       s.vein('breast', front, [[x * 0.06, 0.95], [x * 0.2, 0.6], [x * 0.5, 0.4], [x * 0.86, 0.36]], 0.003); // prettier-ignore
       s.vein(
@@ -126,13 +136,17 @@ export const NIVARA: Warrior = {
     }
     s.gem('breast', front(0, 0.2, 0.012), [0.016, 0.026, 0.012]);
     s.plate('breast', trunk, { t: [0.78, low], a: 180, half: [40, 78, 30], lift: 0.008, ridge: 0.008, tip: [-0.1, 0.16] }, s.plate_, s.trim, 10); // prettier-ignore
+    yield;
     for (const a of [0, 180])
       for (const i of [0, 1])
         s.plate(i ? 'waist' : 'belly', trunk, { t: [low + 0.02 - i * 0.12, low - 0.14 - i * 0.13], a, half: [a ? 60 : 40, a ? 56 : 36, 26], lift: 0.006 - i * 0.001, ridge: 0.006, tip: [0, 0.08] }, i ? s.plate_ : s.dark, s.trim); // prettier-ignore
+    yield;
     // A mane of white fur, from the nape to the chest.
     const neck = J('neck');
     const rows = 7;
+    yield;
     for (let i = 0; i < 40 * rows; i++) {
+      yield;
       const row = Math.floor(i / 40);
       const a = MathUtils.degToRad(((i % 40) + (row % 2) / 2) * 9 + ((i * 7) % 5));
       const k = row / (rows - 1);
@@ -145,6 +159,7 @@ export const NIVARA: Warrior = {
       const way = V(Math.sin(a) * 0.7, -0.62 - 0.5 * front, Math.cos(a) * 0.62).multiplyScalar(l);
       s.put('breast', s.feather(from, way, 0.025, 0.4, 0.6), row % 3 === 1 || i % 7 === 3 ? { color: '#b9d6f5', glow: 0.06 } : SNOW); // prettier-ignore
     }
+    yield;
     // On one shoulder the ice has grown.
     const arm = s.arm();
     const cap = s.plate('leftPauldron', arm, { t: [-0.1, 0.42], a: 0, half: [60, 86, 40], lift: 0.02, ridge: 0.02, swell: [0, 0.012, 0], tip: [0, 0.16] }, s.plate_, s.trim, 10); // prettier-ignore
@@ -158,6 +173,7 @@ export const NIVARA: Warrior = {
       ],
       0.003,
     );
+    yield;
     for (const [k, v, l, w] of [
       [-0.5, 0.35, 0.13, 0.02],
       [-0.18, 0.3, 0.22, 0.028],
@@ -169,6 +185,7 @@ export const NIVARA: Warrior = {
       const from = cap(k, v, -0.012);
       s.put('leftPauldron', s.shard(from, from.clone().add(V(0.42 * l, 0.9 * l, -k * 0.6 * l)), w, 6, 0.3), k === 0.12 ? s.plate_ : ICE, true); // prettier-ignore
     }
+    yield;
     // Forearms and hands.
     const fore = s.fore();
     const cuff = s.plate('leftFore', fore, { t: [0.55, 1.02], a: 0, half: [80, 98, 60], lift: 0.007, ridge: 0.012, tip: [0.16, 0.12] }, s.plate_, s.trim); // prettier-ignore
@@ -183,17 +200,21 @@ export const NIVARA: Warrior = {
       0.003,
     );
     s.gem('leftFore', cuff(0, 0.4, 0.008), [0.014, 0.008, 0.009]);
+    yield;
     // Belt: a clasp of ice, with leaves over the hips.
     const belt = s.belt();
     s.plate('belt', belt, { t: [0.52, 0.2], a: 0, half: [179.5, 179.5, 179.5], lift: 0.008 }, s.plate_, s.trim, 30); // prettier-ignore
+    yield;
     for (const a of [-20, 0, 20]) {
       const from = belt.at(0.5, a, 0.016);
       s.put('belt', s.shard(from.clone().add(V(0, 0.05, 0)), from.clone().add(V(a * 0.0012, -0.13 + Math.abs(a) * 0.002, 0.012)), a ? 0.015 : 0.021, 6), a ? s.trim : ICE); // prettier-ignore
     }
     const thigh = s.thigh();
+    yield;
     for (const [a, l, e] of [[-60, 0.016, 0.24], [-96, 0.022, 0.32]] as const)
       s.vein('leftTasset', s.plate('leftTasset', thigh, { t: [-0.08, e], a, half: [22, 27, 10], lift: l, ridge: 0.014, tip: [0, 0.14] }, s.plate_, s.trim), [[0, 0.2], [0, 0.95]], 0.003); // prettier-ignore
     s.claws(0.06, 0.009, ICE);
+    yield;
     // Shins with thorns of ice, and hooves.
     const shin = s.hock();
     const g = s.plate('leftShin', shin, { t: [-0.02, 0.95], a: 0, half: [50, 84, 40], lift: 0.009, ridge: 0.016, tip: [0.16, 0.2] }, s.plate_, s.trim, 10); // prettier-ignore
@@ -207,6 +228,7 @@ export const NIVARA: Warrior = {
       ],
       0.003,
     );
+    yield;
     for (const [t, l] of [
       [0.3, 0.12],
       [0.45, 0.1],
@@ -221,30 +243,39 @@ export const NIVARA: Warrior = {
     }
     const an = J('leftFoot');
     const low0 = V(an.x, 0, an.z);
-    s.put('leftFoot', s.flesh(low0, [
+    yield;
+    s.put('leftFoot', yield* s.flesh(low0, [
       [[0, an.y + 0.03, -0.03], [0, 0.085, 0.03], 0.032, 0.034, 0.02],
     ], 0.007, undefined, false), s.dark); // prettier-ignore
+    yield;
     for (const k of [-1, 1])
-      s.put('leftFoot', s.flesh(low0, [
+      s.put('leftFoot', yield* s.flesh(low0, [
         [[k * 0.018, 0.09, 0.03], [k * 0.03, 0.026, 0.085], 0.026, 0.03, 0.01, { flat: V(1.35, 1, 1) }],
         [[k * 0.024, 0.0, 0.06], [k * 0.024, -0.02, 0.06], 0.012, 0.012, 0.004, { dig: true }],
       ], 0.006, undefined, false), s.plate_); // prettier-ignore
+    yield;
     for (let i = 0; i < 16; i++) {
+      yield;
       const a = (i / 16) * Math.PI * 2;
       s.put('leftFoot', s.feather(V(Math.sin(a) * 0.03, 0.135, Math.cos(a) * 0.03 - 0.005).add(low0), V(Math.sin(a) * 0.035, -0.07, Math.cos(a) * 0.035), 0.014, 0.3, 0.5), SNOW); // prettier-ignore
     }
 
+    yield;
     // The moon: a sickle of ice, with thorns along its back.
     const c = moon(m);
     s.put('moon', s.arc(c, 0.33, -200, 60, (t) => 0.052 * Math.sin(Math.PI * t) ** 0.8 + 0.001, 4, 0.5), s.plate_); // prettier-ignore
     s.put('moon', s.arc(c.clone().add(V(0, 0, 0.012)), 0.3, -176, 36, (t) => 0.006 * Math.sin(Math.PI * t), 4), s.glow); // prettier-ignore
+    yield;
     for (let i = 0; i < 13; i++) {
+      yield;
       const a = MathUtils.degToRad(-172 + i * 17);
       const l = 0.05 + 0.1 * Math.sin((Math.PI * i) / 12) * (i % 2 ? 0.5 : 1);
       const way = V(Math.sin(a), Math.cos(a), 0);
       s.put('moon', s.shard(c.clone().addScaledVector(way, 0.345), c.clone().addScaledVector(way, 0.36 + l), 0.014, 5, 0.3), i % 2 ? s.plate_ : ICE); // prettier-ignore
     }
+    yield;
     for (let i = 0; i < ORBIT; i++) {
+      yield;
       const at = place(m, i);
       s.put('orbit' + i, s.shard(at.clone().add(V(0, -0.045, 0)), at.clone().add(V(0, 0.07, 0)), 0.018, 6, 0.4, 1), i % 2 ? ICE : s.plate_); // prettier-ignore
     }

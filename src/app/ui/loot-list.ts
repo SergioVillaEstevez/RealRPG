@@ -15,6 +15,9 @@ import { ItemTile } from './item-tile';
       @if (loot().essence) {
         <span style="color: #b79dff"><app-icon name="gem" [size]="18" /> {{ loot().essence }}</span>
       }
+      @if (loot().gems) {
+        <span style="color: #ff9ad5"><app-icon name="wish" [size]="18" /> {{ loot().gems }}</span>
+      }
       @if (loot().potions) {
         <span style="color: var(--life)"
           ><app-icon name="potion" [size]="18" /> {{ loot().potions }}</span

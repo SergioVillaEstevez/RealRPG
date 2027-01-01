@@ -796,7 +796,7 @@ export class Skills implements AfterViewInit {
   protected readonly points = this.game.skillPoints;
   protected readonly span = computed(() => {
     const s = this.game.save()!;
-    return formTime(s, formOf(s) ?? { n: 1 });
+    return formTime(s, formOf(s) ?? { id: 'rhaz', n: 1 });
   });
 
   /* ---------- where one is looking ---------- */

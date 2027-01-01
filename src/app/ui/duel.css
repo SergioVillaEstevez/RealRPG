@@ -275,3 +275,10 @@
   --cue-at: static;
   --cue-move: none;
 }
+/* The face of the one that would come. */
+.orb.form img {
+  width: calc(100% - 13px);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 50%;
+}

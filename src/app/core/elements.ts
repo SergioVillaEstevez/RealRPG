@@ -92,3 +92,22 @@ export function elementOf(item: Item | undefined): ElementId | undefined {
   if (!item.id || item.id.startsWith('inicio-')) return undefined;
   return ELEMENT_IDS[hash(item.id) % ELEMENT_IDS.length];
 }
+
+/** What a monster throws is made of, if it is of anything in particular. */
+export const BREATH: Partial<Record<MonsterId, ElementId>> = {
+  lobo: 'hielo',
+  goblin: 'veneno',
+  arana: 'veneno',
+  espectro: 'sombra',
+  caballero: 'sombra',
+  dragon: 'fuego',
+  escorpion: 'veneno',
+  serpiente: 'hielo',
+  fenix: 'fuego',
+  demonio: 'sombra',
+  murcielago: 'sombra',
+  hongo: 'veneno',
+  lagarto: 'veneno',
+  yeti: 'hielo',
+  momia: 'sombra',
+};

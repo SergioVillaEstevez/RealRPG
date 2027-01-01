@@ -747,7 +747,7 @@ export interface Guise {
   id: string;
   /** Places of its own, over those of any armour. */
   seats: Seat[];
-  forge(rig: Rig, m: Mould): void;
+  forge(rig: Rig, m: Mould): Generator<void>;
   drapes(m: Mould): Drape[];
   chains?(m: Mould): Chain[];
 }
@@ -923,7 +923,15 @@ const moulds = new Map<string, Mould>();
 export const PLATED: Slot[] = ['pecho', 'casco', 'guantes', 'botas', 'capa'];
 
 /** Shapes a whole set over a body, or finds the one that was made before. */
-export function armourFor(
+export function armourFor(...of: Parameters<typeof forging>): Armour | undefined {
+  const job = forging(...of);
+  for (;;) {
+    const { done, value } = job.next();
+    if (done) return value;
+  }
+}
+/** The same, a little each time. */
+export function* forging(
   equip: Partial<Record<Slot, Item>>,
   body: string,
   girl: boolean,
@@ -934,7 +942,7 @@ export function armourFor(
   suit?: Costume,
   /** Somebody else, with a set that nobody can take off. */
   guise?: Guise,
-): Armour | undefined {
+): Generator<void, Armour | undefined> {
   if (guise) equip = {};
   const worn = PLATED.filter((s) => equip[s]);
   const own = suit && { hide: mix(suit.mask, '#000000', 0.2), worn: suit.cape, metal: '#d8b45a' };
@@ -954,14 +962,15 @@ export function armourFor(
   }
   const m = moulds.get(body) ?? mould();
   moulds.set(body, m);
-  // What it is made of is needed right now, even if the one who wears it can wait.
+  yield;
+  // Whoever asks for it decides how long it takes.
   const { patient } = Rig;
-  Rig.patient = false;
+  Rig.patient = true;
   const rig = new Rig(new Skin());
   Rig.patient = patient;
   const seats = guise ? [...SEATS, ...guise.seats] : SEATS;
   for (const s of seats) rig.bone(s.name, null, [0, 0, 0]);
-  if (guise) guise.forge(rig, m);
+  if (guise) yield* guise.forge(rig, m);
   else forgeSet(rig, m, equip, girl);
   if (straps) buckleUp(rig, m, straps, girl, equip, !!suit);
   const joints: Joint[] = [];
@@ -998,7 +1007,9 @@ export function armourFor(
       return { name, index: first + j };
     });
   });
+  yield;
   rig.bake();
+  yield* rig.toil();
   const parts: BufferGeometry[] = [];
   const bind = (name: string, weigh: (p: Vector3) => [number[], number[]]) => {
     const g = (rig.bones[name].children[0] as Mesh | undefined)?.geometry;
@@ -1017,6 +1028,7 @@ export function armourFor(
     parts.push(g);
   };
   seats.forEach((s, i) => bind(s.name, () => [[i, 0, 0, 0], [1, 0, 0, 0]])); // prettier-ignore
+  yield;
   for (const l of links) bind(l.name, () => [[l.index, 0, 0, 0], [1, 0, 0, 0]]); // prettier-ignore
   for (const { d, first, name } of cloths) {
     // The painting tells where on the cloth each point is.
@@ -1040,6 +1052,7 @@ export function armourFor(
       ];
     });
   }
+  yield;
   const { uMap, uMapSize } = rig.skin.u;
   const made: Armour = {
     geometry: mergeGeometries(parts),

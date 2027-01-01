@@ -19,12 +19,12 @@ export interface Lump {
 export const lump = (a: Vector3, b: Vector3, ra: number, rb = ra, melt = 0.02, more: Partial<Lump> = {}): Lump => ({ a, b, ra, rb, melt, ...more }); // prettier-ignore
 
 /** The surface of all of it, in cells of that size. `rough` moves it in or out at each point. */
-export function clay(
+export function* clay(
   lumps: Lump[],
   cell = 0.007,
   rough?: (x: number, y: number, z: number) => number,
   twin = true,
-): BufferGeometry {
+): Generator<void, BufferGeometry> {
   // prettier-ignore
   const [lo, hi] = [new Vector3(9, 9, 9), new Vector3(-9, -9, -9)];
   for (const l of lumps) {
@@ -70,10 +70,13 @@ export function clay(
   };
   const [nx, ny, nz] = n;
   const grid = new Float32Array(nx * ny * nz);
-  for (let k = 0, i = 0; k < nz; k++)
+  for (let k = 0, i = 0; k < nz; k++) {
     for (let j = 0; j < ny; j++)
       for (let q = 0; q < nx; q++, i++)
         grid[i] = far(lo.x + q * cell, lo.y + j * cell, lo.z + k * cell);
+    // It is the slowest thing of a figure: a slice at a time.
+    yield;
+  }
   // One point in each cell that the surface goes through, and a face for each edge that it cuts.
   const point = new Int32Array(nx * ny * nz).fill(-1);
   const pos: number[] = [];

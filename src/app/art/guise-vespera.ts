@@ -39,30 +39,36 @@ export const VESPERA: Warrior = {
   },
   // prettier-ignore
   seats: [...NAILS, ...['leftWing', 'rightWing', 'leftTail', 'rightTail'].map((name) => ({ name, bone: 'upperChest', at: (m: Mould) => root(m, name) }))],
-  forge(rig, m) {
+  *forge(rig, m) {
     const s = new Smith(rig, m, TONES);
     const { J } = s;
+    yield;
     // Head of an insect: nearly all of it are eyes.
     const face = J('head').add(V(0, 0.02, 0.03));
     const at = (x: number, y: number, z: number) => V(x, y, z).add(face);
-    s.put('helm', s.flesh(face, [
+    yield;
+    s.put('helm', yield* s.flesh(face, [
       [[0, 0.17, -0.03], [0.035, 0.18, 0.0], 0.07, 0.06, 0.03],
       [[0, 0.12, 0.05], [0, 0.03, 0.085], 0.042, 0.02, 0.03],
       [[0.03, 0.075, 0.055], [0.022, 0.03, 0.08], 0.02, 0.014, 0.015],
       [[0, 0.215, 0.03], [0, 0.13, 0.095], 0.016, 0.014, 0.02],
     ], 0.0065), s.plate_); // prettier-ignore
+    yield;
     // They lean outwards, and are made of hundreds of others.
     const eye = facet(new IcosahedronGeometry(1, 4)).scale(0.05, 0.085, 0.056).rotateZ(-0.42).rotateY(0.35); // prettier-ignore
     s.both('helm', eye.translate(...at(0.074, 0.158, 0.05).toArray()), { color: '#6fd414', glow: 0.22, metal: 1 }); // prettier-ignore
     s.both('helm', s.arc(V(0, 0, 0), 1, 0, 360, () => 0.09, 5).scale(0.052, 0.09, 0.05).rotateZ(-0.42).rotateY(0.62).translate(...at(0.068, 0.158, 0.043).toArray()), s.trim); // prettier-ignore
+    yield;
     for (const [x, y, z] of [
       [0, 0.212, 0.052],
       [0.022, 0.232, 0.035],
     ] as const)
       s.both('helm', s.ball(at(x, y, z), [0.009, 0.009, 0.007]), s.glow);
+    yield;
     // Jaws like tongs, one pair inside the other.
     for (const [x, y, z, l, w, c] of [[0.034, 0.045, 0.07, 1, 0.0135, s.trim], [0.016, 0.03, 0.085, 0.55, 0.009, PLUM]] as const) // prettier-ignore
       s.both('helm', s.horn([V(0, 0, 0), V(0.03, -0.035, 0.03), V(0.022, -0.09, 0.05), V(-0.022, -0.118, 0.052)].map((p) => p.multiplyScalar(l).add(at(x, y, z))), (t) => w * (1 - t) ** 0.7 + 0.0005, 6, 14), c); // prettier-ignore
+    yield;
     // A crown of horn, that goes back.
     for (const [x, y, l, w] of [
       [0, 0.235, 0.3, 0.026],
@@ -78,10 +84,12 @@ export const VESPERA: Warrior = {
     s.both('helm', s.horn(feel, (t) => 0.0085 * (1 - t * 0.7) * (1 + 0.25 * Math.cos(t * 90)), 6, 44), s.dark); // prettier-ignore
     s.both('helm', s.shard(feel[4].clone().add(V(-0.012, 0.02, 0.03)), feel[4].clone().add(V(0.012, -0.035, -0.05)), 0.013, 5), s.glow); // prettier-ignore
 
+    yield;
     // Shell of the body: bands one over another, as a wasp.
     const trunk = s.trunk();
     const [low, top] = [s.up('chest'), s.up('upperChest')];
     const front = s.plate('breast', trunk, { t: [0.84, low + 0.02], a: 0, half: [34, 76, 34], lift: 0.008, ridge: 0.012, swell: [0, 0.005, 0], tip: [-0.2, 0.14] }, s.plate_, s.trim, 16); // prettier-ignore
+    yield;
     for (const x of [-1, 1]) {
       s.vein(
         'breast',
@@ -106,6 +114,7 @@ export const VESPERA: Warrior = {
     }
     s.gem('breast', front(0, 0.42, 0.012), [0.017, 0.032, 0.012]);
     s.plate('breast', trunk, { t: [0.95, low], a: 180, half: [34, 74, 30], lift: 0.009, ridge: 0.014, tip: [0, 0.14] }, s.plate_, s.trim, 10); // prettier-ignore
+    yield;
     for (const a of [0, 180])
       for (const i of [0, 1, 2]) {
         const f = s.plate(i > 1 ? 'waist' : 'belly', trunk, { t: [low + 0.05 - i * 0.09, low - 0.08 - i * 0.09], a, half: [58 - i * 3, 56 - i * 3, 36], lift: 0.009 - i * 0.002, ridge: 0.008, tip: [0, 0.05] }, i % 2 ? PLUM : s.plate_, s.trim); // prettier-ignore
@@ -120,12 +129,16 @@ export const VESPERA: Warrior = {
           0.0022,
         );
       }
+    yield;
     // A collar of thorns.
     const neck = s.neck();
+    yield;
     for (const x of [-1, 1])
       s.plate('breast', neck, { t: [-0.3, 1.05], a: x * 112, half: [46, 46, 10], lift: 0.024, swell: [0.0, 0.02, 0.06], tip: [0, 0.7], ridge: 0.006 }, PLUM, s.trim); // prettier-ignore
+    yield;
     // Shoulders: the case of the wings, sharp.
     const arm = s.arm();
+    yield;
     for (const [i, up, c] of [
       [2, 0.006, s.dark],
       [1, 0.016, PLUM],
@@ -147,6 +160,7 @@ export const VESPERA: Warrior = {
         for (const [k, l] of [[-0.45, 0.13], [0, 0.2], [0.45, 0.13]] as const)
           s.put('leftPauldron', s.horn([V(0, 0, 0), V(0.05 * l * 9, 0.4 * l, 0), V(0.5 * l, 1.0 * l, -k * l)].map((p) => p.add(f(k, 0.4, -0.008))), (t) => 0.019 * (1 - t) ** 0.8, 6, 10), s.plate_); // prettier-ignore
     }
+    yield;
     // Forearms with barbs, and nails.
     const fore = s.fore();
     const cuff = s.plate('leftFore', fore, { t: [0.1, 1.04], a: 0, half: [66, 90, 40], lift: 0.007, ridge: 0.014, swell: [0, 0.004, 0.008], tip: [0.1, 0.2] }, s.plate_, s.trim, 10); // prettier-ignore
@@ -161,6 +175,7 @@ export const VESPERA: Warrior = {
       ],
       0.003,
     );
+    yield;
     for (const [t, l] of [[0.25, 0.09], [0.48, 0.075], [0.7, 0.055]] as const)
       s.put('leftFore', s.feather(fore.at(t, 186, 0.01), V(-0.6 * l, 0, -0.9 * l), 0.015, 0, 0.5), PLUM); // prettier-ignore
     const hand = J('leftHand');
@@ -168,11 +183,13 @@ export const VESPERA: Warrior = {
     const glove = s.plate('leftHand', back, { t: [-0.1, 0.8], a: 0, half: [50, 64, 40], lift: 0.007, ridge: 0.008, tip: [0, 0.14] }, PLUM, s.trim); // prettier-ignore
     s.gem('leftHand', glove(0, 0.5, 0.006), [0.014, 0.007, 0.009]);
 
+    yield;
     // Hips of a wasp: long cases at the sides, as petals.
     const belt = s.belt();
     s.plate('belt', belt, { t: [0.62, 0.3], a: 0, half: [179.5, 179.5, 179.5], lift: 0.008 }, s.dark, s.trim, 30); // prettier-ignore
     s.gem('belt', belt.at(0.44, 0, 0.02), [0.02, 0.03, 0.014]);
     const thigh = s.thigh();
+    yield;
     for (const [a, l, e, c] of [
       [-150, 0.016, 0.5, PLUM],
       [-34, 0.012, 0.3, PLUM],
@@ -205,12 +222,16 @@ export const VESPERA: Warrior = {
       ],
       0.0035,
     );
+    yield;
     // Feet of two nails, that hardly touch the ground.
     const an = J('leftFoot');
     const low0 = V(an.x, 0, an.z);
-    s.put('leftFoot', s.flesh(low0, [[[0, an.y + 0.03, -0.03], [0, 0.07, 0.035], 0.03, 0.03, 0.02]], 0.007, undefined, false), s.plate_); // prettier-ignore
+    yield;
+    s.put('leftFoot', yield* s.flesh(low0, [[[0, an.y + 0.03, -0.03], [0, 0.07, 0.035], 0.03, 0.03, 0.02]], 0.007, undefined, false), s.plate_); // prettier-ignore
+    yield;
     for (const [x, z, y] of [[-0.03, 0.14, 0], [0.034, 0.13, 0], [0, -0.1, 0]] as const)
       s.put('leftFoot', s.horn([V(x * 0.4, 0.075, z > 0 ? 0.03 : 0), V(x, 0.075, z * 0.55), V(x * 1.4, y + 0.004, z)].map((p) => p.add(low0)), (t) => 0.021 * (1 - t) ** 0.6 + 0.0005, 6, 12), z > 0 ? s.trim : PLUM); // prettier-ignore
+    yield;
     for (const [t, l] of [[0.2, 0.09], [0.36, 0.07], [0.5, 0.05]] as const)
       s.put('leftShin', s.feather(shin.at(t, 180, 0.012), V(0, 0.5 * l, -0.95 * l), 0.015, 0, 0.5), PLUM); // prettier-ignore
   },

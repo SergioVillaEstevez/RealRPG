@@ -8,7 +8,7 @@ import { TREES } from './skills';
 import { ROLES } from './styles';
 import { MOUNTS } from './mounts';
 import { MAT_IDS } from './craft';
-import { MAX_BOND, MONSTER_IDS } from './forms';
+import { MAX_LEVEL, WARRIOR_IDS } from './forms';
 import { SELF, shadowKey } from './specs';
 
 /** Words typed in the options, in lower case, and what each one does to the save. */
@@ -73,7 +73,7 @@ function unlockAll(s: Save): Save {
     'uniques',
     'shadows',
     'camps',
-    'spirits',
+    'wishes',
     'shifts',
   ];
   for (const k of COUNTS) counts[k] = Math.max(counts[k] ?? 0, goal(k));
@@ -130,16 +130,8 @@ function unlockAll(s: Save): Save {
       ...(s.realm?.map === MAP && s.realm),
       towns: TOWNS.map((_, i) => i),
     },
-    spirits: MONSTER_IDS.flatMap((monster) =>
-      [false, true].map((boss) => ({
-        key: shadowKey(monster, boss),
-        monster,
-        boss,
-        name: boss ? MONSTERS[monster].boss : MONSTERS[monster].name,
-        rank: 5 as const,
-        n: MAX_BOND,
-      })),
-    ),
+    spirits: WARRIOR_IDS.map((id) => ({ id, n: MAX_LEVEL })),
+    gems: Math.max(s.gems ?? 0, 99_999),
     mounts: MOUNTS.map((m) => m.id),
     mats: Object.fromEntries(MAT_IDS.map((m) => [m, Math.max(s.mats?.[m] ?? 0, 99)])),
     finds: [

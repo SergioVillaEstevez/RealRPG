@@ -39,7 +39,7 @@ export const RHAZ: Warrior = {
   },
   // prettier-ignore
   seats: [...NAILS, ...Array.from({ length: ORBIT }, (_, i) => ({ name: 'orbit' + i, bone: 'upperChest', at: (m: Mould) => place(m, i) }))],
-  forge(rig, m) {
+  *forge(rig, m) {
     const s = new Smith(rig, m, TONES);
     const { J } = s;
     const head = J('head');
@@ -47,11 +47,13 @@ export const RHAZ: Warrior = {
     const gold: Paint = { color: '#c8862e', metal: 1 };
     const hot: Paint = { color: '#ff9a3a', glow: 1, ink: false };
 
+    yield;
     // A head of stone, low between the shoulders, with a furnace behind the teeth.
     const rough = (x: number, y: number, z: number) =>
       0.005 * Math.sin(x * 61 + Math.sin(y * 43) * 2) * Math.sin(y * 57 + z * 39) + 0.003 * Math.sin(z * 97 + x * 71); // prettier-ignore
     const face = head.clone().add(V(0, -0.02, 0.09));
-    const top = s.flesh(face, [
+    yield;
+    const top = yield* s.flesh(face, [
       [[0, 0.16, -0.05], [0.02, 0.16, 0.03], 0.105, 0.1],
       [[0, 0.165, 0.115], [0.088, 0.2, 0.06], 0.03, 0.034, 0.018],
       [[0.05, 0.09, 0.1], [0.1, 0.11, 0.01], 0.034, 0.036],
@@ -61,7 +63,8 @@ export const RHAZ: Warrior = {
       [[0.012, 0.093, 0.178], [0.016, 0.1, 0.165], 0.007, 0.007, 0.005, { dig: true }],
     ], 0.0085, rough); // prettier-ignore
     s.put('helm', top, s.plate_);
-    const jaw = s.flesh(face, [
+    yield;
+    const jaw = yield* s.flesh(face, [
       [[0, -0.045, 0.12], [0.075, 0.0, 0.06], 0.036, 0.034, 0.02],
       [[0.075, 0.0, 0.06], [0.1, 0.075, -0.02], 0.034, 0.03, 0.02],
       [[0, -0.075, 0.13], [0.02, -0.07, 0.12], 0.02, 0.022, 0.02],
@@ -70,6 +73,7 @@ export const RHAZ: Warrior = {
     s.put('helm', s.ball(face.clone().add(V(0, 0.022, 0.05)), [0.066, 0.034, 0.072]), hot);
     s.eye(face.clone().add(V(0.03, 0.126, 0.142)), face.clone().add(V(0.094, 0.164, 0.098)), 0.0165, { color: '#ffb327', glow: 1 }); // prettier-ignore
     const bone: Paint = { color: '#d9c3a0', metal: 0.3 };
+    yield;
     for (const [x, y, z, l, w] of [
       [0.014, 0.05, 0.146, -0.034, 0.008],
       [0.04, 0.052, 0.138, -0.06, 0.012],
@@ -80,24 +84,30 @@ export const RHAZ: Warrior = {
     ] as const)
       // prettier-ignore
       s.both('helm', thornOf(face.clone().add(V(x, y, z)), l, w), bone);
+    yield;
     // Horns: they go out, up and in again, with their tips red hot.
     const horn = [V(0.07, 0.2, 0.03), V(0.16, 0.235, 0.05), V(0.25, 0.32, 0.03), V(0.265, 0.45, -0.01), V(0.19, 0.56, -0.02)].map((p) => p.add(face)); // prettier-ignore
     s.both('helm', s.horn(horn, (t) => 0.043 * (1 - t) ** 0.65 * (1 + 0.09 * Math.cos(t * 80)) + 0.001, 9, 48), s.plate_); // prettier-ignore
     s.both('helm', s.horn(horn.slice(2), (t) => 0.031 * (1 - t) ** 0.72 * (t < 0.3 ? 0.88 : 1.1) + 0.0005, 7, 18), hot); // prettier-ignore
+    yield;
     for (const [x, y, z, a, b, c] of [[0.1, 0.13, -0.03, 0.11, 0.02, -0.06], [0.1, 0.08, -0.03, 0.09, -0.05, -0.05], [0.03, 0.24, -0.02, 0.02, 0.1, -0.07], [0.0, 0.26, 0.02, 0, 0.1, -0.03]] as const) // prettier-ignore
       s.both('helm', s.shard(face.clone().add(V(x, y, z)), face.clone().add(V(x + a, y + b, z + c)), 0.028, 5), s.dark); // prettier-ignore
 
+    yield;
     // The heart: a crater in the chest.
     const trunk = s.trunk();
     const [c, w] = [s.up('upperChest') + 0.18, s.up('chest')];
     const eye = trunk.at(c, 0, 0.004);
     s.gem('breast', eye, [0.05, 0.064, 0.026]);
+    yield;
     for (let i = 0; i < 9; i++) {
+      yield;
       const a = (i / 9) * Math.PI * 2 + 0.2;
       const far = trunk.at(c + Math.cos(a) * 0.19, MathUtils.radToDeg(Math.sin(a) * 0.4), 0.004);
       const near = trunk.at(c + Math.cos(a) * 0.1, MathUtils.radToDeg(Math.sin(a) * 0.2), 0.016);
       s.put('breast', s.shard(far, near.add(V(0, 0, 0.012)), 0.034, 5, 0.4, 0.8), i % 2 ? s.dark : s.plate_); // prettier-ignore
     }
+    yield;
     // Slabs over the chest and the back.
     for (const x of [-1, 1]) {
       const f = s.plate('breast', trunk, { t: [0.93, w + 0.03], a: x * 52, half: [22, 27, 16], lift: 0.022, ridge: 0.02, swell: [0, 0.012, 0], tip: [0.02, 0.08] }, s.plate_, s.trim, 8); // prettier-ignore
@@ -114,6 +124,7 @@ export const RHAZ: Warrior = {
       s.plate('waist', trunk, { t: [w + 0.02, 0.16], a: x * 40, half: [20, 28, 14], lift: 0.014, ridge: 0.012, tip: [0.02, 0.08] }, s.dark, s.trim); // prettier-ignore
       s.plate('breast', trunk, { t: [0.98, w], a: 180 + x * 38, half: [30, 36, 20], lift: 0.02, ridge: 0.024, tip: [0, 0.1] }, s.plate_, s.trim); // prettier-ignore
     }
+    yield;
     for (const [y, l] of [
       [0.93, 0.2],
       [0.74, 0.26],
@@ -126,8 +137,10 @@ export const RHAZ: Warrior = {
       s.put('breast', s.shard(from.clone().lerp(to, 0.6), to.clone().lerp(from, -0.02), 0.028, 5), hot); // prettier-ignore
     }
 
+    yield;
     // Shoulders like the mouth of a crater, the left one much bigger.
     const arm = s.arm();
+    yield;
     for (const [i, up, wide] of [
       [2, 0.012, 88],
       [1, 0.024, 98],
@@ -163,6 +176,7 @@ export const RHAZ: Warrior = {
     }
     const big = s.plate('leftPauldron', arm, { t: [-0.5, 0.1], a: -8, half: [40, 74, 46], lift: 0.075, ridge: 0.03, swell: [0, 0.02, 0], tip: [0.05, 0.1] }, s.dark, gold, 10, true); // prettier-ignore
     s.vein('leftPauldron', big, [[-0.5, 0.6], [-0.1, 0.35], [0.1, 0.7], [0.5, 0.45]], 0.005, true); // prettier-ignore
+    yield;
     for (const [k, l] of [
       [-0.5, 0.2],
       [-0.05, 0.29],
@@ -174,8 +188,10 @@ export const RHAZ: Warrior = {
       s.put('leftPauldron', s.shard(from.clone().lerp(to, 0.6), to.clone().lerp(from, -0.02), 0.021, 5), hot, true); // prettier-ignore
     }
 
+    yield;
     // Arms of a giant: stone in pieces, with fire in between.
     const fore = s.fore();
+    yield;
     for (const [t0, t1, lift] of [
       [0.1, 0.5, 0.012],
       [0.42, 1.0, 0.022],
@@ -193,6 +209,7 @@ export const RHAZ: Warrior = {
           0.004,
         );
       }
+    yield;
     for (const [t, l] of [
       [0.45, 0.1],
       [0.62, 0.14],
@@ -217,8 +234,10 @@ export const RHAZ: Warrior = {
     );
     s.claws(0.085, 0.017, hot);
 
+    yield;
     // A thick rope of a temple, with the face of what he locked up in there.
     const belt = s.belt();
+    yield;
     for (let n = 0; n < 2; n++) {
       const at = Array.from({ length: 41 }, (_, i) => {
         const a = (i / 40) * 360;
@@ -232,6 +251,7 @@ export const RHAZ: Warrior = {
       );
     }
     const mask = s.plate('belt', belt, { t: [0.95, -0.35], a: 0, half: [22, 28, 13], lift: 0.056, ridge: 0.022, tip: [-0.12, 0.2] }, s.plate_, gold, 12); // prettier-ignore
+    yield;
     for (const x of [-1, 1]) {
       s.vein(
         'belt',
@@ -247,8 +267,10 @@ export const RHAZ: Warrior = {
       for (const [a, l] of [[0.5, 0.03], [0.2, 0.022]] as const)
         s.blade('belt', mask(x * a, 0.62, 0.002), [0, -0.012, 0.012], [0, -l, 0.004], 0.007, { color: '#e9d9bd', metal: 0.2 }); // prettier-ignore
     }
+    yield;
     // Thighs, shins and feet.
     const thigh = s.thigh();
+    yield;
     for (const [a, l, e] of [
       [-128, 0.014, 0.42],
       [-40, 0.014, 0.4],
@@ -283,21 +305,26 @@ export const RHAZ: Warrior = {
     );
     const knee = g(0, 0.05, 0);
     s.put('leftShin', s.shard(knee.clone().add(V(0, -0.04, -0.01)), knee.clone().add(V(0.01, 0.13, 0.05)), 0.034, 5), s.plate_); // prettier-ignore
+    yield;
     // Feet like boulders, with three toes that burn.
     const an = J('leftFoot');
     const at0 = V(an.x + 0.012, 0, an.z);
-    s.put('leftFoot', s.flesh(at0, [
+    yield;
+    s.put('leftFoot', yield* s.flesh(at0, [
       [[0, 0.1, -0.01], [0, 0.055, 0.04], 0.075, 0.062, 0.03],
       [[0, 0.045, -0.05], [0, 0.045, 0.0], 0.045, 0.05, 0.03],
       [[-0.045, 0.036, 0.09], [-0.052, 0.03, 0.15], 0.038, 0.03, 0.02],
       [[0.002, 0.038, 0.1], [0.004, 0.032, 0.17], 0.04, 0.032, 0.02],
       [[0.05, 0.036, 0.08], [0.064, 0.03, 0.14], 0.038, 0.03, 0.02],
     ], 0.01, rough, false), s.plate_); // prettier-ignore
+    yield;
     for (const [x, z] of [[-0.054, 0.165], [0.005, 0.185], [0.068, 0.155]] as const)
       s.put('leftFoot', s.shard(V(x, 0.04, z).add(at0), V(x * 1.15, 0.008, z + 0.075).add(at0), 0.022, 5), hot); // prettier-ignore
 
+    yield;
     // Stones that never fell: a crown around his back.
     for (let i = 0; i < ORBIT; i++) {
+      yield;
       const at = place(m, i);
       const out = at.clone().sub(mid(m)).setZ(0).normalize();
       const l = i % 2 ? 0.14 : 0.2;

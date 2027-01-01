@@ -36,7 +36,7 @@ import { Icon } from '../ui/icon';
 import { LootList } from '../ui/loot-list';
 import { Satchel } from '../ui/satchel';
 import { DuelBars, DuelPad } from '../ui/duel';
-import { Arena, Band, Soul, Wisp } from './arena';
+import { Arena, Band, Soul } from './arena';
 
 /** Metres at which a group notices you. */
 const SIGHT = 5.2;
@@ -52,7 +52,6 @@ interface Group extends Band {
 }
 type Act =
   | { kind: 'alma'; soul: Soul }
-  | { kind: 'espiritu'; w: Wisp }
   | { kind: 'cofre' | 'veta'; i: number }
   | { kind: 'fuente' | 'puerta' | 'salir' | 'portal' };
 
@@ -494,12 +493,10 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
     const vein = l.veins?.findIndex((v, i) => !r.mined?.includes(i) && by(v, 1.5)) ?? -1;
     let act: Act | null = null;
     const soul = this.feel();
-    const w = this.wisp();
     const chest = l.chests.findIndex(
       (c, i) => !r.opened.includes(i) && by(c, 1.55) && (c.kind !== 'jefe' || cleared(l, r)),
     );
     if (this.body.aloft || this.fight.active) act = null;
-    else if (w) act = { kind: 'espiritu', w };
     else if (soul) act = { kind: 'alma', soul };
     else if (this.brawl()!.hot) act = null;
     else if (chest >= 0) act = { kind: 'cofre', i: chest };
@@ -528,7 +525,6 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
   /* ---------- actions ---------- */
   protected look(a: Act) {
     if (a.kind === 'alma') return this.soulLook();
-    if (a.kind === 'espiritu') return { icon: 'spirit', label: 'Capturar' };
     return {
       cofre: { icon: 'chest', label: 'Abrir' },
       veta: { icon: 'ore', label: 'Picar' },
@@ -541,7 +537,6 @@ export class Delve extends Arena implements AfterViewInit, OnDestroy {
   protected use(a: Act) {
     if (this.busy()) return;
     const s = this.stage;
-    if (a.kind === 'espiritu') return this.capture(a.w);
     if (a.kind !== 'alma') this.unshape();
     switch (a.kind) {
       case 'alma':

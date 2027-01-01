@@ -21,10 +21,14 @@ import { SkillGlyph } from './skill-glyph';
       <i [style.transform]="'scaleX(' + a.breath() + ')'"></i>
     </div>
     @if (a.shape(); as s) {
-      <p class="row small shape">
-        <app-icon name="spirit" [size]="16" /><b>{{ a.formName(s) }}</b>
+      @let f = a.forms[s.id];
+      <p class="row small shape" [style.color]="'color-mix(in srgb, ' + f.color + ' 45%, #fff)'">
+        <app-icon name="spirit" [size]="16" /><b>{{ f.name }}</b>
         <span class="bar grow"
-          ><i [style.transform]="'scaleX(' + a.span().left / a.span().total + ')'"></i
+          ><i
+            [style.background]="f.color"
+            [style.transform]="'scaleX(' + a.span().left / a.span().total + ')'"
+          ></i
         ></span>
       </p>
     }
@@ -270,7 +274,7 @@ export class DuelBars {
         k="jump"
       />
     </button>
-    @if (!a.flying() && !a.shape()) {
+    @if (!a.flying()) {
       <button
         class="move guard"
         [class.on]="a.guarding()"
@@ -454,7 +458,11 @@ export class DuelBars {
         [attr.aria-label]="on ? 'Volver a ser tú' : 'Transformarte en ' + s.name"
       >
         <span class="gem" [style.--k]="on ? t.left / t.total : 1 - t.rest / t.full">
-          <app-icon [name]="on ? 'hunter' : s.icon" [size]="28" />
+          @if (!on && s.face) {
+            <img [src]="s.face" alt="" />
+          } @else {
+            <app-icon [name]="on ? 'hunter' : s.icon" [size]="28" />
+          }
           @if (on || t.rest) {
             <b class="cost num">{{ secs(on ? t.left : t.rest) }}</b>
           }

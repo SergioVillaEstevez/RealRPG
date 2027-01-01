@@ -634,7 +634,7 @@ export class Stage {
     void this.renderer.compileAsync(pass, this.camera);
   }
   /** Gets the shaders of something ready while the game goes on. */
-  private prime(o: Object3D) {
+  prime(o: Object3D) {
     // The same shader is another one when it is drawn on the canvas instead of on the composer.
     const old = this.renderer.getRenderTarget();
     if (this.composer) this.renderer.setRenderTarget(this.composer.readBuffer);

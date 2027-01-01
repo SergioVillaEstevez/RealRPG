@@ -56,6 +56,18 @@ export interface Skill {
   ember?: number;
   /** What it is made of, whatever the hands carry; nothing at all when it is null. */
   own?: ElementId | null;
+  /** Seconds that nothing cuts its blows short. */
+  firm?: number;
+  /** Seconds in which every blow brings lightning down, or gives back what it is given. */
+  storm?: number;
+  oath?: number;
+  /** Part of the damage that comes back as life. */
+  drain?: number;
+  /** Leaves its double there, and comes out behind the foe. */
+  double?: boolean;
+  behind?: boolean;
+  /** What it does with whoever it hits with its last blow. */
+  feat?: 'alza' | 'tumba' | 'lanza' | 'aplasta' | 'aturde';
   /** Every hit triggers the weapon's element. */
   element?: boolean;
   color: string;
